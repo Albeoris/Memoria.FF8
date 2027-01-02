@@ -204,7 +204,7 @@ public sealed class CatalogMediaPlaybackTests
                 WriteWave(before, 13, 8000);
                 WriteWave(after, 14, -8000);
             }
-            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"preview-media-test","name":"Media test","package":"Memoria"}""");
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"preview-media-test","name":"Media test","package":"Memoria","description":{"en":"Replaces one music track."}}""");
             using ModRuntime mods = new(root, watch: false);
             Assert.True(mods.PreparePending(force: true));
             Assert.True(mods.CommitPending());
@@ -220,7 +220,20 @@ public sealed class CatalogMediaPlaybackTests
             menus.Open("mods");
             try
             {
-                Find("mod-preview").Key(UiKey.Confirm);
+                Find("mod-settings").Key(UiKey.Confirm);
+                const string component = "mod-setting-component/preview-media-test";
+                if (!menus.Entries.Any(entry => entry.Id == component))
+                {
+                    menus.Execute(Assert.Single(menus.Entries, entry => entry.Action?.Kind == "mod-settings-category").Action!);
+                }
+                menus.SelectEntry("mod-settings", component);
+                menus.Navigate(MenuInput.Alternate);
+                while (TryFind("component-action-preview") is null)
+                {
+                    await Task.Delay(15, token);
+                    menus.RefreshModView();
+                }
+                Find("component-action-preview").Key(UiKey.Confirm);
                 Assert.Equal("mods-preview", menus.ScreenId);
                 while (!Find("preview-timeline").Visible)
                 {
@@ -246,18 +259,20 @@ public sealed class CatalogMediaPlaybackTests
                 mixer.Render(samples);
                 Assert.All(samples, sample => Assert.Equal((short)0, sample));
                 menus.Navigate(MenuInput.Cancel);
-                Assert.Equal("mods", menus.ScreenId);
+                Assert.Equal("mod-settings", menus.ScreenId);
             }
             finally
             {
                 menus.Close();
             }
 
-            UiElement Find(string id)
+            UiElement Find(string id) => Assert.IsAssignableFrom<UiElement>(TryFind(id));
+
+            UiElement? TryFind(string id)
             {
                 UiView view = menus.BuildView();
                 view.Resize(1280, 720);
-                return Assert.Single(Descendants(view.Root), element => element.Id == id);
+                return Descendants(view.Root).SingleOrDefault(element => element.Id == id);
             }
         }
         finally

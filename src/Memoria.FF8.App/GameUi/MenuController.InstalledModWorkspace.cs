@@ -29,13 +29,18 @@ public sealed partial class MenuController
 
     private bool MatchesInstalledSearch(ModPackage package)
     {
-        if (modSearch.Length == 0 || package.Name.Contains(modSearch, StringComparison.OrdinalIgnoreCase) || package.Id.Contains(modSearch, StringComparison.OrdinalIgnoreCase))
+        if (modSearch.Length == 0)
         {
             return true;
         }
         RemoteModEntry? entry = InstalledCatalogEntry(package);
-        return InstalledDescription(package, entry).Contains(modSearch, StringComparison.OrdinalIgnoreCase)
-            || (entry?.Author ?? package.JunctionMetadata?.Author)?.Contains(modSearch, StringComparison.OrdinalIgnoreCase) == true;
+        string text = $"{package.Name} {package.Id} {InstalledDescription(package, entry)} {entry?.Author ?? package.JunctionMetadata?.Author}";
+        if (package.IsSettingsGroup)
+        {
+            return text.Contains(modSearch, StringComparison.OrdinalIgnoreCase)
+                || package.Id == ModRuntime.MemoriaPackageId && OfficialEntries.Any(item => ModCatalogSource.MatchesSearch(modSearch, item.Name, item));
+        }
+        return ModCatalogSource.MatchesSearch(modSearch, text, entry, package);
     }
 
     private IEnumerable<ModPackageView> InstalledPackageViews => OrdinaryModViews.SelectMany(view => view.Package.IsSettingsGroup ? view.Components : [view]).Where(view => !IsInstalledLanguage(view.Package));
@@ -58,7 +63,7 @@ public sealed partial class MenuController
             2 => !view.Package.RequestedEnabled,
             3 => view.NeedsAttention,
             _ => true
-        }) && (modFormat == 0 || view.Package.Format.ToString() == ModFormats[modFormat]);
+        }) && (modFormat == 0 || view.Package.Format == ModFormats[modFormat - 1]);
     }
 
     private InstalledModRow[] InstalledModRows()
@@ -107,7 +112,7 @@ public sealed partial class MenuController
         ? IsMemoriaSettingsPackage(view.Package) ? InstalledGroupSummary(view) : ModStatusText(view)
         : FormatSystemText("mods.installed.incompatible-count", "Packages: {0}", row.IncompatibleCount);
 
-    private bool CanToggleInstalled(ModPackageView view) => !IsMemoriaSettingsPackage(view.Package) && view.CanToggle && modService?.GetPackageLockReason(view.Package.Id) is null;
+    private bool CanToggleInstalled(ModPackageView view) => !IsMemoriaSettingsPackage(view.Package) && view.CanToggle && PackageLockReason(view.Package.Id) is null;
 
     private void OpenInstalledActions()
     {
@@ -224,7 +229,7 @@ public sealed partial class MenuController
         {
             return "scene";
         }
-        if (package.HasLocalization && OpenWorkshopLocalization is not null)
+        if ((package.HasLocalization || package.HasFf7Localization) && OpenWorkshopLocalization is not null)
         {
             return "localization";
         }

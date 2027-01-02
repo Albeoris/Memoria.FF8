@@ -9,17 +9,41 @@ namespace Memoria.FF8;
 /// <summary>Projects the player's saved combatants into the shared battle roster.</summary>
 internal static class BattlePartyProjection
 {
-    public static BattleActionDefinition[] CreateActions(NativeCharacterVitals vitals, IReadOnlyList<BattleActionDefinition> installed, GuardianForceRules? rules = null)
+    public static BattleActionDefinition[] CreateActions(NativeCharacterVitals vitals, IReadOnlyList<BattleActionDefinition> installed, GuardianForceRules? rules = null, IReadOnlyList<BattleNativeAction>? nativeActions = null, NativePocketStationState? pocket = null)
     {
         vitals.Validate();
-        return installed.Select(action =>
+        List<BattleActionDefinition> actions = new(installed.Count);
+        foreach (BattleActionDefinition action in installed)
         {
             if (action.Ability != BattleAbility.GuardianForce)
             {
-                return action with { Statuses = action.Statuses?.ToArray() };
+                actions.Add(action with { Statuses = action.Statuses?.ToArray() });
+                continue;
             }
-            return ProjectGuardianForceAction(vitals, action, rules);
-        }).ToArray();
+            actions.Add(Project(action));
+        }
+        for (int id = 16; id < vitals.GuardianForces.Length; id++)
+        {
+            actions.Add(Project(new(BattleAbility.GuardianForce, id, $"GF {id}", BattleActionEffect.Native, 0, false)));
+        }
+        return actions.ToArray();
+
+        BattleActionDefinition Project(BattleActionDefinition owner)
+        {
+            int id = owner.Id;
+            if (vitals.GetGuardianDefinition(id) is { } configured)
+            {
+                owner = owner with { DisplayName = vitals.GuardianForces[id].CustomName ?? configured.Name ?? owner.DisplayName };
+                if (!configured.Removed && !configured.Effects.IsDefaultOrEmpty)
+                {
+                    IReadOnlyList<BattleNativeAction> catalog = nativeActions ?? throw new InvalidDataException("Configured GF attacks require the installed battle action catalog.");
+                    ImmutableArray<BattleNativeAction> attacks = configured.Effects.Select(effect => GuardianEffectRules.Resolve(id, configured, effect, catalog, pocket)).ToImmutableArray();
+                    owner = GuardianEffectRules.Project(owner, attacks[0]) with { GuardianSummon = new(configured.Mode, attacks) { RequireLearnedLimit = configured.RequireLearnedLimit } };
+                }
+            }
+            BattleActionDefinition projected = ProjectGuardianForceAction(vitals, owner, rules);
+            return vitals.IsGuardianAvailable(id) ? projected : projected with { Available = false };
+        }
     }
 
     internal static BattleActionDefinition ProjectGuardianForceAction(NativeCharacterVitals vitals, BattleActionDefinition action, GuardianForceRules? rules = null)
@@ -95,7 +119,12 @@ internal static class BattlePartyProjection
             BattleWeaponDefinition equipped = resources.WeaponDefinitions[weapon];
             ImmutableArray<byte> nativeCommandSlots = resources.ReadPlayerNativeCommandSlots(vitals, row);
             ImmutableArray<BattleNativeCommandBinding> nativeCommands = ReadCommandBindings(nativeCommandSlots, resources);
-            party.Add(new BattleCombatantDefinition { Id = $"party-{row}", MagicRecordId = row, Name = name, IsPlayer = true, ModelId = character, Costume = costume, MaximumHp = vitals.GetMagicMaximumHitPoints(row), CurrentHp = saved.HitPoints.Minimum, Speed = Math.Max(1, stats.Speed), Attack = stats.Strength, Defense = stats.Vitality, Luck = stats.Luck, NativeKillCount = saved.KillCount, NativeDeathCount = saved.DeathCount, Hit = stats.Hit, Evasion = stats.Evasion, PhysicalPower = equipped.AttackPower, Spirit = stats.Spirit, ElementAttack = stats.ElementAttack, ElementAttackPercent = stats.ElementAttackPercent, ElementDefenses = stats.ElementDefenses, WeaponId = weapon, WeaponName = equipped.Name, WeaponProfile = loadout.WeaponProfile, NativeLimitFamilies = state.BattleLoadouts?.Get(character)?.LimitFamilies is null ? null : loadout.Families, EquipmentIds = saved.Junction.GuardianForceAssignments.ToArray(), Level = level, Magic = stats.Magic, NativeMagicInventory = saved.MagicInventory.ToArray(), Abilities = ReadCommandAbilities(nativeCommands), NativeCommands = nativeCommands, NativeCommandSlots = nativeCommandSlots, NativeLimit = resources.ReadNativeLimitDefinition(character), NativeAttack = resources.ReadPlayerNativeAttackData(vitals, row, weapon), NativePlayerStatRules = resources.ReadPlayerNativeStatRules(vitals, row, weapon), NativeGrowth = saved.Growth, NativeStatus0 = nativeStatuses.Saved, NativeStatus1 = nativeStatuses.Battle, NativeStatusResistances = nativeStatuses.Resistances.ToArray(), NativeRetainedStatusBits = (ushort)(saved.Status & 0x80), GuardianForceCompatibility = saved.GuardianForceCompatibility?.ToArray(), NativeCharacterFlag100 = resources.ReadCharacterNativeConditionFlag100(character) });
+            if (vitals.HasEquippedCommand(row, EngineGuardianAbilities.BloodMagic))
+            {
+                string commandName = vitals.MenuDefinitions.Extensions.Single(extension => extension.Id == EngineGuardianAbilities.BloodMagic).Name!;
+                nativeCommands = nativeCommands.Select(binding => binding.Command == 2 ? binding with { Name = commandName } : binding).ToImmutableArray();
+            }
+            party.Add(new BattleCombatantDefinition { Id = $"party-{row}", MagicRecordId = row, Name = name, IsPlayer = true, ModelId = character, Costume = costume, MaximumHp = vitals.GetMagicMaximumHitPoints(row), CurrentHp = saved.HitPoints.Minimum, Speed = Math.Max(1, stats.Speed), Attack = stats.Strength, Defense = stats.Vitality, Luck = stats.Luck, NativeKillCount = saved.KillCount, NativeDeathCount = saved.DeathCount, Hit = stats.Hit, Evasion = stats.Evasion, PhysicalPower = equipped.AttackPower, Spirit = stats.Spirit, ElementAttack = stats.ElementAttack, ElementAttackPercent = stats.ElementAttackPercent, ElementDefenses = stats.ElementDefenses, WeaponId = weapon, WeaponName = equipped.Name, WeaponProfile = loadout.WeaponProfile, NativeLimitFamilies = state.BattleLoadouts?.Get(character)?.LimitFamilies is null ? null : loadout.Families, EquipmentIds = saved.Junction.GuardianForceAssignments.ToArray(), AutoRegen = vitals.HasEquippedPassive(row, EngineGuardianAbilities.AutoRegen), AutoRevive = vitals.HasEquippedPassive(row, EngineGuardianAbilities.AutoRevive), Hide = vitals.HasEquippedPassive(row, EngineGuardianAbilities.Hide), Level = level, Magic = stats.Magic, NativeMagicInventory = saved.MagicInventory.ToArray(), Abilities = ReadCommandAbilities(nativeCommands), NativeCommands = nativeCommands, NativeCommandSlots = nativeCommandSlots, NativeLimit = resources.ReadNativeLimitDefinition(character), NativeAttack = resources.ReadPlayerNativeAttackData(vitals, row, weapon), NativePlayerStatRules = resources.ReadPlayerNativeStatRules(vitals, row, weapon), NativeGrowth = saved.Growth, NativeStatus0 = nativeStatuses.Saved, NativeStatus1 = nativeStatuses.Battle, NativeStatusResistances = nativeStatuses.Resistances.ToArray(), NativeRetainedStatusBits = (ushort)(saved.Status & 0x80), GuardianForceCompatibility = saved.GuardianForceCompatibility?.ToArray(), NativeCharacterFlag100 = resources.ReadCharacterNativeConditionFlag100(character) });
         }
         if (party.Count == 0)
         {
@@ -154,10 +183,15 @@ internal static class BattlePartyProjection
 
     private static ImmutableArray<BattleNativeCommandBinding> ReadCommandBindings(ImmutableArray<byte> slots, BattleAssets resources)
     {
-        return slots.Where(command => command != 0).Distinct().Select(resources.ReadNativeCommand).ToImmutableArray();
+        return ReadCommandBindings(slots, resources.ReadNativeCommand);
     }
 
-    private static BattleAbility[] ReadCommandAbilities(ImmutableArray<BattleNativeCommandBinding> commands)
+    internal static ImmutableArray<BattleNativeCommandBinding> ReadCommandBindings(ImmutableArray<byte> slots, Func<byte, BattleNativeCommandBinding> read)
+    {
+        return slots.Where(command => command != 0).Distinct().Select(read).ToImmutableArray();
+    }
+
+    internal static BattleAbility[] ReadCommandAbilities(ImmutableArray<BattleNativeCommandBinding> commands)
     {
         return commands.Select(binding => BattleCommandPresentation.AbilityFor(binding.Command)).Distinct().ToArray();
     }

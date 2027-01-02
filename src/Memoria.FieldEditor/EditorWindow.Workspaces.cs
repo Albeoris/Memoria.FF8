@@ -23,11 +23,12 @@ internal sealed partial class EditorWindow
     private readonly TextBlock recentFieldHeading = new() { Foreground = Secondary, IsVisible = false };
     private readonly Flyout objectChooser = new();
     private readonly MenuFlyout testProfilesMenu = new();
-    private readonly TextBox codeSearch = new() { MinWidth = 180 };
-    private readonly Flyout codeSearchMenu = new();
+    private readonly TextBox codeSearch = new() { Width = 200 };
+    private readonly TextBlock codeSearchResult = new() { Name = "SourceSearchResult", VerticalAlignment = VerticalAlignment.Center };
+    private Control searchBar = null!;
     private readonly Flyout changesMenu = new();
     private readonly Flyout handlersMenu = new();
-    private readonly Dictionary<MenuItem, Func<bool>> menuAvailability = [];
+    private readonly EditorCommands commandRouter = new();
     private Grid fieldSplit = null!;
     private Control fieldTools = null!;
     private Control chrome = null!;
@@ -49,21 +50,22 @@ internal sealed partial class EditorWindow
             new Separator(),
             MenuCommand(T("Open mod…", "Открыть мод…"), OpenModAsync),
             MenuCommand(T("New mod…", "Создать мод…"), NewModAsync),
+            MenuCommand(T("Reload clean fields", "Перечитать неизменённые поля"), ReloadCleanFieldsAsync, () => mod is not null && documents.Count != 0),
             MenuCommand(T("Copy mod…", "Копировать мод…"), CopyModAsync, () => mod is not null),
             MenuCommand(T("Mod properties…", "Свойства мода…"), EditModPropertiesAsync, () => mod is not null),
             MenuCommand(T("Save field", "Сохранить поле"), SaveCurrentAsync, () => document is not null, new(Key.S, KeyModifiers.Control)),
             MenuCommand(T("Save all", "Сохранить всё"), SaveAllAsync, () => unsavedFields.IsVisible, new(Key.S, KeyModifiers.Control | KeyModifiers.Shift))));
         mainMenu.Items.Add(MenuSection(T("Edit", "Правка"),
-            MenuCommand(T("Undo", "Отменить"), UndoAsync, () => document?.CanUndo == true, new(Key.Z, KeyModifiers.Control)),
-            MenuCommand(T("Redo", "Повторить"), RedoAsync, () => document?.CanRedo == true, new(Key.Y, KeyModifiers.Control)),
+            MenuCommand(T("Undo", "Отменить"), UndoAsync, () => CanChangeHistory(true), new(Key.Z, KeyModifiers.Control)),
+            MenuCommand(T("Redo", "Повторить"), RedoAsync, () => CanChangeHistory(false), new(Key.Y, KeyModifiers.Control)),
             MenuCommand(T("Apply source", "Применить код"), ApplySourceAsync, CanApplySource, new(Key.Enter, KeyModifiers.Control)),
             MenuCommand(T("Revert text", "Вернуть текст"), RestoreSourceAsync, CanApplySource),
             MenuCommand(T("Mod changes…", "Изменения мода…"), ShowChangesAsync, () => document is not null),
             MenuCommand(T("Mod dialogue…", "Реплики мода…"), EditAuthoredDialogueAsync, () => document is not null)));
         mainMenu.Items.Add(MenuSection(T("View", "Вид"),
             MenuCommand(T("Find in source…", "Найти в коде…"), ShowCodeSearchAsync, () => document is not null, new(Key.F, KeyModifiers.Control)),
-            MenuCommand(T("Show selection on field", "Показать выбранное на поле"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Field), () => showingCode),
-            MenuCommand(T("Show selection in cutscene", "Показать выбранное в катсцене"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Cutscene), () => showingCode),
+            MenuCommand(T("Show selection on field", "Показать выбранное на поле"), () => NavigateFromSourceAsync(EditorWorkspaceMode.Field, requireSelection: true), () => showingCode),
+            MenuCommand(T("Show selection in cutscene", "Показать выбранное в катсцене"), () => NavigateFromSourceAsync(EditorWorkspaceMode.Cutscene, requireSelection: true), () => showingCode),
             MenuCommand(T("Compare with original scene", "Сравнить с исходной сценой"), ToggleSceneComparisonAsync, () => document is not null),
             MenuCommand(T("Show or hide properties", "Показать или скрыть свойства"), ToggleInspectorAsync, () => document is not null),
             MenuCommand(T("Show or hide walkmesh", "Показать или скрыть навигационную сетку"), ToggleWalkmeshAsync, () => document is not null && host is not null),
@@ -71,10 +73,10 @@ internal sealed partial class EditorWindow
             MenuCommand(T("Full screen", "На весь экран"), ToggleFullScreen, null, new(Key.F11)),
             MenuCommand(T("Reload scene", "Обновить сцену"), StartPreviewAsync, () => document is not null)));
         mainMenu.Items.Add(MenuSection(T("Run", "Запуск"),
-            MenuCommand(T("Test", "Тест"), PlayAsync, () => document is not null && !playing, new(Key.F5), duringPlay: true),
-            MenuCommand(T("Repeat from the same start", "Повторить с того же старта"), RepeatPlayAsync, () => document is not null, new(Key.F5, KeyModifiers.Control), duringPlay: true),
+            MenuCommand(T("Test", "Тест"), PlayAsync, () => CanTest && !playing, new(Key.F5), duringPlay: true),
+            MenuCommand(T("Repeat from the same start", "Повторить с того же старта"), RepeatPlayAsync, () => CanTest, new(Key.F5, KeyModifiers.Control), duringPlay: true),
             MenuCommand(T("Stop", "Остановить"), StopPlayAsync, () => playing, new(Key.F5, KeyModifiers.Shift), duringPlay: true),
-            MenuCommand(T("Test profiles…", "Тестовые профили…"), ProfileMenuAsync)));
+            MenuCommand(T("Test profiles…", "Тестовые профили…"), ProfileMenuAsync, () => CanEditProfiles)));
         commands.Items.Add(mainMenu);
         AddToGrid(strip, commands, 0, 0);
 
@@ -82,6 +84,7 @@ internal sealed partial class EditorWindow
         AddToGrid(strip, tabs, 1, 0);
         testOptions.Flyout = testProfilesMenu;
         Avalonia.Automation.AutomationProperties.SetName(testOptions, T("Test profiles", "Варианты теста"));
+        commandRouter.Bind(unsavedFields, SaveAllAsync);
         unsavedFields.Click += (_, _) => WhenReady(SaveAllAsync);
         AddToGrid(strip, Row(unsavedFields, play, testOptions), 2, 0);
         chrome = new Border { Child = strip, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
@@ -99,6 +102,9 @@ internal sealed partial class EditorWindow
         DockPanel shell = new() { LastChildFill = true };
         DockPanel.SetDock(chrome, Dock.Top);
         shell.Children.Add(chrome);
+        Control errors = BuildErrorPanel();
+        DockPanel.SetDock(errors, Dock.Bottom);
+        shell.Children.Add(errors);
         shell.Children.Add(workView);
         return shell;
     }
@@ -125,7 +131,8 @@ internal sealed partial class EditorWindow
     {
         MenuItem item = new() { Header = title, InputGesture = gesture };
         item.Click += (_, _) => WhenReady(command);
-        menuAvailability.Add(item, () => (duringPlay || !playing) && (available?.Invoke() ?? true));
+        commandRouter.Register(command, available, duringPlay, gesture);
+        commandRouter.Bind(item, command);
         return item;
     }
 
@@ -188,11 +195,12 @@ internal sealed partial class EditorWindow
         objectButton.Content = T("Objects", "Объекты");
         objectButton.Flyout = objectChooser;
         inspectorButton.Content = T("Properties", "Свойства");
+        commandRouter.Bind(inspectorButton, ToggleInspectorAsync);
         inspectorButton.Click += (_, _) => WhenReady(ToggleInspectorAsync);
         HookTool(moveTool, "W", T("Move", "Перемещение"), EditorViewportTool.Move);
         HookTool(rotateTool, "E", T("Rotate", "Поворот"), EditorViewportTool.Rotate);
         HookTool(viewTool, "↔", T("Pan (middle mouse or Space)", "Панорама (средняя кнопка или пробел)"), EditorViewportTool.Pan);
-        Button focus = Action("F", FrameSelectionAsync);
+        Button focus = CommandButton("F", FrameSelectionAsync);
         ToolTip.SetTip(focus, T("Frame selection", "Кадрировать выбранное"));
         Button zoomOut = Action("−", () => ZoomAsync(1 / 1.2));
         Button zoomIn = Action("+", () => ZoomAsync(1.2));
@@ -353,16 +361,24 @@ internal sealed partial class EditorWindow
         Grid textAndLines = new() { ColumnDefinitions = new("49,*"), Background = PanelBackground };
         AddToGrid(textAndLines, new EditorSourceGutter(sourceEditor, Secondary), 0, 0);
         AddToGrid(textAndLines, sourceEditor, 1, 0);
-        codeView.Children.Add(textAndLines);
-        Button next = Action(T("Next", "Далее"), FindNextAsync);
+        codeView.RowDefinitions = new("Auto,*");
+        AddToGrid(codeView, textAndLines, 0, 1);
         codeSearch.Watermark = T("Find in source", "Найти в коде");
-        codeSearchMenu.Content = Row(codeSearch, next);
-        codeSearchMenu.Opened += (_, _) => Dispatcher.UIThread.Post(() => codeSearch.Focus(), DispatcherPriority.Input);
+        Button previous = Action(T("Previous", "Назад"), () => SearchSourceAsync(true));
+        Button next = Action(T("Next", "Далее"), () => SearchSourceAsync(false));
+        ToolTip.SetTip(previous, "Shift+F3");
+        ToolTip.SetTip(next, "F3");
+        searchBar = Row(codeSearch, previous, next, Action(T("Close", "Закрыть"), CloseSearchAsync), codeSearchResult);
+        searchBar.Margin = new Thickness(6);
+        searchBar.IsVisible = false;
+        AddToGrid(codeView, searchBar, 0, 0);
+        codeSearch.TextChanging += (_, _) => codeSearchResult.Text = "";
+        sourceEditor.TextChanging += (_, _) => codeSearchResult.Text = "";
         codeSearch.KeyDown += (_, arguments) =>
         {
-            if (arguments.Key == Key.Enter)
+            if (arguments.Key == Key.Enter && arguments.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
             {
-                WhenReady(FindNextAsync);
+                WhenReady(() => SearchSourceAsync(arguments.KeyModifiers == KeyModifiers.Shift));
                 arguments.Handled = true;
             }
         };
@@ -370,31 +386,45 @@ internal sealed partial class EditorWindow
 
     private async Task ShowCodeSearchAsync()
     {
-        await NavigateWorkspaceAsync(EditorWorkspaceMode.Code);
-        Dispatcher.UIThread.Post(() => codeSearchMenu.ShowAt(sourceMode), DispatcherPriority.Background);
+        if (!showingCode)
+        {
+            await NavigateWorkspaceAsync(EditorWorkspaceMode.Code);
+        }
+        searchBar.IsVisible = true;
+        codeSearch.Focus();
+        codeSearch.SelectAll();
+    }
+
+    private Task CloseSearchAsync()
+    {
+        searchBar.IsVisible = false;
+        sourceEditor.Focus();
+        return Task.CompletedTask;
     }
 
     private bool CanApplySource() => showingCode && sourceMode.SelectedIndex == 0 && pendingSource is not null && pendingFor == document;
 
-    private Task FindNextAsync()
+    private Task SearchSourceAsync(bool backwards)
     {
-        string value = codeSearch.Text?.Trim() ?? "";
-        string code = sourceEditor.Text ?? "";
-        if (value.Length != 0)
+        string query = codeSearch.Text ?? "";
+        if (query.Length == 0)
         {
-            int hit = code.IndexOf(value, Math.Max(sourceEditor.SelectionStart, sourceEditor.SelectionEnd), StringComparison.OrdinalIgnoreCase);
-            hit = hit < 0 ? code.IndexOf(value, StringComparison.OrdinalIgnoreCase) : hit;
-            if (hit >= 0)
-            {
-                codeSearchMenu.Hide();
-                SelectSourceRange(hit, hit + value.Length);
-                sourceEditor.Focus();
-            }
-            else
-            {
-                SetStatus(T("No matches", "Совпадений нет"));
-            }
+            return ShowCodeSearchAsync();
         }
+        searchBar.IsVisible = true;
+        int from = backwards ? Math.Min(sourceEditor.SelectionStart, sourceEditor.SelectionEnd) : Math.Max(sourceEditor.SelectionStart, sourceEditor.SelectionEnd);
+        if (EditorSourceMatch.Find(sourceEditor.Text ?? "", query, from, backwards) is not { } match)
+        {
+            codeSearchResult.Text = T("No matches", "Совпадений нет");
+            return Task.CompletedTask;
+        }
+        SelectSourceRange(match.Offset, match.Offset + query.Length);
+        string label = $"{match.Number} / {match.Count}";
+        if (match.Wrapped)
+        {
+            label += backwards ? T(" · Wrapped to end", " · С конца") : T(" · Wrapped to start", " · С начала");
+        }
+        codeSearchResult.Text = label;
         return Task.CompletedTask;
     }
 }

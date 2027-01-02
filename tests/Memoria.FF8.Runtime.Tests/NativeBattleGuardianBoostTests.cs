@@ -8,6 +8,74 @@ public sealed class NativeBattleGuardianBoostTests
         [new(40, 60, 90), new(75, 60, 80), new(80, 55, 70), new(85, 50, 60), new(90, 40, 50), new(95, 35, 35), new(100, 30, 30), new(110, 23, 25), new(120, 15, 20)]);
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void ThirtyStepBoostLatchesWarningAcrossTierChangesAndKeepsFinalWarningPressSafe()
+    {
+        NativeGuardianBoostProfile profile = new(45, 40, 250, 100, true, 15, 14, [new(40, 60, 85, 12), new(46, 1, 1, 0)], 30, 10, true);
+        NativeBattleGuardianBoost widget = NativeBattleGuardianBoost.Register(1, 4, true, profile);
+        Assert.Equal((short)30, widget.WindowRemaining);
+        Assert.Equal((short)120, widget.Remaining);
+        NativeBattleUiRandomState random = new(42);
+        NativeBattleGuardianBoostStep safe = NativeBattleGuardianBoostRules.Advance(widget with { Phase = 3 }, false, true, false, random, profile);
+        NativeBattleUiRandomState expected = random.Draw(out ushort first).Draw(out ushort second);
+        Assert.Equal(expected, safe.Random);
+        Assert.Equal(30 * (first / 10922 % 3 + second / 10922 % 3 + 2) * 60 / 100, safe.Widget.WindowRemaining);
+        Assert.Equal((byte)12, safe.Widget.WarningSteps);
+        Assert.Equal((byte)0, safe.Widget.CrossOpacity);
+        Assert.Equal((byte)100, NativeBattleGuardianBoostSkip.Complete(safe.Widget, true, safe.Random, profile).RecomputePercent);
+
+        NativeBattleGuardianBoostStep crossed = NativeBattleGuardianBoostRules.Advance(safe.Widget with { WindowRemaining = 13 }, true, true, true, safe.Random, profile);
+        Assert.Equal((ushort)46, crossed.Widget.Percent);
+        Assert.Equal((byte)64, crossed.Widget.CrossOpacity);
+        Assert.Equal((byte)255, (crossed.Widget with { FadeWarning = false }).CrossOpacity);
+        NativeBattleGuardianBoost restored = JsonSerializer.Deserialize<NativeBattleGuardianBoost>(JsonSerializer.Serialize(crossed.Widget))!;
+        Assert.Equal((byte)12, restored.WarningSteps);
+        Assert.Equal((byte)224, (restored with { WindowRemaining = 1 }).CrossOpacity);
+        NativeBattleGuardianBoostStep red = NativeBattleGuardianBoostRules.Advance(restored with { WindowRemaining = 1 }, true, true, true, crossed.Random, profile);
+        Assert.Equal((ushort)47, red.Widget.Percent);
+        Assert.Equal((byte)12, red.Widget.WarningSteps);
+        Assert.Equal((byte)255, red.Widget.CrossOpacity);
+        Assert.Equal((short)14, red.Widget.WindowRemaining);
+        NativeBattleGuardianBoostStep next = NativeBattleGuardianBoostRules.Advance(red.Widget with { WindowRemaining = 1 }, true, true, false, red.Random, profile);
+        Assert.Equal((short)15, next.Widget.WindowRemaining);
+        Assert.Equal((byte)0, next.Widget.WarningSteps);
+        Assert.Equal((byte)0, (next.Widget with { WindowRemaining = 1 }).CrossOpacity);
+        NativeBattleGuardianBoostStep noWarningRed = NativeBattleGuardianBoostRules.Advance(next.Widget with { WindowRemaining = 1 }, true, true, false, next.Random, profile);
+        Assert.Equal((byte)255, noWarningRed.Widget.CrossOpacity);
+        Assert.Equal((ushort)40, NativeBattleGuardianBoostRules.Advance(red.Widget, true, true, true, red.Random, profile).Widget.Percent);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void ClockCountsTwoFineStepsForEachStockStepAtEveryPresentationRate()
+    {
+        foreach (var cadence in new[] { NativeBattleFrameCadence.Original, NativeBattleFrameCadence.Data30, NativeBattleFrameCadence.Display60 })
+        {
+            NativeBattleUiServices ui = NativeBattleUiServices.Initialize();
+            int stock = 0;
+            int fine = 0;
+            for (int poll = 0; poll < 60; poll++)
+            {
+                if (poll % cadence.UiPollsPerFrame == 0)
+                {
+                    ui = ui.QueuePublication(1);
+                }
+                ui = ui.AdvancePublication(cadence);
+                if (NativeBattleGuardianBoostRules.IsTimerStep(ui, cadence, ReviewedProfile))
+                {
+                    stock++;
+                }
+                if (NativeBattleGuardianBoostRules.IsTimerStep(ui, cadence, ReviewedProfile with { StepsPerSecond = 30 }))
+                {
+                    fine++;
+                }
+            }
+            Assert.Equal(15, stock);
+            Assert.Equal(30, fine);
+        }
+    }
+
+    [Fact]
     public void AuthoredBoostKeepsKernelClocksAndSeparatesVisibleBaseFromUntouchedDamage()
     {
         NativeGuardianBoostProfile profile = ReviewedProfile;
@@ -38,6 +106,8 @@ public sealed class NativeBattleGuardianBoostTests
         Assert.Equal((ushort)100, red.Widget.Percent);
         Assert.Equal((ushort)100, red.Widget.DisplayPercent);
         Assert.Equal((sbyte)0, red.Widget.Window);
+        Assert.Null(red.Widget.WarningSteps);
+        Assert.Equal((byte)0, red.Widget.CrossOpacity);
         Assert.Equal(Math.Max(6, 15 * (next / 10922 % 3 + 1) * 30 / 100), red.Widget.WindowRemaining);
 
         NativeBattleGuardianBoostStep safe = NativeBattleGuardianBoostRules.Advance(red.Widget with { WindowRemaining = 1 }, true, true, true, red.Random, profile);

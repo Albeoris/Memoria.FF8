@@ -21,6 +21,30 @@ public sealed partial class Ff7WorldRuntime
     private readonly Dictionary<(int Block, int Mesh), PcWorldMesh> collisionMeshes = [];
     private readonly Dictionary<int, (Ff7WorldCharacterDescriptor Descriptor, Ff7FieldModelResources Models)> leaderAnimations = [];
     private Ff7Installation inputInstallation = null!;
+    private Ff7Installation? selectedModelResources;
+    private Ff7WorldResources? replacementModels;
+    internal Func<Ff7Installation>? SelectModelResources { get; set; }
+
+    public Ff7WorldResources ModelResources
+    {
+        get
+        {
+            if (SelectModelResources is not { } select)
+            {
+                return Resources;
+            }
+            Ff7Installation selected = select();
+            if (!ReferenceEquals(selectedModelResources, selected))
+            {
+                Ff7WorldResources? loaded = ReferenceEquals(selected, inputInstallation) ? null : Ff7WorldResources.Load(selected, Resources.World);
+                replacementModels?.Dispose();
+                replacementModels = loaded;
+                selectedModelResources = selected;
+                leaderAnimations.Clear();
+            }
+            return replacementModels ?? Resources;
+        }
+    }
     private Ff7WorldVisibility visibility = null!;
 
     private void InitializePlayerInput(Ff7Installation installation)
@@ -408,13 +432,14 @@ public sealed partial class Ff7WorldRuntime
 
     private Ff7WorldEntity AdvanceWorldModelAnimation(Ff7WorldEntity entity)
     {
+        Ff7WorldResources modelResources = ModelResources;
         if (!leaderAnimations.TryGetValue(entity.Model, out var animationResources))
         {
             if (!Ff7PcExecutableData.TryLoadWorldCharacterDescriptor(inputInstallation, entity.Model, out Ff7WorldCharacterDescriptor? descriptor, Resources.World, entity.Model == 19 ? chocoboTint : submarineTint, PresentationArea))
             {
                 return entity;
             }
-            animationResources = (descriptor!, descriptor!.Load(Resources));
+            animationResources = (descriptor!, descriptor!.Load(modelResources));
             leaderAnimations.Add(entity.Model, animationResources);
         }
         int dx = WrappedDifference(entity.X - entity.PreviousX, 0x48000);

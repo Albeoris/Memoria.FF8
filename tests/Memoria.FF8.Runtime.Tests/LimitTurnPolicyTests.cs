@@ -5,6 +5,19 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class LimitTurnPolicyTests
 {
     [Theory]
+    [InlineData(0, 0x21, false, false)]
+    [InlineData(0x20, 0x21, false, true)]
+    [InlineData(0, 0x11, true, false)]
+    [InlineData(0x10, 0x11, false, false)]
+    [InlineData(0x20, 0xFF, true, true)]
+    [InlineData(0x30, 0xFF, false, true)]
+    public void PartnerCommandsRequireIndependentKnownStoryFlags(byte flags, byte knownMask, bool combine, bool angelWing)
+    {
+        Assert.Equal(combine, NativeBattleLimitRules.AllowsAngelo(flags, knownMask));
+        Assert.Equal(angelWing, NativeBattleLimitRules.AllowsAngelWing(flags, knownMask));
+    }
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]

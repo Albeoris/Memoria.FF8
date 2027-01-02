@@ -139,7 +139,7 @@ public sealed class DeferredTextureImportTests
         string rulesPath = Path.Combine(package, "tables", "menu-rules.json");
         Directory.CreateDirectory(Path.GetDirectoryName(rulesPath)!);
         File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"menu-policy","name":"Menu policy","package":"Memoria","description":{"en":"Synthetic menu policy."}}""");
-        File.WriteAllText(rulesPath, """{"schemaVersion":1,"seeDExamLevelDivisor":2}""");
+        File.WriteAllText(rulesPath, """{"schemaVersion":1,"seeDExamLevelDivisor":2,"arrangeExtendedBattleItems":true}""");
         ModDiagnostic importDiagnostic = new("test-texture", "Prepared texture import.");
         NativeMenuRuleMods? prepared = null;
         using ModRuntime runtime = new(modsDirectory: fixture.Root, watch: false, prepare: candidate =>
@@ -155,6 +155,7 @@ public sealed class DeferredTextureImportTests
         Assert.True(runtime.CommitPending());
         ModCatalogSnapshot original = runtime.Catalog;
         Assert.Equal(2, ReadRules(original).Rules.SeeDExamLevelDivisor);
+        Assert.True(ReadRules(original).Rules.ArrangeExtendedBattleItems);
 
         Assert.Equal(TextureImportApplyResult.Applied, runtime.TryApplyTextureImport(fixture.Transaction, fixture.Package,
             () => File.WriteAllText(rulesPath, """{"schemaVersion":1,"seeDExamLevelDivisor":12}""")));
@@ -168,6 +169,8 @@ public sealed class DeferredTextureImportTests
         Assert.True(runtime.CommitPending());
         Assert.Equal(published.Generation + 1, runtime.Catalog.Generation);
         Assert.Equal(12, ReadRules(runtime.Catalog).Rules.SeeDExamLevelDivisor);
+        Assert.False(ReadRules(runtime.Catalog).Rules.ArrangeExtendedBattleItems);
+        Assert.True(ReadRules(published).Rules.ArrangeExtendedBattleItems);
         Assert.Equal(2, ReadRules(published).Rules.SeeDExamLevelDivisor);
 
         static NativeMenuRuleMods ReadRules(ModCatalogSnapshot catalog)

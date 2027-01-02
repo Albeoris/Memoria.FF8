@@ -11,7 +11,7 @@ internal sealed partial class Ff7Scene
     private IReadOnlyDictionary<int, Ff7ModelRenderOverrides> PrepareWaterAppearanceEffects(Ff7Session session, Ff7FieldProcess process)
     {
         Dictionary<int, Ff7ModelRenderOverrides>? prepared = null;
-        IFf7ActorAppearance? mapped = appearance is { SupportsVertexColorBindings: true } ? appearance : null;
+        IFf7ActorAppearance? mapped = FieldAppearance is { SupportsVertexColorBindings: true } selected ? selected : null;
         foreach (Ff7Actor actor in process.Actors)
         {
             if (!actor.Visible || actor.NativeWaterEffect is not { OwnsColors: true, DisplayedSample: { } sample } water || mapped is null && actor.NativeCustomLighting?.Displayed is not null)

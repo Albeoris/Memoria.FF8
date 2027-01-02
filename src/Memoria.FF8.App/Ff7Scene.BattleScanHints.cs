@@ -38,25 +38,24 @@ internal sealed partial class Ff7Scene
         return scans;
     }
 
-    internal static BattleResistanceBadge[] Ff7ResistanceBadges((ushort Elements, uint Statuses) profile, Ff7TargetScan? scan, Func<string, string, string>? localize = null)
+    internal static BattleResistanceBadge[] Ff7ResistanceBadges((ushort Elements, uint Statuses) profile, Ff7TargetScan? scan, Ff7ScanPresentation presentation = default)
     {
         List<BattleResistanceBadge> badges = [];
         for (int index = 0; index < 9; index++)
         {
             if ((profile.Elements & (1 << index)) != 0)
             {
-                TargetScanResistance row = Ff7ScanElement(index, scan?.ElementResistances[index] ?? 0, localize);
+                TargetScanResistance row = presentation.Element(index, scan?.ElementResistances[index] ?? 0);
                 badges.Add(ResistanceBadge(row, status: false));
             }
         }
         uint remaining = profile.Statuses;
         for (int index = 0; index < TargetScanScreen.Statuses.Length; index++)
         {
-            int id = (int)TargetScanScreen.Statuses[index];
-            uint mask = id < 16 ? Ff7GuestBattleStatuses.ToHostStatuses((ushort)(1 << id), 0) : Ff7GuestBattleStatuses.ToHostStatuses(0, 1u << (id - 16));
+            uint mask = ScanStatusMask(index);
             if ((remaining & mask) != 0)
             {
-                badges.Add(ResistanceBadge(TargetScanScreen.Status(index, StatusResistance(mask), localize), status: true));
+                badges.Add(ResistanceBadge(presentation.Status(index, mask, scan?.StatusImmunities ?? 0), status: true));
                 remaining &= ~mask;
             }
         }
@@ -64,7 +63,7 @@ internal sealed partial class Ff7Scene
         {
             if ((remaining & mask) != 0)
             {
-                badges.Add(ResistanceBadge(new(badge.Name, null, StatusResistance(mask)), status: true));
+                badges.Add(ResistanceBadge(new(StatusName(mask, badge.Name, presentation.Localizer), null, StatusResistance(mask)), status: true));
             }
         }
         return badges.ToArray();
@@ -127,9 +126,7 @@ internal sealed partial class Ff7Scene
         float widthScale = viewport.Width / triangles.Target.Width;
         float heightScale = viewport.Height / triangles.Target.Height;
         float scale = layout.Scale;
-        float padding = 3 * scale;
-        BattleHudPartyRow partyRow = BattleHudLayout.PartyRow(0, 3, textScale, theme is VectorUiTheme && PresentationPreferences.ShowBattleHpGauges);
-        List<UiRect> placed = [commandPanel, layout.MessagePanel, layout.PartyRowBounds(partyRow with { Height = 3 * partyRow.Height })];
+        List<UiRect> placed = [commandPanel, layout.MessagePanel, BattlePartyPanel(layout)];
         foreach ((int slot, Ff7TargetScan scan) in scans)
         {
             if ((targets & (1 << slot)) == 0 || !battleRenderer.TryGetActorBounds(slot, out System.Numerics.Vector4 model))
@@ -141,24 +138,12 @@ internal sealed partial class Ff7Scene
             {
                 continue;
             }
-            BattleResistanceBadge[] badges = Ff7ResistanceBadges(profile, scan, localizeSystemText);
+            BattleResistanceBadge[] badges = Ff7ResistanceBadges(profile, scan, ScanPresentation);
             if (badges.Length == 0)
             {
                 continue;
             }
-            BattleResistanceGrid grid = BattleResistanceGrid.Measure(canvas, scale, textScale, badges).Fit(Math.Min(240, (viewport.Width - 2 * padding) / scale), (viewport.Height - 2 * padding) / scale);
-            UiSize size = new(grid.Width * scale + 2 * padding, grid.Height * scale + 2 * padding);
-            UiRect hint = BattleHudElement.PlaceModelHint(viewport, projected, size, 4 * scale, placed);
-            placed.Add(hint);
-            if (theme is VectorUiTheme)
-            {
-                canvas.Fill(hint, new(20, 22, 28, 210));
-            }
-            else
-            {
-                theme.Panel(canvas, hint);
-            }
-            BattleHudElement.DrawResistanceBadges(canvas, theme, scale, grid, badges, hint.Inset(padding));
+            BattleHudElement.DrawModelResistanceHint(canvas, theme, scale, textScale, viewport, projected, placed, badges);
         }
     }
 }

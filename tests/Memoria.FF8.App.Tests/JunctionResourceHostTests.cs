@@ -8,6 +8,19 @@ public sealed class JunctionResourceHostTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "ff8-junction-host-" + Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData("es")]
+    [InlineData("fr")]
+    public void JunctionDownloadsAndMovieOverridesUseTheSelectedResourceLanguage(string language)
+    {
+        WritePackage();
+        Write("Mods/Junction/Example/Assets/movies/opening.avi", "localized movie");
+        using GameResourceHost host = new(root, Path.Combine(root, "application"), watch: false, resourceLanguage: language);
+        Assert.True(host.ModLibrary.View.TargetSupported);
+        Assert.Contains("/" + language + "/", host.ModLibrary.View.TargetProfile);
+        Assert.Equal("localized movie", File.ReadAllText(host.ResolveGameFile("movies/opening.avi")));
+    }
+
     [Fact]
     public void MovieExtensionSettingsResolveNativeAddressesWithoutChangingTheInstalledMovie()
     {
@@ -99,19 +112,21 @@ public sealed class JunctionResourceHostTests : IDisposable
     }
 
     [Fact]
-    public void ChangingTheSourceBeforeFirstUseFailsWithoutPublishingAPartialCacheFile()
+    public void ChangingTheSourceBeforeFirstUsePreservesTheCapturedGenerationUntilRefresh()
     {
         WritePackage();
         Write("Mods/Junction/Example/Assets/movies/opening.avi", "old movie");
         using GameResourceHost host = Host();
         Write("Mods/Junction/Example/Assets/movies/opening.avi", "new and longer movie");
-        Assert.Throws<IOException>(() => host.ResolveGameFile("movies/opening.avi"));
-        Assert.Contains(host.Mods.Diagnostics, diagnostic => diagnostic.Code == "junction-replacement-failed" && diagnostic.PackageId == "Junction/Example");
+        string prior = host.ResolveGameFile("movies/opening.avi");
+        Assert.Equal("old movie", File.ReadAllText(prior));
+        Assert.DoesNotContain(host.Mods.Diagnostics, diagnostic => diagnostic.Code == "junction-replacement-failed");
         host.Mods.RequestRefresh();
         Assert.True(host.Pump(true));
         string current = host.ResolveGameFile("movies/opening.avi");
         Assert.Equal("new and longer movie", File.ReadAllText(current));
-        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(current)!));
+        Assert.Equal("old movie", File.ReadAllText(prior));
+        Assert.DoesNotContain(Directory.GetFiles(Path.GetDirectoryName(current)!), path => path.EndsWith(".tmp", StringComparison.Ordinal));
     }
 
     [Fact]

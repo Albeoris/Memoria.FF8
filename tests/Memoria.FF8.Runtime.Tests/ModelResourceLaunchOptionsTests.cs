@@ -9,6 +9,38 @@ public sealed class Ff7LaunchEnvironmentCollection;
 [Collection("FFVII launch environment")]
 public sealed class ModelResourceLaunchOptionsTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ff7OnlyLaunchUsesSelectedGameForGameRelativeMods(bool staleFf8)
+    {
+        string? configured = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        string? legacy = Environment.GetEnvironmentVariable("FF8_GAME_DIRECTORY");
+        string? configuredFf7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        DirectoryInfo settings = Directory.CreateTempSubdirectory("memoria-ff7-");
+        try
+        {
+            string ff7 = settings.CreateSubdirectory("Final Fantasy VII").FullName;
+            string? ff8 = staleFf8 ? Path.Combine(settings.FullName, "removed") : null;
+            Environment.SetEnvironmentVariable("MEMORIA_FF8_GAME_DIR", ff8);
+            Environment.SetEnvironmentVariable("FF8_GAME_DIRECTORY", null);
+            Environment.SetEnvironmentVariable("MEMORIA_FF7_GAME_DIR", null);
+            string settingsPath = (ApplicationPaths.Current with { Configuration = settings.FullName }).LauncherSettings;
+            new LauncherSettings(Ff7GameDirectory: ff7) { ModLocation = ModInstallationLocation.Game }.Save(settingsPath);
+            LaunchOptions options = LaunchOptions.Parse(["--settings-dir", settings.FullName, "--ff7-debug"]);
+            Assert.Equal(ff8 ?? string.Empty, options.GameDirectory);
+            Assert.Equal(ff7, options.Ff7GameDirectory);
+            Assert.Equal(Path.Combine(ff7, "Mods"), options.ModLocations?.Primary);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MEMORIA_FF8_GAME_DIR", configured);
+            Environment.SetEnvironmentVariable("FF8_GAME_DIRECTORY", legacy);
+            Environment.SetEnvironmentVariable("MEMORIA_FF7_GAME_DIR", configuredFf7);
+            settings.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void Ff7ResourcesRemainSeparateFromFf8GameplayAndModels()
     {

@@ -28,7 +28,7 @@ public sealed partial class EditorAuthoredRescueTests
                     await Until(() => Member<GameAssets>(window, "assets") is not null && !Member<bool>(window, "operationRunning"), deadline.Token, "open field catalog");
                     EditorMod mod = await NewModFromMenu(window, "package-ui", "Save fields", deadline.Token);
                     await SelectFieldFromMenu(window, 226, deadline.Token);
-                    EditorDocument first = Member<EditorDocument>(window, "document")!;
+                    EditorDocument first = window.Project.Current!;
                     EditorHandler owner = first.Field.Handlers[60];
                     EditorSceneStep[] steps = first.Field.ReadSceneSteps(owner, owner.Script.Start + 1).Where(step => first.Field.IsAuthoringSpan(owner, step.Start, 0)).ToArray();
                     await OpenComposerFromScene(window, owner, async composer =>
@@ -58,7 +58,7 @@ public sealed partial class EditorAuthoredRescueTests
                     }, deadline.Token);
                     Assert.Equal("Pause here", Assert.Single(first.ActiveEdits).Title);
                     await SelectFieldFromMenu(window, 219, deadline.Token);
-                    EditorDocument second = Member<EditorDocument>(window, "document")!;
+                    EditorDocument second = window.Project.Current!;
                     Button indicator = ControlIn<Button>(window, "UnsavedFields");
                     foreach (string route in new[] { "shortcut", "menu", "indicator", "close" })
                     {
@@ -102,7 +102,7 @@ public sealed partial class EditorAuthoredRescueTests
                             await Until(() => overview.IsEffectivelyVisible, deadline.Token, "show package overview");
                             Button other = overview.Children.OfType<Button>().Single(button => button.Content?.ToString()?.Contains(first.Field.Name, StringComparison.Ordinal) == true);
                             other.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                            await Until(() => Member<EditorDocument>(window, "document") == first && !Member<bool>(window, "operationRunning") && overview.IsEffectivelyVisible, deadline.Token, "open changes for first field");
+                            await Until(() => window.Project.Current == first && !Member<bool>(window, "operationRunning") && overview.IsEffectivelyVisible, deadline.Token, "open changes for first field");
                             Assert.Contains(overview.GetLogicalDescendants().OfType<TextBlock>(), label => label.Text?.Contains("Pause here", StringComparison.Ordinal) == true);
                             Member<Flyout>(window, "changesMenu")!.Hide();
                         }

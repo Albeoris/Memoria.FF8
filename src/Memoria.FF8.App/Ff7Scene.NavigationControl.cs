@@ -55,7 +55,7 @@ internal sealed partial class Ff7Scene
             {
                 int recordId = Ff7NativeCharacterIdentity.RecordId(identity);
                 Ff7CharacterState character = session.Progress.Characters.Single(character => character.Id == recordId);
-                return new { Id = identity, RecordId = recordId, Name = Ff7CharacterDisplayName.Resolve(session.Progress.Characters, identity, session.Field.Scripts.JapaneseText), character.HitPoints, character.MagicPoints };
+                return new { Id = identity, RecordId = recordId, Name = Ff7CharacterDisplayName.Resolve(session.Progress.Characters, identity, session.Field.Scripts.JapaneseText, installation), character.HitPoints, character.MagicPoints };
             }).ToArray()
         };
     }

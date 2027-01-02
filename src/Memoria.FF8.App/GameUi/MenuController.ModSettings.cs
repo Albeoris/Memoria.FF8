@@ -27,13 +27,16 @@ public sealed partial class MenuController
         }
         var hiddenComponents = modService.InstalledPackages.Where(package => IsInstalledLanguage(package) && package.Descriptor is not null)
             .SelectMany(package => new[] { package.Descriptor!.Name, package.Descriptor.Id, package.Official?.SettingsKey ?? "" }).Where(name => name.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        hiddenComponents.UnionWith(modScope.HiddenSettings(modService.InstalledPackages));
         return modService.ReadBehaviorSettings(packageId).Where(setting => setting.Descriptor is null || !hiddenComponents.Contains(setting.Descriptor.Id))
-            .Where(setting => !hiddenComponents.Contains(setting.Parameter) && (setting.ParentComponent is null || !hiddenComponents.Contains(setting.ParentComponent))).ToArray();
+            .Where(setting => !hiddenComponents.Contains(setting.Parameter) && (setting.ParentComponent is null || !hiddenComponents.Contains(setting.ParentComponent)))
+            .Select(setting => setting.Behavior == "component" && sessionModLocks?.GetBehaviorSettingLockReason(packageId, setting.Behavior, setting.Parameter) is not null ? setting with { Value = 1 } : setting).ToArray();
     }
 
     private string? ModSettingLockReason(BehaviorModSetting setting)
     {
-        return modSettingsPackageId is null ? null : modService?.GetBehaviorSettingLockReason(modSettingsPackageId, setting.Behavior, setting.Parameter);
+        return modSettingsPackageId is null ? null : sessionModLocks?.GetBehaviorSettingLockReason(modSettingsPackageId, setting.Behavior, setting.Parameter)
+            ?? modService?.GetBehaviorSettingLockReason(modSettingsPackageId, setting.Behavior, setting.Parameter);
     }
 
     private void RegisterModSettingsScreen()

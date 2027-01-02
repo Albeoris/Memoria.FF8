@@ -378,7 +378,8 @@ public sealed partial class BattlePresentationProcess
         {
             byte resourceId = (half.Flags2 & 0x30) switch { 0x10 => 39, 0x20 => 40, _ => 38 };
             var barriers = this.resources.NativeGraphics!.Rules.StatusBarriers;
-            ushort? impact = barriers.IsDefaultOrEmpty ? null : barriers.FirstOrDefault(barrier => barrier.ImpactResource == resourceId)?.ImpactEffect;
+            NativeBattleStatusBarrier? barrier = barriers.IsDefaultOrEmpty ? null : barriers.FirstOrDefault(candidate => candidate.ImpactResource == resourceId);
+            ushort? impact = barrier is { ImpactOnBreakOnly: true } && !half.BrokeBarrier ? null : barrier?.ImpactEffect;
             if (impact is null || !TryScheduleNativeShatter(impact.Value, index, graphics))
             {
                 graphics = graphics with { ModuleEffects = graphics.ModuleEffects.AppendModelResource(index, RequireNativeModuleResource(resourceId), 0x100000u | resourceId, graphics.NativeBindings.CaptureAliases(graphics.ActorModels)) };
@@ -390,7 +391,8 @@ public sealed partial class BattlePresentationProcess
             model = graphics.ActorModels.Get(index);
         }
         NativeBattleEffectsState effects = NativeBattleContactEffects.ProduceTasks(graphics.Effects, half, plan, graphics.ActorModels.Roster);
-        return graphics with { ActorModels = graphics.ActorModels.Set(index, model), Effects = effects };
+        graphics = graphics with { ActorModels = graphics.ActorModels.Set(index, model), Effects = effects };
+        return half.BrokenReflector is { } reflector ? BreakReflectedBarrier(graphics, reflector, services) : graphics;
     }
 
     private NativeBattleModuleResource RequireNativeModuleResource(byte id)

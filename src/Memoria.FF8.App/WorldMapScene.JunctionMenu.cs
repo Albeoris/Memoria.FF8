@@ -9,7 +9,7 @@ internal sealed partial class WorldMapScene
 
     private PlayerActionResult ApplyJunctionMenuAction(PlayerAction action)
     {
-        NativeJunctionMenuInput.Validate(action);
+        NativeJunctionMenuInput.Validate(action, session.State.CharacterVitals?.GuardianForces.Length ?? 16);
         if (HasPendingBattle?.Invoke() == true || CurrentDialogue is not null)
         {
             return new PlayerActionResult(false, new PlayerTrigger(HasPendingBattle?.Invoke() == true ? PlayerTriggerKind.Battle : PlayerTriggerKind.Dialogue, session.State.FieldId, State.Frame, CurrentDialogue?.MessageId, CurrentDialogue?.Text), 0, "The current world interaction suspends the main menu.");

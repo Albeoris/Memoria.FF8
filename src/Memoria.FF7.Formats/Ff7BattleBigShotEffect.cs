@@ -29,7 +29,7 @@ public static class Ff7BattleBigShotEffect
         return state with { Primary = Ff7BattlePrimaryEffects.ScheduleBigShot(new(), 0, targetMask, chargeRotation, counterRotation) };
     }
 
-    internal static Ff7BattleBigShotState CreateState(ushort targetMask, short chargeRotation, short counterRotation)
+    public static Ff7BattleBigShotState CreateState(ushort targetMask, short chargeRotation, short counterRotation)
     {
         if (targetMask == 0 || (targetMask & ~0x03F7) != 0 || (targetMask & (targetMask - 1)) != 0)
         {

@@ -22,11 +22,11 @@ internal static partial class Program
             return SyntheticObjects([1], [[(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8)], main.ToArray()]);
         }
         JsonElement Fiber(JsonElement snapshot) => snapshot.GetProperty("Fibers").EnumerateArray().Single(item => item.GetProperty("ScriptId").GetInt32() == 1);
-        EventEngine Create(byte[] program)
+        EventEngine Create(byte[] program, NativeCharacterVitals? characters = null)
         {
             GameSession session = GameSession.CreateColdProcess();
             session.StartNewGame();
-            session.Restore(session.State with { CharacterVitals = initial.DeepCopy(), WorldControls = NativeWorldControlState.CreateNewGame(), InputConfiguration = assets.ReadNewGameInputConfiguration() });
+            session.Restore(session.State with { CharacterVitals = (characters ?? initial).DeepCopy(), WorldControls = NativeWorldControlState.CreateNewGame(), InputConfiguration = assets.ReadNewGameInputConfiguration() });
             EventEngine engine = new(session);
             engine.LoadField(159, program, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
             engine.Step();
@@ -68,6 +68,10 @@ internal static partial class Program
             int id = guardianForceIds[index];
             int subject = GameNames.GuardianForceSubject(id);
             byte[] program = SyntheticProgram((Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHN_L, argument), (Jsm.Opcode.MENUNAME, 0), (Jsm.Opcode.PSHN_L, 777), (Jsm.Opcode.POPM_W, 384), (Jsm.Opcode.RET, 0));
+            NativeCharacterVitals suppressed = initial.WithGuardianRoster([new() { Id = "test/hidden", NativeId = id, Removed = true }]);
+            EventEngine hidden = Create(program, suppressed);
+            hidden.Step();
+            Require(hidden.CurrentDialogue is null && hidden.PendingNameSubject is null && !hidden.AcquiredGuardianForces!.Contains(id) && CapturedVariables(hidden.Capture()).GetProperty("384").GetInt32() == 777, $"Removed GF {id} interrupted or replayed the naming script.");
             EventEngine named = Create(program);
             JsonNode expectedVitals = JsonNode.Parse(named.Capture().GetProperty("CharacterVitals").GetRawText())!;
             JsonNode expectedGuardianForce = expectedVitals["GuardianForces"]![id]!;
@@ -122,6 +126,38 @@ internal static partial class Program
             candidate.Apply(new PlayerAction(PlayerActionKind.EnterName, Text: "Koko"));
             candidate.Apply(new PlayerAction(PlayerActionKind.Wait));
             Require(candidate.Scene.Names[GameNames.BokoSubject] == "Koko" && !candidate.IsDialogueOpen && CapturedVariables(candidate.Capture()).GetProperty("384").GetInt32() == 777, "Chocobo naming did not write the selected name and resume its successor.");
+        }
+
+        foreach (bool dog in new[] { false, true })
+        {
+            GuardianDefinition companion = new()
+            {
+                Id = "tests/companion",
+                Name = dog ? "Angelo" : "Boko",
+                PromptForName = true,
+                Unlock = dog ? GuardianUnlock.Angelo : GuardianUnlock.Boko,
+                Effects = [new(dog ? GuardianEffectKind.Angelo : GuardianEffectKind.Boko)]
+            };
+            GameSession session = GameSession.CreateColdProcess();
+            session.StartNewGame();
+            session.Restore(session.State with
+            {
+                CharacterVitals = initial.WithGuardianRoster([companion]),
+                WorldControls = NativeWorldControlState.CreateNewGame(),
+                InputConfiguration = assets.ReadNewGameInputConfiguration(),
+                PocketStation = originalPocket
+            });
+            EventEngine engine = new(session);
+            byte[] program = dog
+                ? SyntheticProgram((Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHN_L, 2), (Jsm.Opcode.MENUNAME, 0), (Jsm.Opcode.PSHN_L, 4), (Jsm.Opcode.ADDMEMBER, 0), (Jsm.Opcode.RET, 0))
+                : chocobo;
+            engine.LoadField(159, program, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+            engine.Step();
+            engine.Step();
+            Require(engine.PendingNameSubject == (dog ? 2 : GameNames.BokoSubject) && session.State.PendingEntityNames is null, "A companion must use only the original naming menu.");
+            engine.Apply(new PlayerAction(PlayerActionKind.EnterName, Text: "Lucky"));
+            engine.Apply(new PlayerAction(PlayerActionKind.Wait));
+            Require(session.State.CharacterVitals!.IsGuardianAvailable(16) && session.State.CharacterVitals.GuardianForces[16].CustomName == "Lucky" && !engine.IsDialogueOpen && session.State.PendingEntityNames is null, "The GF must inherit the accepted companion name without a second prompt.");
         }
 
         foreach (int argument in new[] { -1, 259 })

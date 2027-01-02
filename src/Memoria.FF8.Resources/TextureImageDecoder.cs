@@ -10,7 +10,7 @@ namespace Memoria.FF8.Resources;
 
 public sealed record DecodedTextureImage(PixelImage Image, IReadOnlyList<PixelImage> MipLevels);
 
-/// <summary>Storage-independent PNG and DDS decoding shared by installed resources and mod packages.</summary>
+/// <summary>Storage-independent PNG, BMP and DDS decoding shared by installed resources and mod packages.</summary>
 public static class TextureImageDecoder
 {
     /// <summary>Reads the stored dimensions and mip count without decoding pixels.</summary>
@@ -18,7 +18,7 @@ public static class TextureImageDecoder
     {
         if (!Path.GetExtension(path).Equals(".dds", StringComparison.OrdinalIgnoreCase))
         {
-            (int width, int height) = ReadPngDimensions(header, path);
+            (int width, int height) = ReadRasterDimensions(header, path);
             return (long)width * height * 4;
         }
 
@@ -96,8 +96,31 @@ public static class TextureImageDecoder
         {
             return DecodeDds(bytes);
         }
-        PixelImage image = DecodePngCore(bytes, path, static (width, height) => (new PixelImage(width, height), 0, 0));
+        PixelImage image = DecodeRaster(bytes, path, static (width, height) => (new PixelImage(width, height), 0, 0));
         return new(image, Array.AsReadOnly(new[] { image }));
+    }
+
+    private static (int Width, int Height) ReadRasterDimensions(ReadOnlySpan<byte> bytes, string path)
+    {
+        if (!Path.GetExtension(path).Equals(".bmp", StringComparison.OrdinalIgnoreCase))
+        {
+            return ReadPngDimensions(bytes, path);
+        }
+        if (bytes.Length < 34 || !bytes.StartsWith("BM"u8) || BinaryPrimitives.ReadUInt32LittleEndian(bytes[14..]) < 40 ||
+            BinaryPrimitives.ReadUInt16LittleEndian(bytes[26..]) != 1 || BinaryPrimitives.ReadUInt16LittleEndian(bytes[28..]) is not (8 or 24 or 32) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(bytes[30..]) != 0)
+        {
+            throw new InvalidDataException($"Unsupported BMP texture '{path}'. Expected an uncompressed 8, 24 or 32 bit Windows bitmap.");
+        }
+        int width = BinaryPrimitives.ReadInt32LittleEndian(bytes[18..]);
+        int height = BinaryPrimitives.ReadInt32LittleEndian(bytes[22..]);
+        if (height == int.MinValue)
+        {
+            throw new InvalidDataException($"Invalid BMP height for '{path}'.");
+        }
+        height = Math.Abs(height);
+        ValidateDimensions(width, height);
+        return (width, height);
     }
 
     internal static (int Width, int Height) ReadPngDimensions(ReadOnlySpan<byte> bytes, string path)
@@ -121,7 +144,7 @@ public static class TextureImageDecoder
     {
         try
         {
-            return DecodePngCore(bytes, path, selectDestination);
+            return DecodeRaster(bytes, path, selectDestination);
         }
         catch (Exception exception) when (exception is not (InvalidDataException or NotSupportedException or OutOfMemoryException or OperationCanceledException))
         {
@@ -129,25 +152,25 @@ public static class TextureImageDecoder
         }
     }
 
-    private static PixelImage DecodePngCore(ReadOnlySpan<byte> bytes, string path, Func<int, int, (PixelImage Image, int X, int Y)> selectDestination)
+    private static PixelImage DecodeRaster(ReadOnlySpan<byte> bytes, string path, Func<int, int, (PixelImage Image, int X, int Y)> selectDestination)
     {
-        (int width, int height) = ReadPngDimensions(bytes, path);
+        (int width, int height) = ReadRasterDimensions(bytes, path);
         using MagickImage png = new(bytes);
         if (png.Width != width || png.Height != height)
         {
-            throw new InvalidDataException("Decoded PNG dimensions disagree with the selected canvas.");
+            throw new InvalidDataException("Decoded texture dimensions disagree with the selected canvas.");
         }
         (PixelImage destination, int x, int y) = selectDestination(width, height);
         if (x < 0 || y < 0 || x > destination.Width - width || y > destination.Height - height)
         {
-            throw new InvalidDataException("A PNG page exceeds the prepared atlas bounds.");
+            throw new InvalidDataException("A texture page exceeds the prepared atlas bounds.");
         }
         if (TryCopyRgba(png, destination, x, y, width, height))
         {
             return destination;
         }
         using IPixelCollection<byte> pixels = png.GetPixels();
-        byte[] rgba = pixels.ToByteArray(PixelMapping.RGBA) ?? throw new InvalidDataException("PNG decoder returned no pixels.");
+        byte[] rgba = pixels.ToByteArray(PixelMapping.RGBA) ?? throw new InvalidDataException("Texture decoder returned no pixels.");
         CopyRows(MemoryMarshal.Cast<byte, Rgba32>(rgba), destination, x, y, width, height);
         return destination;
     }

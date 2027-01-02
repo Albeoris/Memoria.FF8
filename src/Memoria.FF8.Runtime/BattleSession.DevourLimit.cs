@@ -2,33 +2,79 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
-    private bool OwnsDevourLimit(BattleCombatant actor)
+    private NativeLimitMenu? ReadLimitMenu(BattleCombatant actor)
     {
-        return definition.DevourRules is not null && actor.IsPlayer && actor.ModelId == 3 &&
-            AssignedNativeLimitFamilies(actor).Any(entry => entry.Family == BattleLimitFamily.BlueMagic);
+        return actor.IsPlayer && definition.DevourRules?.LimitMenu is { } menu && actor.ModelId == menu.ActorModel ? menu : null;
     }
 
-    private static bool IsDevourCommand(BattleNativeAction action)
+    private ushort CurrentBlueMagicFlags => nativeScriptState.BlueMagicLearning?.After ?? definition.LimitProgress?.BlueMagicFlags ?? 0;
+
+    private BattleNativeAction? FindLimitBranchAction(byte command)
     {
-        return action is { Command: 7, DispatchCommand: 7, KernelSection: 10, AttackType: 19, HitCount: 1, CrisisLevel: null, PresentationOnly: false, TargetFlags: byte flags } && (flags & 0x73) == 0x50;
+        return definition.NativeActions.SingleOrDefault(action => action.Command == command && action.DispatchCommand == command &&
+            action is { KernelSection: 10, TargetFlags: not null, CrisisLevel: null, PresentationOnly: false });
     }
 
-    private BattleNativeAction? FindDevourLimitAction(BattleCombatant actor)
+    private bool IsAssignedLimitAction(BattleCombatant actor, BattleNativeAction native)
     {
-        return OwnsDevourLimit(actor) ? definition.NativeActions.SingleOrDefault(IsDevourCommand) : null;
+        return actor.NativeLimit?.Command == 15 && native.Command != 15 && ReadLimitMenu(actor) is { } menu &&
+            menu.Branches.Any(branch => branch.Command == native.Command) && FindLimitBranchAction(native.Command)?.ActionId == native.ActionId;
     }
 
-    public BattleActionDefinition? GetDevourLimitChoice(string actorId)
+    private bool CanOpenBlueMagic(BattleCombatant actor)
+    {
+        return ReadLimitMenu(actor) is not { } menu || menu.Branches.Any(branch => branch.Command == 15 && branch.IsAvailable(CurrentBlueMagicFlags));
+    }
+
+    private bool HasAvailableLimitBranch(BattleCombatant actor)
+    {
+        return ReadLimitMenu(actor) is { } menu && menu.Branches.Any(branch => branch.Command != 15 && branch.IsAvailable(CurrentBlueMagicFlags) &&
+            FindLimitBranchAction(branch.Command) is { } action && SupportsExpandedOrdinaryCommand(actor, action));
+    }
+
+    public IReadOnlyList<BattleActionDefinition> GetNativeLimitBranches(string actorId)
     {
         BattleCombatant actor = GetActor(actorId);
-        if (actor.NativeLimit?.Command != 15 || FindDevourLimitAction(actor) is not { } native)
+        if (actor.NativeLimit?.Command != 15 || ReadLimitMenu(actor) is not { } menu)
         {
-            return null;
+            return [];
         }
-        return CreateNativePlayerActionChoice(BattleAbility.LimitBreak, native, native.TargetFlags!.Value, native.Name) with
+        List<BattleActionDefinition> choices = [];
+        foreach (NativeLimitBranch branch in menu.Branches)
         {
-            Available = SupportsExpandedOrdinaryCommand(actor, native)
-        };
+            bool available = branch.IsAvailable(CurrentBlueMagicFlags);
+            if (branch.Command == 15)
+            {
+                string name = GetNativeLimitFamilies(actorId).Single(family => family.Family == BattleLimitFamily.BlueMagic).Name;
+                choices.Add(new(BattleAbility.LimitBreak, -1, name, BattleActionEffect.Native, 0, false)
+                {
+                    Available = available && GetNativePlayerActionChoices(actorId, limits: true).Count != 0
+                });
+            }
+            else
+            {
+                BattleNativeAction action = FindLimitBranchAction(branch.Command) ?? throw new InvalidDataException($"Limit branch {branch.Command} requires an installed section 10 command.");
+                choices.Add(CreateNativePlayerActionChoice(BattleAbility.LimitBreak, action, action.TargetFlags!.Value, action.Name) with
+                {
+                    Available = available && SupportsExpandedOrdinaryCommand(actor, action)
+                });
+            }
+        }
+        return choices;
+    }
+
+    private string LearnDevourSpell(BattleCombatant actor, BattleCombatant target)
+    {
+        if (!actor.IsPlayer || target.IsPlayer || definition.DevourRules?.Teaching is not { } teaching || actor.ModelId != teaching.ActorModel ||
+            !teaching.Spells.TryGetValue(target.ModelId, out byte spell) || (CurrentBlueMagicFlags & (1 << spell)) != 0)
+        {
+            return "";
+        }
+        ushort before = definition.LimitProgress?.BlueMagicFlags ?? throw new InvalidDataException("A teaching command requires the saved Blue Magic flags.");
+        BattleNativeAction action = FindInstalledNativeAction(15, spell, 1);
+        NativeBlueMagicLearning learned = new(before, (ushort)(CurrentBlueMagicFlags | (1 << spell)));
+        nativeScriptState = nativeScriptState with { BlueMagicLearning = learned };
+        return teaching.Message is { Length: > 0 } message ? " " + message.Replace("{spell}", action.Name, StringComparison.Ordinal) : "";
     }
 
     private void ValidateDevourCrisis(BattleNativeAction? action, byte? crisis)

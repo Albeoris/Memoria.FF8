@@ -18,7 +18,7 @@ internal readonly record struct GpuTriangleBatchMetrics(long Draws, long Vertice
 }
 
 /// <summary>Ordered hardware triangle rasterizer; scene decoding remains in the shared rendering library.</summary>
-public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRenderer, IFramebufferCaptureRenderer, IBattlePcFramebufferCaptureRenderer, IBattlePcFramebufferTailRenderer, IWorldTerrainRenderer, IFieldLightingRenderer, IDisposable
+public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRenderer, IFramebufferCaptureRenderer, IFramebufferTextureRenderer, IBattlePcFramebufferCaptureRenderer, IBattlePcFramebufferTailRenderer, IWorldTerrainRenderer, IFieldLightingRenderer, IDisposable
 {
     internal enum FlushReason { Other, TextureCapacity, MaterialChange, PrimitiveKindChange, Capacity, Capture, End }
 
@@ -49,6 +49,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private const int MaximumStreamVertices = 32768;
     private const int MaximumStreamBatches = 2048;
     private const int MaximumBatchTextures = 8;
+    private const int DetailSlot = MaximumBatchTextures - 1;
     private const int FieldShadowTextureSlot = 8;
     private const int TouchedTextureSlots = 11;
     private static readonly string[] TextureNames = ["SourceTexture", "SourceTexture1", "SourceTexture2", "SourceTexture3", "SourceTexture4", "SourceTexture5", "SourceTexture6", "SourceTexture7"];
@@ -113,10 +114,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         this.terrainClock = terrainClock ?? TimeProvider.System;
         screenVertices = compactScreenGeometry ? new GpuScreenVertex[MaximumStreamVertices] : null;
         vertices = compactScreenGeometry ? [] : new GpuVertex[MaximumStreamVertices];
-        using Stream stream = typeof(GpuTriangleRenderer).Assembly.GetManifestResourceStream("Memoria.FF8.Shaders.Triangles.mgfxo") ?? throw new InvalidOperationException("The GPU triangle effect resource is missing.");
-        using MemoryStream bytes = new();
-        stream.CopyTo(bytes);
-        effect = new Effect(device, bytes.ToArray());
+        effect = EmbeddedEffect.Load(device, "Triangles");
         device.DeviceReset += ResetDeviceResources;
         device.DeviceResetting += ResetNativePcTail;
     }
@@ -126,6 +124,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     internal long PresentationVersion { get; private set; }
     internal bool IsCurrentPresentation(long version) => PresentationVersion == version && target is { IsDisposed: false };
     internal int FrameDrawCalls { get; private set; }
+    internal int FrameReadbacks { get; private set; }
     internal int FrameTextureUploads { get; private set; }
     internal long FrameTextureUploadBytes { get; private set; }
     internal bool ObserveTriangleBatches { get; set; }
@@ -186,6 +185,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         nativePageUploadFrame++;
         ClearStream();
         FrameDrawCalls = 0;
+        FrameReadbacks = 0;
         FrameTextureUploads = 0;
         FrameTextureUploadBytes = 0;
         FrameTerrainUploads = 0;
@@ -352,22 +352,13 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         int outputWidth = nativeSampling.HasValue ? NativeBattlePcFramebufferCaptureState.Size : destinationWidth;
         int outputHeight = nativeSampling.HasValue ? NativeBattlePcFramebufferCaptureState.Size : destinationHeight;
         PrepareCentreCapture(outputWidth, outputHeight);
-        if (!TryRenderCentreCapture(sourceWidth, sourceHeight, sourceBounds, destinationWidth, destinationHeight, nativeSampling, centreCaptureTarget!))
+        if (!TryRenderCentreCapture(sourceWidth, sourceHeight, sourceBounds, destinationWidth, destinationHeight, nativeSampling, centreCaptureTarget!, readback: true))
         {
             colors = [];
             return false;
         }
-        try
-        {
-            using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.Readback) ?? default;
-            colors = ReadCentreCapture(centreCaptureTarget!);
-            return true;
-        }
-        catch (InvalidOperationException)
-        {
-            colors = [];
-            return false;
-        }
+        colors = captureColors;
+        return true;
     }
 
     private Color[] ReadCentreCapture(RenderTarget2D captureTarget)
@@ -395,8 +386,9 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
-    private bool TryRenderCentreCapture(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight, Vector4? nativeSampling, RenderTarget2D captureTarget)
+    private bool TryRenderCentreCapture(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight, Vector4? nativeSampling, RenderTarget2D captureTarget, bool readback = false, FramebufferFormat format = FramebufferFormat.Rgba32, bool flipY = false)
     {
+        ObjectDisposedException.ThrowIf(captureTarget.IsDisposed, captureTarget);
         Flush(FlushReason.Capture);
         UnbindTerrain();
         int outputWidth = captureTarget.Width;
@@ -429,6 +421,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             centreCaptureEffect.Parameters["InverseSize"].SetValue(new Vector2(1f / sourceWidth, 1f / sourceHeight));
             centreCaptureEffect.Parameters["CentreBounds"].SetValue(new Vector4(sourceBounds.X, sourceBounds.Y, sourceBounds.Width, sourceBounds.Height));
             centreCaptureEffect.Parameters["CentreDestinationSize"].SetValue(new Vector2(destinationWidth, destinationHeight));
+            centreCaptureEffect.Parameters["CentreOutput"].SetValue(new Vector2((int)format, flipY ? 1 : 0));
             centreCaptureBatch!.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone, centreCaptureEffect);
             try
             {
@@ -441,6 +434,12 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             device.Textures[0] = null;
             centreCaptureEffect.Parameters["CurrentTexture"].SetValue((Texture2D?)null);
             device.SetRenderTarget(null);
+            if (readback)
+            {
+                // Native readback can end the graphics command list. Restore the scene bindings only after it finishes.
+                using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.Readback) ?? default;
+                ReadCentreCapture(captureTarget);
+            }
         }
         catch (InvalidOperationException)
         {
@@ -488,10 +487,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     {
         if (centreCaptureEffect is null)
         {
-            using Stream stream = typeof(GpuTriangleRenderer).Assembly.GetManifestResourceStream("Memoria.FF8.Shaders.FrameDifference.mgfxo") ?? throw new InvalidOperationException("The framebuffer centre capture effect resource is missing.");
-            using MemoryStream bytes = new();
-            stream.CopyTo(bytes);
-            centreCaptureEffect = new Effect(device, bytes.ToArray());
+            centreCaptureEffect = EmbeddedEffect.Load(device, "FrameDifference");
             centreCaptureEffect.CurrentTechnique = centreCaptureEffect.Techniques["CentreCapture"];
         }
         centreCaptureBatch ??= new SpriteBatch(device);
@@ -511,6 +507,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     private int PrepareBatch(PrimitiveType kind, in TriangleMaterial source, int addedVertices, out Vector4 linearTint)
     {
+        if (source.Framebuffer != null && source.Texture != null)
+        {
+            throw new ArgumentException("Only one base texture may be supplied.", nameof(source));
+        }
         // The streamed vertex carries the exact flat tint, so adjacent lit faces can share their pipeline state.
         linearTint = source.ColorGrade.LinearTint is { } tint ? new Vector4(tint.X, tint.Y, tint.Z, 1) : Vector4.Zero;
         TriangleMaterial material = source with { ColorGrade = source.ColorGrade with { LinearTint = null } };
@@ -523,10 +523,33 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         bool compatible = dynamicBoundary ? pendingMaterial == material :
             (pendingMaterial with { Texture = material.Texture, Sampler = perSlotSampler ? material.Sampler : pendingMaterial.Sampler }) == material &&
             (pendingMaterial.Texture is null) == (material.Texture is null);
-        long bytes = material.Texture is { } image ? RgbaTextureBytes(image) : 0;
+        // A compatible binding has already reserved its entire mip chain.
+        // Avoid resolving texture metadata for every face in the same mesh.
+        if (slot >= 0 && compatible && pendingPrimitiveType == kind && !full)
+        {
+            pendingMaterial = material;
+            return slot;
+        }
+
+        long baseBytes = material.Texture is { } image ? RgbaTextureBytes(image) : 0;
+        long bytes = baseBytes;
+        int reserved = material.Detail == null ? 0 : 1;
+        if (material.Detail is { } detail)
+        {
+            long auxiliary = RgbaTextureBytes(detail.Texture);
+            if (material.Texture == null || material.SceneCoverage != SceneAlphaCoverage.Legacy || screenVertices != null || fieldShadowPass || material.FieldLighting != FieldLightingPass.None)
+            {
+                throw new NotSupportedException("Detail textures require the full unlit triangle stream and a base image.");
+            }
+            if (maximumCachedTextures < 2 || bytes + auxiliary > maximumCachedTextureBytes)
+            {
+                throw new InvalidOperationException("The base and detail textures exceed the texture cache budget.");
+            }
+            bytes += auxiliary;
+        }
         int pendingBindings = bindingCount - firstPendingBinding;
         bool textureCapacity = material.Texture is not null && slot < 0 && pendingBindings > 0 &&
-            (pendingBindings >= MaximumBatchTextures || pendingBindings >= maximumCachedTextures || bytes > maximumCachedTextureBytes - pendingTextureBytes);
+            (pendingBindings + reserved >= MaximumBatchTextures || pendingBindings + reserved >= maximumCachedTextures || bytes > maximumCachedTextureBytes - pendingTextureBytes);
         if (vertexCount > firstPendingVertex && (pendingPrimitiveType != kind || !compatible || full || textureCapacity))
         {
             FlushReason reason = pendingPrimitiveType != kind ? FlushReason.PrimitiveKindChange :
@@ -545,7 +568,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             slot = bindingCount - firstPendingBinding;
             bindings[bindingCount] = material.Texture;
             bindingSamplers[bindingCount++] = material.Sampler;
-            pendingTextureBytes += bytes;
+            pendingTextureBytes += baseBytes;
         }
         return Math.Max(0, slot);
     }
@@ -632,13 +655,23 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             effect.CurrentTechnique = effect.Techniques[pcTail.HasValue ? compact ? "ScreenNativePcTailTechnique" : "NativePcTailTechnique" : fieldShadowPass ? "FieldShadowTechnique" : batch.Material.FieldLighting != FieldLightingPass.None ? "FieldLightingTechnique" : compact ? "ScreenTriangleTechnique" : "TriangleTechnique"];
             ReadOnlySpan<TriangleSampler> samplers = bindingSamplers.AsSpan(batch.BindingStart, batch.BindingCount);
-            SamplerState sampler = ApplyMaterialState(batch.Material, pcTail.HasValue, samplers);
+            SamplerState sampler = ApplyMaterialState(batch.Material, pcTail.HasValue || batch.Material.Framebuffer != null, samplers);
+            if (batch.Material.Detail is { } detail)
+            {
+                effect.CurrentTechnique = effect.Techniques["DetailTriangleTechnique"];
+                effect.Parameters["DetailUv"].SetValue(new Vector4(detail.Scale.X, detail.Scale.Y, detail.Offset.X, detail.Offset.Y));
+                effect.Parameters["DetailParameters"].SetValue(new Vector4(detail.Range, detail.Strength, detail.Brightness, detail.Luminance ? 1 : detail.ProjectedDepth ? -1 : 0));
+                BindTexture(DetailSlot, detail.Texture, false);
+            }
             if (pcTail is { } captured)
             {
                 effect.Parameters["NativePcCaptureMaximum"].SetValue(captured.ChannelMaximum);
                 effect.Parameters["NativePcCaptureDiffuse"].SetValue(captured.Diffuse);
-                effect.Parameters[TextureNames[0]].SetValue(captured.Texture);
-                effect.Parameters[TextureSizeNames[0]].SetValue(new Vector2(captured.Texture.Width, captured.Texture.Height));
+                BindFramebuffer(captured.Texture);
+            }
+            else if (batch.Material.Framebuffer is { } framebuffer)
+            {
+                BindFramebuffer(GetTarget(framebuffer));
             }
             for (int slot = 0; slot < batch.BindingCount; slot++)
             {
@@ -650,6 +683,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
                 for (int slot = 0; slot < MaximumBatchTextures; slot++)
                 {
                     device.SamplerStates[slot] = slot < samplers.Length && samplers[slot] != batch.Material.Sampler ? HardwareSampler(samplers[slot]) : sampler;
+                }
+                if (batch.Material.Detail != null)
+                {
+                    device.SamplerStates[DetailSlot] = HardwareSampler(batch.Material.Detail.Sampler);
                 }
                 if (!fieldShadowPass && fieldShadowTarget is not null)
                 {
@@ -754,7 +791,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         effect.Parameters[TextureSizeNames[slot]].SetValue(new Vector2(image.Width, image.Height));
     }
 
-    private static SamplerState HardwareSampler(TriangleSampler sampler)
+    private SamplerState? bilinearClamp;
+    private SamplerState? bilinearWrap;
+
+    private SamplerState HardwareSampler(TriangleSampler sampler)
     {
         return sampler switch
         {
@@ -762,7 +802,20 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             TriangleSampler.PointWrap => SamplerState.PointWrap,
             TriangleSampler.LinearClamp or TriangleSampler.LinearLegacyClamp => SamplerState.LinearClamp,
             TriangleSampler.LinearWrap => SamplerState.LinearWrap,
+            TriangleSampler.BilinearClamp => bilinearClamp ??= BilinearSampler(TextureAddressMode.Clamp),
+            TriangleSampler.BilinearWrap => bilinearWrap ??= BilinearSampler(TextureAddressMode.Wrap),
             _ => throw new NotSupportedException("Unsupported triangle sampler.")
+        };
+    }
+
+    private static SamplerState BilinearSampler(TextureAddressMode mode)
+    {
+        return new SamplerState
+        {
+            AddressU = mode,
+            AddressV = mode,
+            AddressW = mode,
+            Filter = Microsoft.Xna.Framework.Graphics.TextureFilter.LinearMipPoint
         };
     }
 
@@ -787,6 +840,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         float multiplier = material.Blend == TriangleBlend.HalfAdd ? -1f : material.Blend == TriangleBlend.QuarterAdd ? 0.25f : 1;
         effect.Parameters["MaterialParameters"].SetValue(new Vector4(material.Texture is not null || hasDeviceTexture ? 1 : 0, material.TextureSelectsAlpha ? 1 : 0, material.AlphaMultiplier, material.DepthMapping == TriangleDepthMapping.Positive ? 1 : 0));
         effect.Parameters["ActorOpacityParameters"].SetValue(new Vector2(material.ActorOpacity, material.ActorOpacityReplacesAlpha ? 1 : 0));
+        effect.Parameters["CoverageParameters"].SetValue(new Vector3(material.PremultiplyAlpha ? 1 : 0, material.MinimumCoveredColor, material.SignedAdd ? 1 : 0));
         effect.Parameters["AlphaParameters"].SetValue(new Vector4(material.MinimumAlpha, material.MaximumAlpha, material.MinimumReciprocalW, multiplier));
         float alternatePaletteScale = 0;
         if (material.NativeAlternatePaletteShift is byte paletteShift)
@@ -807,7 +861,13 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         effect.Parameters["TextureFilters0"].SetValue(new Vector4(textureFilters[0], textureFilters[1], textureFilters[2], textureFilters[3]));
         effect.Parameters["TextureFilters4"].SetValue(new Vector4(textureFilters[4], textureFilters[5], textureFilters[6], textureFilters[7]));
-        effect.Parameters["FogParameters"].SetValue(new Vector3(material.FogStart, material.FogEnd, material.PerspectiveDepth ? 1 : 0));
+        TriangleFogProfile? fog = material.FogProfile;
+        effect.Parameters["FogParameters"].SetValue(new Vector4(material.FogStart, material.FogEnd, material.PerspectiveDepth ? 1 : 0, fog == null ? 0 : 1 / fog.FocalLength));
+        if (fog != null)
+        {
+            effect.Parameters["FogHeight"].SetValue(new Vector4(fog.VerticalAxis.X, fog.VerticalAxis.Y, fog.VerticalAxis.Z, fog.CameraHeight));
+            effect.Parameters["FogRadial"].SetValue(new Vector3(fog.RadialRange.X, fog.RadialRange.Y, fog.HeightDensity * 0.5f));
+        }
         effect.Parameters["DepthScale"].SetValue(material.DepthScale);
         effect.Parameters["CentroidTextureSampling"].SetValue(material.CentroidTextureSampling);
         effect.Parameters["FieldLightingPass"].SetValue((float)material.FieldLighting);
@@ -989,7 +1049,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         if (texture is null)
         {
-            texture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
+            texture = CreateRgbaTexture(image);
             try
             {
                 UploadTexture(texture, image, decodedPixels);
@@ -1020,6 +1080,59 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
+    private Texture2D CreateRgbaTexture(PixelImage image)
+    {
+        return new Texture2D(device, image.Width, image.Height, TextureMipmaps.Get(image).Count != 0, SurfaceFormat.Color);
+    }
+
+    private static void UploadMipmaps(Texture2D texture, PixelImage image)
+    {
+        if (texture.LevelCount == 1)
+        {
+            return;
+        }
+
+        IReadOnlyList<PixelImage> levels = TextureMipmaps.Get(image);
+        for (int i = 0; i < levels.Count; i++)
+        {
+            Rgba32[] pixels = levels[i].Pixels;
+            texture.SetData(i + 1, null, pixels, 0, pixels.Length);
+        }
+    }
+
+    private int PreloadTextureRows(Texture2D texture, PixelImage image, int budget, ref int level, ref int row, Rgba32[]? decodedPixels = null)
+    {
+        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
+        if (previousShadowTextures.ContainsKey(image))
+        {
+            InvalidateFieldShadow();
+        }
+
+        int uploaded = 0;
+        while (level < texture.LevelCount)
+        {
+            PixelImage source = level == 0 ? image : TextureMipmaps.Get(image)[level - 1];
+            int rowBytes = source.Width * 4;
+            int rows = Math.Min(source.Height - row, (budget - uploaded) / rowBytes);
+            if (rows == 0)
+            {
+                break;
+            }
+
+            Rgba32[] pixels = level == 0 && decodedPixels != null ? decodedPixels : source.Pixels;
+            texture.SetData(level, new Rectangle(0, row, source.Width, rows), pixels, row * source.Width, rows * source.Width);
+            RecordTextureUpload(rows * rowBytes);
+            uploaded += rows * rowBytes;
+            row += rows;
+            if (row == source.Height)
+            {
+                level++;
+                row = 0;
+            }
+        }
+        return uploaded;
+    }
+
     private void UploadTexture(Texture2D texture, PixelImage image, Rgba32[]? decodedPixels = null)
     {
         using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
@@ -1043,7 +1156,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         Rgba32[] pixels = decodedPixels ?? image.Pixels;
         texture.SetData(pixels);
-        RecordTextureUpload((long)pixels.Length * 4);
+        UploadMipmaps(texture, image);
+        RecordTextureUpload(RgbaTextureBytes(image));
     }
 
     private void UploadTextureRegions(Texture2D texture, PixelImage image, ReadOnlySpan<TexturePixelRegion> regions)
@@ -1092,6 +1206,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     private void RecordReadback(int pixelCount)
     {
+        FrameReadbacks++;
         long bytes = checked((long)pixelCount * 4);
         NativeBattleTelemetry.Record(2003, NativeBattleTrafficKind.GpuReadback, bytes);
         if (BattleTrace is { } trace)
@@ -1125,9 +1240,16 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         state = new BlendState
         {
-            ColorSourceBlend = blend is TriangleBlend.Alpha or TriangleBlend.AlphaAdd or TriangleBlend.HalfAdd or TriangleBlend.SourceAlphaBoth ? Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.One,
-            ColorDestinationBlend = blend == TriangleBlend.Replace ? Microsoft.Xna.Framework.Graphics.Blend.Zero : blend == TriangleBlend.SourceAlphaBoth ? Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha : blend is TriangleBlend.Alpha or TriangleBlend.HalfAdd ? Microsoft.Xna.Framework.Graphics.Blend.InverseSourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.One,
-            ColorBlendFunction = blend == TriangleBlend.Subtract ? BlendFunction.ReverseSubtract : BlendFunction.Add,
+            ColorSourceBlend = blend is TriangleBlend.Alpha or TriangleBlend.AlphaAdd or TriangleBlend.AlphaSubtract or TriangleBlend.HalfAdd or TriangleBlend.SourceAlphaBoth ? Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.One,
+            ColorDestinationBlend = blend switch
+            {
+                TriangleBlend.Replace => Microsoft.Xna.Framework.Graphics.Blend.Zero,
+                TriangleBlend.SourceAlphaBoth or TriangleBlend.OneSourceAlpha => Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha,
+                TriangleBlend.Alpha or TriangleBlend.HalfAdd or TriangleBlend.PremultipliedAlpha => Microsoft.Xna.Framework.Graphics.Blend.InverseSourceAlpha,
+                TriangleBlend.Screen => Microsoft.Xna.Framework.Graphics.Blend.InverseSourceColor,
+                _ => Microsoft.Xna.Framework.Graphics.Blend.One
+            },
+            ColorBlendFunction = blend is TriangleBlend.Subtract or TriangleBlend.AlphaSubtract ? BlendFunction.ReverseSubtract : BlendFunction.Add,
             AlphaSourceBlend = preserveTargetAlpha ? Microsoft.Xna.Framework.Graphics.Blend.Zero : Microsoft.Xna.Framework.Graphics.Blend.One,
             AlphaDestinationBlend = preserveTargetAlpha ? Microsoft.Xna.Framework.Graphics.Blend.One : compositeTargetAlpha ? Microsoft.Xna.Framework.Graphics.Blend.InverseSourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.Zero,
             ColorWriteChannels = colorWrite ? ColorWriteChannels.All : ColorWriteChannels.None
@@ -1217,6 +1339,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         centreCaptureTarget?.Dispose();
         centreCaptureEffect?.Dispose();
         centreCaptureBatch?.Dispose();
+        bilinearClamp?.Dispose();
+        bilinearWrap?.Dispose();
         streamBuffer?.Dispose();
         screenStreamBuffer?.Dispose();
         DisposeTerrainBuffers();

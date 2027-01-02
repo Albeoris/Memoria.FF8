@@ -8,6 +8,43 @@ namespace Memoria.FF8.App.Tests;
 public sealed class GuardianForceRulePublicationTests
 {
     [Fact]
+    public void EngineSkillsUseTheSelectedInterfaceLanguageAndCanBeToggledAfterLearning()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        GuardianDefinition addition = new()
+        {
+            Id = "tests/clock",
+            Name = "Clock",
+            Learned = [21],
+            AbilityKeys = [EngineGuardianAbilities.ChronoGuard],
+            Effects = [new(GuardianEffectKind.Native)]
+        };
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().WithGuardianRoster([addition]).AcquireGuardianForce(16).RefreshGuardianForces().Rest();
+        int ability = Assert.Single(vitals.MenuDefinitions.Extensions).Ability;
+        LiveMenuCatalog menu = LiveMenuCatalog.ReadInstalled(assets);
+        GameState state = new() { CharacterAppearance = assets.ReadNewGameCharacterAppearance() };
+        MenuAbilityChoice Guard()
+        {
+            MenuData data = LiveMenuData.Build(state with { CharacterVitals = vitals }, catalog: menu);
+            return Assert.Single(data.GuardianForces.Single(entry => entry.NativeId == 16).LearningChoices, entry => entry.Id == ability.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        menu.InterfaceLanguage = () => "ru";
+        MenuAbilityChoice initial = Guard();
+        Assert.Equal("Защита от времени", initial.Name);
+        Assert.Equal(150, initial.RequiredPoints);
+        Assert.False(initial.Learned);
+        vitals = vitals.SelectGuardianForceLearning(16, ability).AwardGuardianForceAbilityPoints(16, 150);
+        Assert.True(Guard().PassiveEnabled);
+        vitals = vitals.SetGuardianForcePassiveAbilityEnabled(16, ability, false);
+        menu.InterfaceLanguage = () => "en";
+        MenuAbilityChoice disabled = Guard();
+        Assert.Equal("Chrono Guard", disabled.Name);
+        Assert.True(disabled.Learned);
+        Assert.False(disabled.PassiveEnabled);
+    }
+
+    [Fact]
     public void AbilityCostAndLocalizedDescriptionFollowTheAcceptedPackageWithoutRewritingProgress()
     {
         const int boost = 91;
@@ -67,7 +104,12 @@ public sealed class GuardianForceRulePublicationTests
             Assert.Equal(10, Boost(session.State.CharacterVitals!).RequiredPoints);
             Assert.Equal(9, Boost(session.State.CharacterVitals!).Progress);
             Assert.Equal(nativeDescription, menu.AbilityDescription(boost));
-            Assert.True(Boost(GameplaySaveCharacters.Capture(learned).Restore(original)).Learned);
+            GameplaySaveCharacters learnedSave = GameplaySaveCharacters.Capture(learned);
+            Assert.Equal(oldSave.GuardianForceIdentity!.DefinitionFingerprints![boost], learnedSave.GuardianForceIdentity!.DefinitionFingerprints![boost]);
+            Assert.True(Boost(learnedSave.Restore(original)).Learned);
+            NativeCharacterVitals retained = GameplaySaveCharacters.Capture(partial).Restore(original);
+            Assert.Equal(199, Boost(retained).Progress);
+            Assert.True(Boost(retained.AwardGuardianForceAbilityPoints(0, 1)).Learned);
         }
         finally
         {

@@ -1,4 +1,5 @@
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
@@ -8,49 +9,44 @@ internal sealed record CrossoverGuestSearchPreparation(byte Item, NativeCrtRando
 
 internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloSupport, IFf7BattleGuestAutomaticSupport
 {
-    private byte sourceBattleFlagsKnownMask = byte.MaxValue;
     private readonly Lazy<LiveMenuCatalog> supportNames;
     private CrossoverGuestSearchPreparation? preparedSearch;
 
     public byte AutomaticSupportCooldown => assets.ReadNativeSupportRules().Cooldown;
     public bool HasOccupiedGuestSummon => encounter.GuardianCharge is not null;
 
-    internal void BindAutomaticSupportFlags(byte knownMask)
-    {
-        sourceBattleFlagsKnownMask = knownMask;
-    }
-
     public Ff7BattleGuestSupportSelection? SelectAutomaticSupport(Ff7BattleSession battle, Ff7BattleGuestSupportStage stage, bool gilgameshUsed, bool summonOccupied, Func<byte> nextRandomByte)
     {
         byte flags = (byte)(sourceBattleFlags & sourceBattleFlagsKnownMask);
         bool hasGuardian = HasAcquiredSupportGuardian;
+        NativeCharacterVitals vitals = encounter.Working;
         Ff7BattleActorState[] enemies = battle.Actors.Where(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints != 0 && (actor.Actor.Conditions & 0x18) != 0).ToArray();
         ushort legalEnemies = checked((ushort)enemies.Where(actor => Ff7GuestBattleStatuses.IsLivingTarget(actor.Actor, allowsPetrify: false)).Sum(actor => 1 << actor.Actor.Slot));
         NativePeriodicAngeloActor[] party = battle.Actors.Where(actor => actor.Actor.Slot < 3).Select(actor => ReadPeriodicAngeloActor(battle, actor, flags, hasGuardian)).ToArray();
         switch (stage)
         {
             case Ff7BattleGuestSupportStage.Entry:
-                if (NativeBattleSupportPolicy.RollOdin(flags, hasGuardian, summonOccupied, () => enemies.All(actor => battle.CanForceRemoveGuestMonster(actor.Actor.Slot)), () => nextRandomByte()) && legalEnemies != 0)
+                if (encounter.GuardianProgress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Odin) && NativeBattleSupportPolicy.RollOdin(flags, hasGuardian, summonOccupied, () => enemies.All(actor => battle.CanForceRemoveGuestMonster(actor.Actor.Slot)), () => nextRandomByte()) && legalEnemies != 0)
                 {
                     return Guardian(0);
                 }
-                if (NativeBattleSupportPolicy.RollGilgamesh(flags, hasGuardian, summonOccupied, gilgameshUsed, true, () => nextRandomByte()) is byte entry)
+                if (encounter.GuardianProgress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Gilgamesh) && NativeBattleSupportPolicy.RollGilgamesh(flags, hasGuardian, summonOccupied, gilgameshUsed, true, () => nextRandomByte()) is byte entry)
                 {
                     return Guardian(entry);
                 }
                 break;
             case Ff7BattleGuestSupportStage.Periodic:
-                if (NativeBattleSupportPolicy.RollGilgamesh(flags, hasGuardian, summonOccupied, gilgameshUsed, false, () => nextRandomByte()) is byte periodic)
+                if (encounter.GuardianProgress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Gilgamesh) && NativeBattleSupportPolicy.RollGilgamesh(flags, hasGuardian, summonOccupied, gilgameshUsed, false, () => nextRandomByte()) is byte periodic)
                 {
                     return Guardian(periodic);
                 }
-                if (NativeBattleSupportPolicy.RollAngelo(party, () => nextRandomByte()) is { } angelo)
+                if (encounter.GuardianProgress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Angelo) && NativeBattleSupportPolicy.RollAngelo(party, () => nextRandomByte()) is { } angelo)
                 {
                     return new(checked((ushort)(0xF000 | angelo.ActionId)), checked((ushort)(1 << angelo.Target)), Ff7BattleGuestReaction.AngeloPeriodic);
                 }
                 break;
             case Ff7BattleGuestSupportStage.Defeat:
-                if (NativeBattleSupportPolicy.RollPhoenix((flags & 4) != 0 || encounter.PhoenixUnlockedByPinion, excludedEncounter: false, summonOccupied, party.Any(actor => actor.Targetable && (actor.SavedStatuses & 5) == 1), legalEnemies != 0, () => nextRandomByte()))
+                if (encounter.GuardianProgress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Phoenix) && NativeBattleSupportPolicy.RollPhoenix((flags & 4) != 0 || encounter.PhoenixUnlockedByPinion, excludedEncounter: false, summonOccupied, party.Any(actor => actor.Targetable && (actor.SavedStatuses & 5) == 1), legalEnemies != 0, () => nextRandomByte()))
                 {
                     return Guardian(1);
                 }
@@ -76,7 +72,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
             saved |= 0x100;
         }
         CrossoverGuestHostActions? guest = encounter.GuestAt(slot);
-        byte learned = hasGuardian && (sourceBattleFlagsKnownMask & 0x10) != 0 && (flags & 0x10) == 0 && guest?.CanUseLimitFamily(BattleLimitFamily.Combine) == true
+        byte learned = hasGuardian && NativeBattleLimitRules.AllowsAngelo(flags, sourceBattleFlagsKnownMask) && guest?.CanUseLimitFamily(BattleLimitFamily.Combine) == true
             ? checked((byte)((guest.originLimitProgress?.AngeloFlags ?? 0) & 15)) : (byte)0;
         if (encounter.Items is null)
         {
@@ -104,8 +100,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
 
     public Ff7BattleGuestReaction? SelectAngeloSupport(uint hitPoints, uint maximumHp, ushort savedStatuses, uint battleStatuses)
     {
-        if (!CanUseLimitFamily(BattleLimitFamily.Combine) || (sourceBattleFlags & 0x10) != 0 || originLimitProgress is not { } learned ||
-            !encounter.Working.GuardianForces.Any(gf => (gf.Flags & 1) != 0))
+        if (!encounter.GuardianProgress.AllowsAutomaticSummon(encounter.Working, GuardianAutoSummon.Angelo) || !CanUseLimitFamily(BattleLimitFamily.Combine) || !NativeBattleLimitRules.AllowsAngelo(sourceBattleFlags, sourceBattleFlagsKnownMask) || originLimitProgress is not { } learned ||
+            !HasAcquiredSupportGuardian)
         {
             return null;
         }
@@ -126,6 +122,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
 
     private CrossoverGuestAbility? ReadAngeloSupportAbility(ushort ability)
     {
+        return ProjectSupportAbility(assets, encounter.Working, encounter.GuardianProgress, ability);
+    }
+
+    internal static CrossoverGuestAbility? ProjectSupportAbility(BattleAssets assets, NativeCharacterVitals vitals, CrossoverGuestGuardianProgress progress, ushort ability)
+    {
         if (ability == 0xF5FF)
         {
             BattleNativeAction phoenix = assets.NativeActions.Single(action => action.Command == 245 && action.ActionId == 1);
@@ -143,10 +144,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
         {
             throw new InvalidDataException("The selected Angelo reaction has no original support action.");
         }
-        int level = Enumerable.Range(0, encounter.Working.GuardianForces.Length).Where(id => encounter.GuardianProgress.GuardianAcquired(encounter.Working, id))
-            .Select(id => (int)BattlePartyProjection.ProjectGuardianForceAction(encounter.Working, assets.ActionDefinitions.Single(candidate => candidate.Ability == BattleAbility.GuardianForce && candidate.Id == id)).Level)
-            .DefaultIfEmpty(1).Sum();
-        int guardianCount = Enumerable.Range(0, encounter.Working.GuardianForces.Length).Count(id => encounter.GuardianProgress.GuardianAcquired(encounter.Working, id));
-        return new(ability, command, "Support", action.Name ?? throw new InvalidDataException("The source action has no battle name."), action, 1, null) { AbilityLevel = level / Math.Max(1, guardianCount) };
+        int[] guardians = Enumerable.Range(0, vitals.GuardianForces.Length).Where(id => progress.GuardianAcquired(vitals, id)).ToArray();
+        int level = guardians.Select(id => (int)NativeStatDefinitions.Level(vitals.GuardianForces[id].Experience, vitals.Definitions.GuardianForces[id])).DefaultIfEmpty(1).Sum();
+        return new(ability, command, "Support", action.Name ?? throw new InvalidDataException("The source action has no battle name."), action, 1, null) { AbilityLevel = level / Math.Max(1, guardians.Length) };
     }
 }

@@ -6,9 +6,7 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7Session
 {
-    private Ff7CharacterNamingResources? namingResources;
-
-    private Ff7CharacterNamingResources NamingResources => namingResources ??= Ff7CharacterNamingResources.Load(installation);
+    private Ff7CharacterNamingResources NamingResources => installation.CharacterNaming;
 
     private byte NamingIdentity(Ff7Menu menu)
     {
@@ -54,11 +52,17 @@ public sealed partial class Ff7Session
         string name = original.Name;
         if (nativeName is not null)
         {
-            if (nativeName.Length is < 1 or > 9 || !FieldText.TryEncodeName(nativeName, installation.Language == "ja", record.AsSpan(16, 12)))
+            // A presentation default may have no representation in the twelve-byte native record.
+            string defaultName = Ff7GameTextExport.OriginalCharacterName(installation, identity);
+            bool useTemplate = NamingResources.ResetsRecord(identity) && original.Name == Ff7GameTextExport.OriginalTemplateName(installation, identity);
+            bool useDefault = nativeName == defaultName || nativeName == Ff7GameTextExport.CharacterName(installation, identity)
+                || useTemplate && (nativeName == original.Name || nativeName == Ff7CharacterDisplayName.Localize(installation, identity, original.Name));
+            string encodedName = useDefault ? defaultName : nativeName;
+            if ((!useDefault && encodedName.Length is < 1 or > 9) || !FieldText.TryEncodeName(encodedName, installation.Language == "ja", record.AsSpan(16, 12)))
             {
                 throw new ArgumentException("FFVII names require one through nine supported font characters.", nameof(nativeName));
             }
-            name = nativeName;
+            name = encodedName;
         }
         int level = original.Level;
         Ff7BattleRngState? randomState = Progress.BattleRng;

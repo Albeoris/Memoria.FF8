@@ -5,9 +5,9 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    private string shopPurchaseItemId = "";
-    private int shopPurchaseQuantity = 1;
-    private int shopPurchaseUnitPrice;
+    private string shopOrderItemId = "";
+    private int shopOrderQuantity = 1;
+    private int shopOrderUnitPrice;
 
     internal int ShopPurchaseMaximum(MenuItem item)
     {
@@ -19,8 +19,18 @@ public sealed partial class MenuController
         return price == 0 ? capacity : (int)Math.Min(capacity, gil / price);
     }
 
-    private MenuItem? ShopPurchaseItem => Data.Items.FirstOrDefault(item => item.Id == shopPurchaseItemId);
+    private MenuItem? ShopOrderItem => Data.Items.FirstOrDefault(item => item.Id == shopOrderItemId);
+    private static int? ShopOrderPrice(MenuItem? item, bool selling) => selling ? item?.SalePrice : item?.Price;
     private string ShopPurchaseHelp => FormatSystemText("shop.purchase.quantity-help", "{0}/{1}: one. {2}/{3}: ten.", CurrentBindingText(ControlAction.MoveLeft), CurrentBindingText(ControlAction.MoveRight), CurrentBindingText(CurrentControlDevice == ControlDevice.Controller ? ControlAction.RotateLeft : ControlAction.UiPageUp), CurrentBindingText(CurrentControlDevice == ControlDevice.Controller ? ControlAction.RotateRight : ControlAction.UiPageDown));
+
+    private int ShopOrderMaximum(MenuItem item, bool selling)
+    {
+        if (selling)
+        {
+            return item.CanSell && item.SalePrice >= 0 ? item.Quantity : 0;
+        }
+        return ShopPurchaseMaximum(item);
+    }
 
     private void RegisterShopPurchaseScreen()
     {
@@ -31,8 +41,8 @@ public sealed partial class MenuController
             Help = "Choose a quantity, then confirm the purchase.",
             Entries = c =>
             [
-                new MenuEntry("shop-purchase-quantity", c.FormatSystemText("shop.purchase.quantity", "Quantity   {0}", c.shopPurchaseQuantity), c.ShopPurchaseHelp, Action: new("shop-purchase-edit")),
-                new MenuEntry("shop-purchase-confirm", c.SystemText("shop.purchase.confirm", "Buy"), c.SystemText("shop.purchase.confirm-help", "Buy the selected quantity."), Action: new("shop-purchase-confirm"), Enabled: c.ShopPurchaseItem is { } item && c.shopPurchaseQuantity > 0 && c.shopPurchaseQuantity <= c.ShopPurchaseMaximum(item)),
+                new MenuEntry("shop-purchase-quantity", c.FormatSystemText("shop.purchase.quantity", "Quantity   {0}", c.shopOrderQuantity), c.ShopPurchaseHelp, Action: new("shop-purchase-edit")),
+                new MenuEntry("shop-purchase-confirm", c.SystemText("shop.purchase.confirm", "Buy"), c.SystemText("shop.purchase.confirm-help", "Buy the selected quantity."), Action: new("shop-purchase-confirm"), Enabled: c.ShopOrderItem is { } item && c.shopOrderQuantity > 0 && c.shopOrderQuantity <= c.ShopPurchaseMaximum(item)),
                 new MenuEntry("shop-purchase-cancel", c.SystemText("shop.purchase.cancel", "Cancel"), c.SystemText("shop.purchase.cancel-help", "Return without buying."), Action: new("menu-back"))
             ],
             BuildContent = (c, root) => root.Children.Add(c.BuildShopPurchase())
@@ -41,48 +51,63 @@ public sealed partial class MenuController
 
     private UiElement BuildShopPurchase()
     {
-        MenuItem? item = ShopPurchaseItem;
-        int maximum = item is null ? 0 : ShopPurchaseMaximum(item);
-        shopPurchaseQuantity = Math.Clamp(shopPurchaseQuantity, 1, Math.Max(1, maximum));
+        bool selling = ScreenId == "shop-sale";
+        MenuItem? item = ShopOrderItem;
+        int maximum = item is null ? 0 : ShopOrderMaximum(item, selling);
+        int price = ShopOrderPrice(item, selling) ?? 0;
+        shopOrderQuantity = Math.Clamp(shopOrderQuantity, 1, Math.Max(1, maximum));
         var page = Grid([1.8f * Math.Max(1, TextScale), 5.8f, 0.65f], [3, 1.7f], 5);
         string help = Message.Length > 0 ? Message : ShopPurchaseHelp;
         Place(page, SecondaryHeader(Data.ShopHeading ?? Data.Location, item?.Name ?? "", help), 0, 0, 1, 2);
         UiStack choices = new() { Gap = 14 * TextScale };
-        choices.Children.Add(Label(FormatSystemText("shop.purchase.unit-price", "Unit price: {0} G", item?.Price ?? 0), 23));
+        choices.Children.Add(Label(FormatSystemText("shop.purchase.unit-price", "Unit price: {0} G", price), 23));
         choices.Children.Add(new UiNumericSlider
         {
-            Id = "shop-purchase-quantity",
+            Id = ScreenId + "-quantity",
             Text = SystemText("shop.purchase.quantity-label", "Quantity"),
             Min = 1,
             Max = Math.Max(1, maximum),
             Step = 1,
-            Value = Math.Clamp(shopPurchaseQuantity, 1, Math.Max(1, maximum)),
+            Value = shopOrderQuantity,
             ValueFormat = "0",
             FontSize = 24 * TextScale,
             ContentMeasured = true,
             PointerSize = 20 * TextScale,
             ValueWidth = 72 * TextScale,
-            ValueChanged = value => SetShopPurchaseQuantity((int)value),
+            ValueChanged = value => SetShopOrderQuantity((int)value),
             FocusChanged = focused => SelectConfigRow(focused, 0)
         });
-        choices.Children.Add(Label(FormatSystemText("shop.purchase.total", "Total: {0} G", (long)shopPurchaseQuantity * (item?.Price ?? 0)), 26));
+        choices.Children.Add(Label(FormatSystemText("shop.purchase.total", "Total: {0} G", (long)shopOrderQuantity * price), 26));
         for (int index = 1; index < Entries.Count; index++)
         {
             choices.Children.Add(BuildSettingsActionRow(Entries[index], index));
         }
         Place(page, Panel(null, choices), 1);
-        Place(page, Panel(null, Readouts([SystemText("shop.purchase.owned", "Owned"), item?.Quantity.ToString(CultureInfo.InvariantCulture) ?? "--", FormatSystemText("shop.purchase.maximum", "Can buy: {0}", maximum)], 24)), 1, 1);
+        UiElement details = selling
+            ? BuildShopSaleDetails(item)
+            : Readouts([SystemText("shop.purchase.owned", "Owned"), item?.Quantity.ToString(CultureInfo.InvariantCulture) ?? "--", FormatSystemText("shop.purchase.maximum", "Can buy: {0}", maximum)], 24);
+        Place(page, Panel(null, details), 1, 1);
         Place(page, Panel(null, Label(FormatSystemText("shop.purchase.balance", "Gil: {0} G", Data.Currency ?? 0), 24)), 2, 1);
         return page;
     }
 
-    private void SetShopPurchaseQuantity(int value)
+    private UiElement BuildShopSaleDetails(MenuItem? item)
     {
-        int maximum = ShopPurchaseItem is { } item ? ShopPurchaseMaximum(item) : 0;
+        var details = Grid([1, 2], [1], 4);
+        Place(details, Readouts([SystemText("shop.purchase.owned", "Owned"), item?.Quantity.ToString(CultureInfo.InvariantCulture) ?? "--"], 23), 0);
+        UiLabel description = Label(item?.Description ?? "", 22, UiTextFlow.Wrap);
+        description.FitTextToBounds = true;
+        Place(details, description, 1);
+        return details;
+    }
+
+    private void SetShopOrderQuantity(int value)
+    {
+        int maximum = ShopOrderItem is { } item ? ShopOrderMaximum(item, ScreenId == "shop-sale") : 0;
         int quantity = Math.Clamp(value, 1, Math.Max(1, maximum));
-        if (quantity != shopPurchaseQuantity)
+        if (quantity != shopOrderQuantity)
         {
-            shopPurchaseQuantity = quantity;
+            shopOrderQuantity = quantity;
             _view = null;
             SoundRequested?.Invoke(MenuSound.Move);
         }
@@ -90,7 +115,7 @@ public sealed partial class MenuController
 
     private bool NavigateShopPurchase(MenuInput input)
     {
-        if (ScreenId != "shop-purchase")
+        if (ScreenId is not ("shop-purchase" or "shop-sale"))
         {
             return false;
         }
@@ -102,7 +127,7 @@ public sealed partial class MenuController
             case MenuInput.PageRight:
             case MenuInput.PageUp:
             case MenuInput.PageDown:
-                SetShopPurchaseQuantity(shopPurchaseQuantity + (input is MenuInput.Left or MenuInput.PageLeft or MenuInput.PageUp ? -1 : 1) * (input is MenuInput.Left or MenuInput.Right ? 1 : 10));
+                SetShopOrderQuantity(shopOrderQuantity + (input is MenuInput.Left or MenuInput.PageLeft or MenuInput.PageUp ? -1 : 1) * (input is MenuInput.Left or MenuInput.Right ? 1 : 10));
                 break;
             case MenuInput.Up:
             case MenuInput.Down:
@@ -122,46 +147,54 @@ public sealed partial class MenuController
 
     private bool ExecuteShopPurchaseAction(MenuAction action)
     {
-        if (action.Kind == "shop-purchase-open")
+        if (action.Kind is "shop-purchase-open" or "shop-sale-open")
         {
+            bool sale = action.Kind == "shop-sale-open";
+            string destination = sale ? "shop-sale" : "shop-purchase";
             MenuItem? item = Data.Items.FirstOrDefault(item => item.Id == action.SubjectId);
-            if (ScreenId == "shop-buy" && item is not null && ShopPurchaseMaximum(item) > 0)
+            if (ScreenId == (sale ? "shop-sell" : "shop-buy") && _screens.ContainsKey(destination) && item is not null && ShopOrderMaximum(item, sale) > 0)
             {
-                shopPurchaseItemId = item.Id;
-                shopPurchaseQuantity = 1;
-                shopPurchaseUnitPrice = item.Price!.Value;
-                Push("shop-purchase");
+                shopOrderItemId = item.Id;
+                shopOrderQuantity = 1;
+                shopOrderUnitPrice = ShopOrderPrice(item, sale)!.Value;
+                Push(destination);
             }
             return true;
         }
-        if (action.Kind is not ("shop-purchase-edit" or "shop-purchase-confirm"))
+        if (action.Kind is not ("shop-purchase-edit" or "shop-purchase-confirm" or "shop-sale-confirm"))
         {
             return false;
         }
-        if (action.Kind == "shop-purchase-edit" || ScreenId != "shop-purchase")
+        bool selling = action.Kind == "shop-sale-confirm";
+        if (action.Kind == "shop-purchase-edit" || ScreenId != (selling ? "shop-sale" : "shop-purchase"))
         {
             return true;
         }
         _liveData = null;
-        MenuItem? selected = ShopPurchaseItem;
-        int maximum = selected is null ? 0 : ShopPurchaseMaximum(selected);
-        if (selected is null || maximum == 0 || shopPurchaseQuantity > maximum || selected.Price != shopPurchaseUnitPrice)
+        MenuItem? selected = ShopOrderItem;
+        int maximum = selected is null ? 0 : ShopOrderMaximum(selected, selling);
+        int? currentPrice = ShopOrderPrice(selected, selling);
+        if (selected is null || maximum == 0 || shopOrderQuantity > maximum || currentPrice != shopOrderUnitPrice)
         {
-            if (selected?.Price is int price)
+            if (currentPrice is int price)
             {
-                shopPurchaseUnitPrice = price;
+                shopOrderUnitPrice = price;
             }
-            SetShopPurchaseQuantity(shopPurchaseQuantity);
-            SetSystemMessage(() => SystemText("shop.purchase.changed", "The available quantity or price changed. Review the purchase."));
+            SetShopOrderQuantity(shopOrderQuantity);
+            SetSystemMessage(() => selling ? SystemText("ff7.shop.sale-changed", "The available quantity or price changed. Review the sale.") : SystemText("shop.purchase.changed", "The available quantity or price changed. Review the purchase."));
             SetActionSound(MenuSound.Error);
             return true;
         }
         actionRejected = false;
         actionSound = null;
-        Execute(new("shop-buy", selected.Id, Value: shopPurchaseQuantity.ToString(CultureInfo.InvariantCulture)));
+        Execute(new(selling ? "shop-sell" : "shop-buy", selected.Id, Value: shopOrderQuantity.ToString(CultureInfo.InvariantCulture)));
         if (!actionRejected && actionSound != MenuSound.Error)
         {
             BackCore(false);
+            if (selling)
+            {
+                _selections[ScreenId] = Math.Min(SelectedIndex, Math.Max(0, Entries.Count - 1));
+            }
         }
         return true;
     }

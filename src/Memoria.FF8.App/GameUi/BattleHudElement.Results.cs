@@ -98,7 +98,7 @@ internal sealed partial class BattleHudElement
             float x = 26 + index / 8 * 170;
             float y = 61 + index % 8 * 14.5f;
             bool leveled = growth.FinalLevel > growth.PreviousLevel;
-            canvas.Image(new UiImageSource(UiImageKind.GuardianForcePortrait, growth.Id), ResultRect(x, y, 13, 13));
+            canvas.Image(new UiImageSource(UiImageKind.GuardianForcePortrait, controller.GuardianPortrait(growth.Id)), ResultRect(x, y, 13, 13));
             if (leveled)
             {
                 ResultLabel(canvas, theme, "↑", x + 14, y + 1, 9, color: highlight);

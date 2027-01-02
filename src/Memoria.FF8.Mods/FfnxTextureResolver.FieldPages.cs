@@ -30,7 +30,7 @@ public sealed partial class FfnxTextureResolver
             pageId -= first.X / 64 + (first.Y >= 256 ? 16 : 0);
         }
         name.Append(CultureInfo.InvariantCulture, $"{pageId}_{page.PaletteX}_{page.PaletteY}");
-        string[] roots = context.Source.Language is null or "en" ? ["mods/textures/eng/", "mods/textures/"] : ["mods/textures/"];
+        string[] roots = LanguageRoots(context.Source.Language);
         if (page.Members.Any(member => member.Frame < -1))
         {
             foreach (ModFile candidate in catalog.Files.Where(candidate => candidate.Format == ModFormat.Junction))

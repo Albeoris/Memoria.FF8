@@ -19,6 +19,7 @@ public sealed partial class MenuController
     private string weaponShopCharacterId = "";
     private string _gfId = "";
     private string _itemId = "";
+    internal string BattleOrderSource { get; private set; } = "";
     private int? nativeItemSlot;
     private string _magicId = "";
     private string _cardId = "";
@@ -329,7 +330,11 @@ public sealed partial class MenuController
 
         bool displayChanged = data.PlayTime?.Ticks / TimeSpan.TicksPerMinute != playTime.Ticks / TimeSpan.TicksPerMinute;
         data.PlayTime = playTime;
-        if (displayChanged && ScreenId == "main")
+        if (ScreenId == "main" && IsFf7PartyPage && ff7Time is not null)
+        {
+            ff7Time.Text = Ff7PlayTime(playTime);
+        }
+        else if (displayChanged && ScreenId == "main")
         {
             _view = null;
         }
@@ -427,6 +432,11 @@ public sealed partial class MenuController
         {
             return;
         }
+        if (IsRosterScreen && input is MenuInput.PageLeft or MenuInput.PageRight)
+        {
+            BuildView().Key(input == MenuInput.PageLeft ? UiKey.PageUp : UiKey.PageDown);
+            return;
+        }
         if (NavigateGuardianEditor(input))
         {
             return;
@@ -464,7 +474,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (NavigateClassicJunction(input))
+        if (NavigateGuardianGrid(input) || NavigateClassicJunction(input))
         {
             return;
         }
@@ -495,8 +505,16 @@ public sealed partial class MenuController
             return;
         }
         UiView view = BuildView();
+        if (input is MenuInput.PageLeft or MenuInput.PageRight && (ScreenId is "item-battle-order" or "item-battle-position" || IsFf7PartyPage))
+        {
+            if (!IsFf7PartyPage || view.FocusedElement is UiList { Orientation: UiOrientation.Vertical, Paginated: true } or UiScrollPanel)
+            {
+                view.Key(input == MenuInput.PageLeft ? UiKey.PageUp : UiKey.PageDown);
+            }
+            return;
+        }
         if (view.FocusedElement is UiList { Orientation: UiOrientation.Horizontal } navigation &&
-            (navigation.Id == "inventory-navigation" || navigation.Id == "commands" && ScreenId is "item" or "magic") &&
+            (navigation.Id == "inventory-navigation" || navigation.Id == "commands" && ScreenId is "item" or "magic" or "ff7-item-commands") &&
             input is MenuInput.Left or MenuInput.Right or MenuInput.Up or MenuInput.Down or MenuInput.Confirm)
         {
             bool rootNavigation = navigation.Id == "commands";
@@ -684,6 +702,10 @@ public sealed partial class MenuController
         BeginClassicJunctionCategoryTransition(source);
         PrepareControlsScreen(screenId);
         InitializeScreenCursor(screenId, preserveClassicPicker);
+        if (screenId == "item-battle-position")
+        {
+            _selections[screenId] = _selections.GetValueOrDefault("item-battle-order");
+        }
         ScreenOpened?.Invoke(ScreenId);
         Message = "";
         _view = null;
@@ -696,10 +718,10 @@ public sealed partial class MenuController
         BackCore(playSound: true);
     }
 
-    private void BackCore(bool playSound)
+    internal void BackCore(bool playSound)
     {
         CancelSliderRepeat();
-        if (CancelMainPartyReorder())
+        if (RequestRosterExit() || CancelMainPartyReorder())
         {
             return;
         }
@@ -850,7 +872,7 @@ public sealed partial class MenuController
         if (next != SelectedIndex)
         {
             CancelSliderRepeat();
-            if (ScreenId is "shop-junk" or "ability" || IsClassicJunctionScreen)
+            if (ScreenId is "shop-junk" or "ability" || IsClassicJunctionScreen || IsFf7PartyPage)
             {
                 Message = "";
             }
@@ -1013,7 +1035,7 @@ public sealed partial class MenuController
         if (!entry.Enabled)
         {
             Message = entry.DisabledReason ?? entry.Help;
-            if (ScreenId.StartsWith("ability", StringComparison.Ordinal) || IsClassicJunctionScreen)
+            if (ScreenId.StartsWith("ability", StringComparison.Ordinal) || IsClassicJunctionScreen || IsFf7PartyPage)
             {
                 SoundRequested?.Invoke(MenuSound.Error);
             }
@@ -1119,7 +1141,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (ExecuteBestiaryAction(action) || ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action) || ExecuteTitleMusicAction(action))
+        if (ExecuteBestiaryAction(action) || ExecuteRoster(action) || ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action) || ExecuteTitleMusicAction(action))
         {
             return;
         }
@@ -1224,6 +1246,12 @@ public sealed partial class MenuController
         }
         switch (action.Kind)
         {
+            case "debug-save":
+                if (IsOpen && ScreenId == "debug-session" && canSaveDebugSession?.Invoke() == true)
+                {
+                    saveDebugSession?.Invoke();
+                }
+                return;
             case "return-to-title":
                 if (IsOpen && ScreenId == "debug-quit")
                 {
@@ -1270,6 +1298,9 @@ public sealed partial class MenuController
                 return;
             case "select-gf":
                 _gfId = action.SubjectId;
+                return;
+            case "select-battle-row":
+                BattleOrderSource = action.SubjectId;
                 return;
             case "select-item":
                 _itemId = action.SubjectId;
@@ -1421,6 +1452,11 @@ public sealed partial class MenuController
             if (abilityShop is not null && Data.SupportedActions.Contains("ability-shop-close"))
             {
                 Push(abilityShop);
+            }
+            if (action.Kind == BattleItemArrangementMenu.Exchange && ScreenId == "item-battle-position")
+            {
+                _selections["item-battle-order"] = SelectedIndex;
+                BackCore(false);
             }
             if (action.Kind == "angelo-learn" && ScreenId == "status-angelo-warning")
             {

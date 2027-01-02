@@ -8,12 +8,46 @@ public sealed record Ff7CondorEnemyWave(byte RowType, byte X, byte Y, byte Path,
     public byte Reserved { get; init; }
 }
 public sealed record Ff7CondorPathPoint(byte X, byte Y);
-public sealed record Ff7CondorUnitType(byte Behavior, byte Interval, ReadOnlyMemory<byte> Data);
+public sealed record Ff7CondorUnitType(byte Behavior, byte Interval, ReadOnlyMemory<byte> Data)
+{
+    public int Price => BinaryPrimitives.ReadUInt16LittleEndian(Data.Span);
+    public int Hp => Data.Span[2];
+    public int Power => Data.Span[5];
+    public int Range => Data.Span[7] * 16;
+    public int Reach => Data.Span[10] * 16;
+    public int Width => Data.Span[13];
+    public int Height => Data.Span[14];
+    public int Cooldown => Data.Span[15];
+    public int Delay => Data.Span[16];
+}
+
+public readonly record struct Ff7CondorPose(int Model, int EndTick);
+
+public sealed record Ff7CondorMotion(IReadOnlyList<Ff7CondorPose> Poses, int Duration, bool Loop)
+{
+    public int ModelAt(long elapsed)
+    {
+        if (Poses.Count == 0)
+        {
+            return 0;
+        }
+        long tick = Loop ? elapsed % Duration : Math.Min(elapsed, Duration - 1);
+        for (int i = 0; i < Poses.Count; i++)
+        {
+            if (tick < Poses[i].EndTick)
+            {
+                return Poses[i].Model;
+            }
+        }
+        throw new InvalidDataException("A Condor animation has no pose at this time.");
+    }
+}
 
 public sealed class Ff7CondorResources
 {
     public const int AttackCount = 7;
     private readonly byte[] data;
+    private readonly Ff7CondorMotion?[] motions = new Ff7CondorMotion?[32 * 8];
     private readonly int pathDirectory;
     private readonly IReadOnlyList<Ff7CondorPathPoint>?[] paths;
 
@@ -29,10 +63,15 @@ public sealed class Ff7CondorResources
     public int PathCount { get; }
     public IReadOnlyList<ReadOnlyMemory<byte>> TerrainCells { get; }
 
-    public static Ff7CondorResources Load(Ff7Installation installation)
+    public static LgpArchive Open(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        using LgpArchive archive = LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", installation.Language == "ja" ? "condorj.lgp" : "condor.lgp"));
+        return installation.OpenArchive("condor");
+    }
+
+    public static Ff7CondorResources Load(Ff7Installation installation)
+    {
+        using LgpArchive archive = Open(installation);
         return Read(ReadMember(archive, "data.bin"), ReadMember(archive, "id.bin"), ReadMember(archive, "vert.bin"));
     }
 
@@ -95,6 +134,71 @@ public sealed class Ff7CondorResources
             throw new InvalidDataException("The FFVII Condor unit type record lies outside its allocation.");
         }
         return new(data[offset + 6], data[offset + 0x0C], data.AsMemory(offset, 32));
+    }
+
+    public int RepairAmount => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(28));
+
+    public int ReadDamage(int source, int target)
+    {
+        if ((uint)source >= 20 || (uint)target >= 20)
+        {
+            throw new InvalidDataException("A Condor damage lookup requires two native unit types.");
+        }
+        int directory = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(24));
+        if (directory < 30 || directory > data.Length - 400)
+        {
+            throw new InvalidDataException("The Condor damage matrix lies outside the native allocation.");
+        }
+        return ReadUnitType(source).Power * data[directory + source * 20 + target] / 100;
+    }
+
+    public int ReadMotionDuration(int type, int motion)
+    {
+        Ff7CondorMotion animation = ReadMotion(type, motion);
+        return animation.Loop ? -1 : animation.Duration;
+    }
+
+    public Ff7CondorMotion ReadMotion(int type, int motion)
+    {
+        if ((uint)type >= 32 || (uint)motion >= 8)
+        {
+            throw new InvalidDataException("The Condor motion selector is outside the native directory.");
+        }
+        int index = type * 8 + motion;
+        if (Volatile.Read(ref motions[index]) is { } existing)
+        {
+            return existing;
+        }
+        Ff7CondorMotion decoded = DecodeMotion(index);
+        return Interlocked.CompareExchange(ref motions[index], decoded, null) ?? decoded;
+    }
+
+    private Ff7CondorMotion DecodeMotion(int index)
+    {
+        int directory = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(6)) + index * 2;
+        if (directory < 30 || directory > data.Length - 2)
+        {
+            throw new InvalidDataException("The Condor motion directory lies outside its allocation.");
+        }
+        int cursor = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(directory));
+        if ((byte)cursor == byte.MaxValue)
+        {
+            return new([], 0, false);
+        }
+        List<Ff7CondorPose> poses = [];
+        int duration = 0;
+        while (cursor <= data.Length - 2)
+        {
+            int frame = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(cursor));
+            if (frame is 0xFFFF or 0xFFFE)
+            {
+                return new(poses.AsReadOnly(), duration, frame == 0xFFFE);
+            }
+            duration = checked(duration + (frame >> 8) + 1);
+            poses.Add(new((byte)frame, duration));
+            cursor += 2;
+        }
+        throw new InvalidDataException("The Condor animation has no native terminator.");
     }
 
     public IReadOnlyList<Ff7CondorEnemyWave> ReadWave(int attack)

@@ -20,6 +20,7 @@ public sealed partial class TitleArtworkRenderer : IDisposable
 {
     private const string DefaultWordmark = "FINAL FANTASY VIII";
     private const string Ff7Wordmark = "FINAL FANTASY VII";
+    private const string Ff9Wordmark = "FINAL FANTASY IX";
     private const float DesignWidth = 1600f;
     private const float DesignHeight = 900f;
     private readonly GraphicsDevice graphicsDevice;
@@ -74,7 +75,14 @@ public sealed partial class TitleArtworkRenderer : IDisposable
             sheenPrimitiveCounts = [];
         }
         glints.Clear();
-        AddStroke(glints, style == TitleSceneStyle.FinalFantasyVII ? "M 128,568 L 1472,568" : "M 128,530 L 1472,530", 0.55, new Color(188, 207, 224, 95));
+        if (style == TitleSceneStyle.FinalFantasyIX)
+        {
+            AddStroke(glints, "M 92,558 L 1508,558", 0.8, new Color(236, 187, 105, 166));
+        }
+        else
+        {
+            AddStroke(glints, style == TitleSceneStyle.FinalFantasyVII ? "M 128,568 L 1472,568" : "M 128,530 L 1472,530", 0.55, new Color(188, 207, 224, 95));
+        }
         wordmarkGlintBuffer = CreateBuffer(glints);
         wordmarkGlintPrimitiveCount = glints.Count / 3;
         SetWordmark(wordmark);
@@ -84,8 +92,13 @@ public sealed partial class TitleArtworkRenderer : IDisposable
     public void SetWordmark(string? wordmark)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        string fallback = style == TitleSceneStyle.FinalFantasyVII ? Ff7Wordmark : DefaultWordmark;
-        string requested = style == TitleSceneStyle.FinalFantasyVII || string.IsNullOrWhiteSpace(wordmark) ? fallback : wordmark;
+        string fallback = style switch
+        {
+            TitleSceneStyle.FinalFantasyVII => Ff7Wordmark,
+            TitleSceneStyle.FinalFantasyIX => Ff9Wordmark,
+            _ => DefaultWordmark
+        };
+        string requested = style != TitleSceneStyle.FinalFantasyVIII || string.IsNullOrWhiteSpace(wordmark) ? fallback : wordmark;
         if (requested == requestedWordmark)
         {
             return;
@@ -228,7 +241,8 @@ public sealed partial class TitleArtworkRenderer : IDisposable
             }
 
             float wordmarkScale = Math.Min(bounds.Width / DesignWidth, bounds.Height / DesignHeight);
-            effect.World = Matrix.CreateScale(wordmarkScale, wordmarkScale, 1f) * Matrix.CreateTranslation(bounds.Center.X - 800f * wordmarkScale, bounds.Y + bounds.Height * (469f / DesignHeight) - 469f * wordmarkScale, 0f);
+            float wordmarkTop = style == TitleSceneStyle.FinalFantasyIX ? 522f : 469f;
+            effect.World = Matrix.CreateScale(wordmarkScale, wordmarkScale, 1f) * Matrix.CreateTranslation(bounds.Center.X - 800f * wordmarkScale, bounds.Y + bounds.Height * (wordmarkTop / DesignHeight) - 469f * wordmarkScale, 0f);
             effect.DiffuseColor = new Vector3(0.96f + pulse * 0.04f);
             effect.Alpha = 1f;
             DrawBuffer(wordmarkBuffer, wordmarkPrimitiveCount);
@@ -360,9 +374,19 @@ public sealed partial class TitleArtworkRenderer : IDisposable
         const double minimumTracking = 3;
         using Geometry capital = font.GetTextPath("H");
         SKRect capBounds = capital.Bounds;
-        float capHeight = style == TitleSceneStyle.FinalFantasyVII ? 90f : 50f;
+        float capHeight = style switch
+        {
+            TitleSceneStyle.FinalFantasyVII => 90f,
+            TitleSceneStyle.FinalFantasyIX => 71f,
+            _ => 50f
+        };
         double scale = (double)capHeight / capBounds.Height;
-        double horizontalScale = style == TitleSceneStyle.FinalFantasyVII ? scale * 0.65 : scale;
+        double horizontalScale = style switch
+        {
+            TitleSceneStyle.FinalFantasyVII => scale * 0.65,
+            TitleSceneStyle.FinalFantasyIX => scale * 0.74,
+            _ => scale
+        };
         List<(Geometry Outline, double GapWeight)> glyphs = [];
         double naturalWidth = 0;
         double gapWeight = 0;
@@ -381,7 +405,7 @@ public sealed partial class TitleArtworkRenderer : IDisposable
             }
 
             Geometry glyph = font.GetTextPath(character.ToString());
-            double precedingGap = glyphs.Count == 0 ? 0 : wordSpace ? 2.4 : wordIndex == 2 ? 0.2 : 1.0;
+            double precedingGap = glyphs.Count == 0 ? 0 : wordSpace ? 2.4 : wordIndex == 2 && style != TitleSceneStyle.FinalFantasyIX ? 0.2 : 1.0;
             glyphs.Add((glyph, precedingGap));
             naturalWidth += glyph.Bounds.Width * horizontalScale;
             gapWeight += precedingGap;

@@ -301,6 +301,32 @@ public sealed class NativeBattleHeroControllerTests
         Assert.Throws<NotSupportedException>(() => NativeBattleHeroController.Advance(first, fixture.Resources, unknown));
     }
 
+    [Theory]
+    [InlineData((ushort)309)]
+    [InlineData((ushort)310)]
+    public void Managed_draw_uses_the_ACT_length_only_on_creation_then_reads_the_current_frame_after_restore(ushort effect)
+    {
+        var fixture = Fixture(effect, [3]);
+        NativeBattleHeroFrame first = NativeBattleHeroController.Advance(fixture.Frame, fixture.Resources, fixture.Inputs);
+        NativeBattleStackBytes incoming = NativeBattlePreRootStackObserver.BeginHostFrame(1);
+        NativeBattleHeroStackInput creation = NativeBattleHeroStackInput.ForManagedFrame(1, incoming, first.Profile);
+        Assert.Throws<NotSupportedException>(() => creation.RequireScale(false));
+        Assert.Throws<InvalidDataException>(() => (creation with { Callback = 2 }).RequireScale(true));
+        NativeBattleHeroFrame spawned = NativeBattleHeroController.Advance(first, fixture.Resources, fixture.Inputs with { Stack = creation });
+        Assert.Contains(fixture.Operations.OfType<NativeBattleHeroAct>(), act => act.Context.ScaleEnabled == true);
+
+        fixture.Operations.Clear();
+        NativeBattleHeroFrame restored = NativeBattleTestSnapshots.RestoreJson<NativeBattleHeroFrame>(NativeBattleTestSnapshots.Json(spawned));
+        // The isolated frame omits the action parameters owned by the host alongside the packet input.
+        restored = restored with { Effect = restored.Effect with { Parameters = fixture.Frame.Effect.Parameters } };
+        NativeBattleStackBytes next = NativeBattlePreRootStackObserver.ObserveModelStatus50A000(NativeBattlePreRootStackObserver.BeginHostFrame(2), 0, 0x50A010);
+        NativeBattleHeroStackInput continuing = NativeBattleHeroStackInput.ForManagedFrame(2, next, restored.Profile);
+        NativeBattleHeroController.Advance(restored, fixture.Resources, fixture.Inputs with { Stack = continuing });
+        Assert.Contains(fixture.Operations.OfType<NativeBattleHeroAct>(), act => act.Context.ScaleEnabled == false);
+        NativeBattleStackBytes vitals = NativeBattlePreRootStackObserver.ObserveUiWindowUpdate(NativeBattlePreRootStackObserver.BeginHostFrame(3), 0x4B0500, NativeBattleUiStackContext.NormalPreCore47CF60, "vitals");
+        Assert.True(NativeBattleHeroStackInput.ForManagedFrame(3, vitals, restored.Profile).RequireScale(false));
+    }
+
     [Fact]
     public void Lazy_stack_resolver_cannot_fall_back_to_a_precreation_word_after48CRT()
     {

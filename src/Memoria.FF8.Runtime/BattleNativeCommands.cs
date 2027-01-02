@@ -29,6 +29,10 @@ public sealed record BattleNativeLimitDefinition(int CharacterId, byte Command, 
 
 public static class NativeBattleLimitRules
 {
+    public static bool AllowsAngelo(byte flags, byte knownMask) => (knownMask & 0x10) != 0 && (flags & 0x10) == 0;
+
+    public static bool AllowsAngelWing(byte flags, byte knownMask) => (knownMask & flags & 0x20) != 0;
+
     /// <summary>Native 495530 adds descriptor flag 2 to equipped slots disabled by the battle restriction byte.</summary>
     internal static byte CommandSlotSealFlags(int slot, byte command, byte restrictions)
     {

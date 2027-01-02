@@ -50,6 +50,7 @@ public sealed class UiList : UiElement
 
     public UiOrientation Orientation { get; set; } = UiOrientation.Vertical;
     public bool WrapNavigation { get; set; }
+    public bool WrapPages { get; set; }
     public bool Paginated { get; set; }
     public bool FitPageRows { get; set; }
     public int PageSize
@@ -415,11 +416,11 @@ public sealed class UiList : UiElement
         {
             case UiKey.Left when UsesPagination:
             case UiKey.PageUp when UsesPagination:
-                CurrentPage--;
+                CurrentPage = WrapPages && CurrentPage == 0 ? PageCount - 1 : CurrentPage - 1;
                 break;
             case UiKey.Right when UsesPagination:
             case UiKey.PageDown when UsesPagination:
-                CurrentPage++;
+                CurrentPage = WrapPages && CurrentPage == PageCount - 1 ? 0 : CurrentPage + 1;
                 break;
             case UiKey.Up when Orientation == UiOrientation.Vertical:
             case UiKey.Left when Orientation == UiOrientation.Horizontal:
@@ -774,7 +775,7 @@ public sealed class UiList : UiElement
     private void DrawPageArrow(IUiCanvas canvas, UiTheme theme, bool next)
     {
         UiRect bounds = PageArrowBounds(next);
-        bool enabled = Enabled && (next ? CurrentPage < PageCount - 1 : CurrentPage > 0);
+        bool enabled = Enabled && (WrapPages || (next ? CurrentPage < PageCount - 1 : CurrentPage > 0));
         UiColor color = enabled ? theme.Foreground : theme.Muted;
         float direction = next ? 1 : -1;
         float centerX = bounds.X + bounds.Width / 2;

@@ -106,6 +106,10 @@ internal sealed partial class Ff7Scene
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
         NativeCharacterVitals installed = ReadInstalledGuestFieldVitals();
+        if (mixedFieldVitals is not null)
+        {
+            installed = installed with { Definitions = mixedFieldVitals.ReadProjectedVitals().Definitions };
+        }
         CrossoverSuspendedGuestState expectedOwner = suspendedGuests;
         long expectedRevision = expectedOwner.Revision;
         void Apply()

@@ -122,6 +122,7 @@ public sealed partial class WorldTerrainRenderer
     private readonly record struct RasterTriangle(ScreenVertex A, ScreenVertex B, ScreenVertex C, PixelImage Texture, bool Transparent, TriangleBlend? Blend = null, bool? NativeParticlePass = null, WorldGroundTextureSampler? Sampler = null, Vector3 TerrainNormal = default);
     private readonly List<RasterTriangle> rasterTriangles = [];
     private Matrix4x4[] worldModelBones = [];
+    private readonly Dictionary<FieldModel, float> avatarHeights = new(ReferenceEqualityComparer.Instance);
     private Vector3[] worldModelVertices = [];
     private readonly TransparentTerrainQueue transparentTerrain = new();
     private readonly record struct StripeTriangle(int TriangleIndex, int Top, int Bottom);
@@ -252,7 +253,14 @@ public sealed partial class WorldTerrainRenderer
         DrawWorldShadows(presentation?.Shadows, shadowReceivers);
         if (avatarVisible)
         {
-            DrawAvatar(avatarModel ?? assets.Squall, position, heading, animationId, animationFrame, avatarAnimationBlend);
+            if (presentation?.AvatarAppearance is { } mesh)
+            {
+                DrawGuestAvatar(avatarModel ?? assets.Squall, mesh, position, heading);
+            }
+            else
+            {
+                DrawAvatar(avatarModel ?? assets.Squall, position, heading, animationId, animationFrame, avatarAnimationBlend);
+            }
         }
         if (animatedModels is not null)
         {
@@ -411,6 +419,24 @@ public sealed partial class WorldTerrainRenderer
             vertices[index] = vertices[index] / 16 + origin;
         }
         DrawAvatarFaces(model, vertices);
+    }
+
+    private void DrawGuestAvatar(FieldModel model, CrossoverActorMesh mesh, Vector3 position, float heading)
+    {
+        if (!avatarHeights.TryGetValue(model, out float height))
+        {
+            height = CrossoverActorMesh.Measure(WorldModelPose.Pose(model, 0, 0, 0));
+            avatarHeights.Add(model, height);
+        }
+        Matrix4x4 transform = mesh.Fit(height / 16) * WorldModelPose.BodyRotation(heading) * Matrix4x4.CreateTranslation(position / 16);
+        foreach (CrossoverActorPart part in mesh.Parts)
+        {
+            Vertex Point(int index) => new(Vector3.Transform(part.Positions[index], transform), part.Uvs[index], part.Color(index));
+            for (int i = 0; i < part.Indices.Length; i += 3)
+            {
+                Draw(Point(part.Indices[i]), Point(part.Indices[i + 1]), Point(part.Indices[i + 2]), part.Texture, part.Material.Blend != TriangleBlend.Replace);
+            }
+        }
     }
 
     private void DrawAvatarFaces(FieldModel model, ReadOnlySpan<Vector3> vertices)

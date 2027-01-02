@@ -66,7 +66,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private int selectedChoice;
     private string enteredName = "Squall";
     private int updateFrames;
-    private readonly WorldSimulationClock worldSimulationClock = new();
+    private readonly FixedStepClock worldSimulationClock = new();
     private WorldMapScene? worldSimulationOwner;
     private bool frameCaptured;
     private bool fieldFaulted;
@@ -107,7 +107,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             EnsureLiveMenuCatalog();
             return liveMenuCatalog!.LocationName(state);
         }, originalDirectory: useOriginalSaveBanks && fieldEditor is null ? ReadOriginalSaveDirectory() : null, loadOriginal: LoadOriginalPlayerState, discoverOriginalSaves: useOriginalSaveBanks && fieldEditor is null, loadMemoria: ReadPlayerState, gameDirectory: options.GameDirectory);
-        ff7PlayerSaves = new PlayerSaveStore(options.SavePath, directory: options.IsolatedPlayerSaveDirectory, originalDirectory: useOriginalSaveBanks ? ReadOriginalSaveDirectory(ff7: true) : null, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: options.Ff7GameDirectory, game: Memoria.FF7.Runtime.SessionGame.Ff7, ff7ResourceLanguage: options.Ff7ResourceLanguage);
+        ff7PlayerSaves = new PlayerSaveStore(options.SavePath, directory: options.IsolatedPlayerSaveDirectory, originalDirectory: useOriginalSaveBanks ? ReadOriginalSaveDirectory(ff7: true) : null, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: options.Ff7GameDirectory, game: Memoria.FF7.Runtime.SessionGame.Ff7, ff7ResourceLanguage: options.Ff7ResourceLanguage) { ResolveFf7Installation = () => ff7Mount.Open(options, ActiveResourceHost.Mods.Catalog) };
         saveMenu = new PlayerSaveMenu(playerSaves);
         saveMenu.BeforeBankChange = EnsurePlayerSaveBank;
         saveMenu.SoundRequested += cue => fieldAudio?.PlayUiSound(cue);
@@ -859,6 +859,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private void ConfigureWorldPresentation(GameWorld next)
     {
         next.BestiaryObserved = RecordBestiary;
+        next.SetCrossoverAppearance(crossWorldAppearance);
+        next.ConfigureCrossover(() => crossover, saved => crossover = saved, () => ff7Mount.Open(options, ActiveResourceHost.Mods.Catalog), options.Ff9GameDirectory);
         next.DeferFieldDepartureCapture = true;
         next.HostPhaseTiming = diagnosticHostPhaseTiming;
         next.ConfigureMovementSpeeds(uiPreferences.FieldMovementSpeedPercent, uiPreferences.WorldMovementSpeedPercent);
@@ -1248,7 +1250,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 worldCameraInput.SampleButtons(input.CameraCenter, keyboard.HeldControlButtons);
             }
             worldSimulationClock.Accumulate(options.ControlStep ? TimeSpan.Zero : elapsed);
-            while (worldSimulationClock.TryStep())
+            while (worldSimulationClock.TryStep(WorldMapScene.SimulationFps))
             {
                 NativeLimitProgress? previousLimits = session.State.LimitProgress;
                 ushort buttons = locationMovement.FilterButtons(keyboard.HeldControlButtons);
@@ -1642,7 +1644,12 @@ internal sealed partial class RecreateGame : GamePresentationHost
         noticeWindow.Show(message, durationSeconds);
     }
 
-    private void StartNewGameSession()
+    private GameplayPreferences NewGamePreferences()
+    {
+        return newGameMagicPreferences with { BattleAllyCount = uiPreferences.BattleAllyCount, AdditionalEnemies = uiPreferences.AdditionalEnemies, ChocoboWorldMode = newGameMagicPreferences.ChocoboWorldMode ?? DefaultChocoboWorldMode, WeaponMagazineRequired = uiPreferences.WeaponMagazineRequired, WeaponUpgradeOrder = uiPreferences.WeaponUpgradeOrder, CardModOnce = uiPreferences.CardModOnce, LimitOncePerTurn = uiPreferences.LimitOncePerTurn, InvincibilityOncePerBattle = uiPreferences.InvincibilityOncePerBattle, SelphieCardSlots = uiPreferences.SelphieCardSlots, DrawOncePerSpell = uiPreferences.DrawOncePerSpell, Difficulty = uiPreferences.Difficulty, AtbMode = uiPreferences.AtbMode, GunbladeMode = uiPreferences.GunbladeMode, BattleAssist = uiPreferences.BattleAssist, TripleTriad = uiPreferences.TripleTriad, GuardianFormsEnabled = uiPreferences.GuardianFormsEnabled };
+    }
+
+    private void StartNewGameSession(Memoria.FF7.Runtime.CombinedSessionSave? setup = null)
     {
         if (resourceHost is not null && !resourceHost.TryPrepareGameplayDifficulty(uiPreferences.Difficulty))
         {
@@ -1652,9 +1659,28 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         GameSession fresh = resourceHost?.CreateColdSession() ?? GameWorld.CreateColdProcess(options);
         fresh.StartNewGame(fresh.State.NativeBattleMemory);
-        fresh.SetGameplayPreferences(newGameMagicPreferences with { BattleAllyCount = uiPreferences.BattleAllyCount, AdditionalEnemies = uiPreferences.AdditionalEnemies, ChocoboWorldMode = newGameMagicPreferences.ChocoboWorldMode ?? DefaultChocoboWorldMode, WeaponMagazineRequired = uiPreferences.WeaponMagazineRequired, WeaponUpgradeOrder = uiPreferences.WeaponUpgradeOrder, CardModOnce = uiPreferences.CardModOnce, LimitOncePerTurn = uiPreferences.LimitOncePerTurn, InvincibilityOncePerBattle = uiPreferences.InvincibilityOncePerBattle, SelphieCardSlots = uiPreferences.SelphieCardSlots, DrawOncePerSpell = uiPreferences.DrawOncePerSpell, Difficulty = uiPreferences.Difficulty, AtbMode = uiPreferences.AtbMode, GunbladeMode = uiPreferences.GunbladeMode, BattleAssist = uiPreferences.BattleAssist, TripleTriad = uiPreferences.TripleTriad, GuardianFormsEnabled = uiPreferences.GuardianFormsEnabled });
+        fresh.SetGameplayPreferences(NewGamePreferences());
         StopAutoPlayForPlayerSession();
-        ReplacePlayerSession(fresh);
+        if (setup != null)
+        {
+            GameplaySaveComponentDocument roster = CrossoverSaveAdapter.ReadFf8(setup);
+            using GameWorld seed = new(fresh, options.GameDirectory, resources: ActiveResourceHost.Resources, modelOverrides: ActiveResourceHost, readGameplayPolicy: () => ActiveResourceHost.GameplayPolicy);
+            fresh.Restore(GameplaySaveSessionLoader.RestoreInitialRoster(roster, fresh.State));
+        }
+        CrossoverAppearance? preparedAppearance = PrepareCrossoverAppearance(setup);
+        try
+        {
+            ReplacePlayerSession(fresh);
+            if (setup != null || crossover?.Ff8Payload != null)
+            {
+                CommitCrossover(setup, null, preparedAppearance);
+                preparedAppearance = null;
+            }
+        }
+        finally
+        {
+            preparedAppearance?.Dispose();
+        }
         autoSave.Reset();
         BattleInput[] battleSettingsInputs = uiPreferences.CreateBattleSettingsInputs();
         if (battleSettingsInputs.Length > 0)
@@ -2108,7 +2134,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                     case FieldPresentationRenderer.Field:
                         using (diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.SceneRender))
                         {
-                            UploadField(gameplayClock.Total, options.ControlStep ? 1 : worldSimulationClock.Fraction);
+                            UploadField(gameplayClock.Total, options.ControlStep ? 1 : worldSimulationClock.Fraction(WorldMapScene.SimulationFps));
                         }
                         break;
                 }
@@ -2339,14 +2365,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         Viewport viewport = GraphicsDevice.Viewport;
         PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, viewport.Width, viewport.Height);
         Rectangle target = new(viewport.X + fit.X, viewport.Y + fit.Y, fit.Width, fit.Height);
-        var (left, right) = FieldSideBarBlur.GetDestinations(content, surface.Width, surface.Height, target, linearSampling: true);
-        if (left.Height == 0 || (left.Width == 0 && right.Width == 0))
-        {
-            return null;
-        }
-        fieldSideBarBlur ??= new FieldSideBarBlur(GraphicsDevice);
-        fieldSideBarBlur.Prepare(batch, surface, content, left.Width > 0, right.Width > 0);
-        return (left, right);
+        return FieldSideBarBlur.PrepareForField(ref fieldSideBarBlur, batch, surface, content, target, linearSampling: true);
     }
 
     private Texture2D? ReadDrawableFieldTexture()
@@ -2406,6 +2425,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             ff7Scene?.Dispose();
             crossoverCardArtwork?.Dispose();
             crossoverSetup?.Dispose();
+            crossWorldAppearance?.Dispose();
             confirmationOverlay.Dispose();
             chocoboJourneyAudio?.Dispose();
             chocoboJourneyTexture?.Dispose();
@@ -2463,6 +2483,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             DisposeLanguageChange();
             DiscardResourceRebindCandidate();
             resourceHost?.Dispose();
+            ff7Mount.Dispose();
             DisposeBattlePresentation();
             DisposeFrameRate();
             fieldSideBarBlur?.Dispose();

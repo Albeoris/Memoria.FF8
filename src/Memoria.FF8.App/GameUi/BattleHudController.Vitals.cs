@@ -31,10 +31,11 @@ public sealed partial class BattleHudController
         }
 
         // Keep one callback of display history. The battle still uses the original HUD values and readiness timing.
-        IReadOnlyList<BattleGuardianForceCast> casts = session.GuardianForceCasts;
-        foreach (BattleCombatant actor in Party)
+        IReadOnlyList<BattleCombatant> party = Party;
+        for (int index = 0; index < party.Count; index++)
         {
-            BattleGuardianForceCast? cast = casts.FirstOrDefault(cast => cast.ActorId == actor.Id);
+            BattleCombatant actor = party[index];
+            BattleGuardianForceCast? cast = session.GetGuardianForceCast(actor.Id);
             BattleGuardianFormState? form = session.GetGuardianForm(actor.Id);
             BattlePresentedVital vital = session.ReadDisplayedVital(actor.Id, cast?.Command.ActionId);
             previousVitals.Add(actor.Id, PartyVitalsSample.Read(actor, cast, form, vital, session.IsCommandReady(actor.Id)));
@@ -72,7 +73,7 @@ internal readonly record struct PartyVitalsSample(BattleCombatant Actor, BattleA
 {
     public static PartyVitalsSample Read(BattleCombatant actor, BattleGuardianForceCast? cast, BattleGuardianFormState? form, BattlePresentedVital vital, bool ready)
     {
-        float gauge = actor.NativeAtb is { } native ? native.Current / (float)native.Maximum : actor.Atb / (float)BattleSession.AtbMaximum;
+        float gauge = actor.AtbFraction;
         if (cast is not null)
         {
             gauge = cast.InitialTicks == 0 ? 0 : cast.RemainingTicks / (float)cast.InitialTicks;

@@ -21,7 +21,15 @@ public static class NativeWeaponShopDefinitionReader
         return Read(new NativeExecutableMemory(executable), kernel, recipes, messages, "en");
     }
 
-    public static NativeWeaponShopDefinitions Read(IGameNativeMemorySource memory, byte[] kernel, byte[] recipes, byte[] messages, string language)
+    internal static int MaterialItemCount(byte[] kernel, int[] sections, byte[] items)
+    {
+        const int first = NativeShopDefinitionReader.FirstFieldItemId;
+        int fieldCount = NativeKernelDirectory.ReadRecords(kernel, sections, 8, 4, 166, 256 - first).Length / 4;
+        // The shop and magazines resolve the item name in the kernel and its icon through the menu metadata.
+        return Math.Min(first + fieldCount, NativeMenuDataReader.ItemRecordCount(items));
+    }
+
+    public static NativeWeaponShopDefinitions Read(IGameNativeMemorySource memory, byte[] kernel, byte[] recipes, byte[] messages, string language, byte[]? items = null)
     {
         string executableHash = memory.SourceHash;
         string kernelHash = Convert.ToHexString(SHA256.HashData(kernel));
@@ -31,9 +39,10 @@ public static class NativeWeaponShopDefinitionReader
         {
             throw new NotSupportedException("Native weapon shop requires the authenticated original executable, recipes and message words.");
         }
-        NativeMenuDataReader.ValidateWeaponRecipes(recipes);
-        NativeMenuDataReader.ValidateWeaponMessages(messages);
         int[] sections = NativeKernelDirectory.Read(kernel);
+        int itemCount = items is null ? NativeEconomy.ItemSlotCount + 1 : MaterialItemCount(kernel, sections, items);
+        NativeMenuDataReader.ValidateWeaponRecipes(recipes, itemCount);
+        NativeMenuDataReader.ValidateWeaponMessages(messages);
         int weaponStart = sections[4];
         int weaponEnd = sections[5];
         int nameStart = sections[35];
@@ -56,7 +65,10 @@ public static class NativeWeaponShopDefinitionReader
             ImmutableArray<NativeItemStock> materials = Enumerable.Range(0, 4).Select(slot => new NativeItemStock(recipes[id * 12 + 4 + 2 * slot], recipes[id * 12 + 5 + 2 * slot])).ToImmutableArray();
             rows.Add(new NativeWeaponRecipe(name, weapon[4], recipes[id * 12 + 3], materials, ImmutableArray.CreateRange(weapon.ToArray()), ImmutableArray.CreateRange(recipes.AsSpan(id * 12, 12).ToArray())));
         }
-        NativeWeaponShopDefinitions result = new(executableHash, kernelHash, recipeHash, messageHash, rows.MoveToImmutable(), ImmutableArray.CreateRange(messages), ImmutableArray.CreateRange(memory.Read(0xB88918, 256)));
+        NativeWeaponShopDefinitions result = new(executableHash, kernelHash, recipeHash, messageHash, rows.MoveToImmutable(), ImmutableArray.CreateRange(messages), ImmutableArray.CreateRange(memory.Read(0xB88918, 256)))
+        {
+            ItemRecordCount = itemCount
+        };
         result.Validate();
         return result;
     }

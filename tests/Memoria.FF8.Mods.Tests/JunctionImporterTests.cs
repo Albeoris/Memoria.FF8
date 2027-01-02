@@ -173,21 +173,38 @@ public sealed class JunctionImporterTests : IDisposable
     }
 
     [Theory]
-    [InlineData("<GameLanguage>EN</GameLanguage>", true)]
-    [InlineData("<GameLanguage>FR, EN</GameLanguage>", true)]
-    [InlineData("<GameLanguage>ANY</GameLanguage>", true)]
-    [InlineData("<GameLanguage>FR</GameLanguage>", false)]
-    public void AppliesEnglishLanguageCompatibility(string language, bool accepted)
+    [InlineData("EN")]
+    [InlineData("FR, EN")]
+    [InlineData("ANY")]
+    [InlineData("FR")]
+    public void PreservesDeclaredLanguagesWithoutRestrictingResources(string language)
     {
-        string path = Package($"<ModInfo>{language}</ModInfo>", ("movies/test.cam", [1]));
-        if (accepted)
-        {
-            Assert.Single(JunctionModImporter.Open(path).Files);
-        }
-        else
-        {
-            Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(path));
-        }
+        string path = Package($"<ModInfo><GameLanguage>{language}</GameLanguage></ModInfo>", ("movies/test.cam", [1]));
+        JunctionModPackage package = JunctionModImporter.Open(path);
+        Assert.Single(package.Files);
+        Assert.Equal(language.Split(", "), package.Manifest.GameLanguages);
+    }
+
+    [Theory]
+    [InlineData(2, "fr")]
+    [InlineData(6, "ja")]
+    [InlineData(7, "en")]
+    public void ReadsTextLanguageFromSelectedOptionIndependentlyOfInstallation(int option, string expected)
+    {
+        const string manifest = """
+            <ModInfo>
+              <ConfigOption><ID>Language</ID><Type>List</Type><Default>2</Default>
+                <Option Value="2" Name="French"/><Option Value="6" Name="Japanese"/><Option Value="7" Name="Custom"/>
+              </ConfigOption>
+              <FFNxConfig>
+                <game_language Language="2">2</game_language>
+                <game_language Language="6">6</game_language>
+                <game_language Language="7">1</game_language>
+              </FFNxConfig>
+            </ModInfo>
+            """;
+        JunctionModPackage package = JunctionModImporter.Open(Package(manifest), new Dictionary<string, int> { ["Language"] = option }, "it");
+        Assert.Equal(expected, package.Manifest.TextLanguage);
     }
 
     [Fact]
@@ -350,6 +367,59 @@ public sealed class JunctionImporterTests : IDisposable
         Assert.Throws<InvalidDataException>(() => JunctionModImporter.Open(path));
     }
 
+    [Fact]
+    public void ProfileDiscoveryExcludesUndeclaredLibrariesOnlyWhileTheirFolderIsInactive()
+    {
+        string path = Package("""
+            <ModInfo>
+                <LoadLibrary>Base\engine.dll</LoadLibrary>
+                <ConfigOption><ID>extra</ID><Name>Extra</Name><Type>Bool</Type><Default>0</Default></ConfigOption>
+                <ModFolder Folder="Base"/>
+                <ModFolder Folder="Options\Extra"><ActiveWhen><Option>extra = 1</Option></ActiveWhen></ModFolder>
+            </ModInfo>
+            """, ("Base/engine.dll", [1]), ("Base/data/example.bin", [2]), ("options/extra/nested/unused.DLL", [3]));
+
+        JunctionModPackage package = JunctionModImporter.OpenForDiscovery(path, null);
+
+        Assert.True(package.Manifest.RequiresProfileAdmission);
+        Assert.Equal("Base/engine.dll", Assert.Single(package.Manifest.DeclaredLibraries));
+        Assert.Equal("Base/engine.dll", Assert.Single(package.Manifest.SelectedLibraries));
+        Assert.Equal("example.bin", Assert.Single(package.Files).RelativePath);
+        Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(path));
+        NotSupportedException selected = Assert.Throws<NotSupportedException>(() => JunctionModImporter.OpenForDiscovery(path, new Dictionary<string, int> { ["extra"] = 1 }));
+        Assert.Contains("options/extra/nested/unused.DLL", selected.Message);
+    }
+
+    [Theory]
+    [InlineData("Extra/unused.dll")]
+    [InlineData("Extra/unused.exe")]
+    public void InactiveCodeStillFailsDiscoveryWithoutProfileAdmission(string source)
+    {
+        string path = Package("<ModInfo><ModFolder Folder='Extra' ActiveWhen='0'/></ModInfo>", (source, [1]));
+        Assert.Throws<NotSupportedException>(() => JunctionModImporter.OpenForDiscovery(path, null));
+    }
+
+    [Theory]
+    [InlineData("Base/Extra/helper.dll")]
+    [InlineData("Extras/helper.dll")]
+    [InlineData("Extra/helper.exe")]
+    [InlineData("Extra/hext/ff8/en_nv/helper.dll")]
+    [InlineData("Extra/patch.hext")]
+    public void ProfileDiscoveryStillRejectsSelectedOrUnrelatedCode(string source)
+    {
+        string path = Package("""
+            <ModInfo>
+                <LoadLibrary>Base/engine.dll</LoadLibrary>
+                <ModFolder Folder="Base"/>
+                <ModFolder Folder="Base/Extra" ActiveWhen="0"/>
+                <ModFolder Folder="Extra" ActiveWhen="0"/>
+            </ModInfo>
+            """, ("Base/engine.dll", [1]), (source, [2]));
+
+        NotSupportedException error = Assert.Throws<NotSupportedException>(() => JunctionModImporter.OpenForDiscovery(path, null));
+        Assert.Contains(source, error.Message);
+    }
+
     private string Package(string manifest, params (string Name, byte[] Content)[] files)
     {
         return Archive(0x10002, new[] { ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)) }.Concat(files.Select(file => (file.Name, 0, file.Content))).ToArray());
@@ -365,37 +435,7 @@ public sealed class JunctionImporterTests : IDisposable
 
     internal static void WriteArchive(string path, int version, params (string Name, int Flags, byte[] Content)[] files)
     {
-        using FileStream stream = File.Create(path);
-        using BinaryWriter writer = new(stream, Encoding.Unicode);
-        writer.Write(0x534f5249);
-        writer.Write(version);
-        writer.Write(0);
-        writer.Write(16);
-        writer.Write(files.Length);
-        int fixedSize = version == 0x10000 ? 16 : 20;
-        long offset = 20 + files.Sum(file => fixedSize + Encoding.Unicode.GetByteCount(file.Name));
-        foreach ((string name, int flags, byte[] content) in files)
-        {
-            byte[] encoded = Encoding.Unicode.GetBytes(name);
-            writer.Write((ushort)(fixedSize + encoded.Length));
-            writer.Write((ushort)encoded.Length);
-            writer.Write(encoded);
-            writer.Write(flags);
-            if (version == 0x10000)
-            {
-                writer.Write(checked((int)offset));
-            }
-            else
-            {
-                writer.Write(offset);
-            }
-            writer.Write(content.Length);
-            offset += content.Length;
-        }
-        foreach ((string _, int _, byte[] content) in files)
-        {
-            writer.Write(content);
-        }
+        IrosArchiveFixture.WriteArchive(path, version, files);
     }
 
     public void Dispose()

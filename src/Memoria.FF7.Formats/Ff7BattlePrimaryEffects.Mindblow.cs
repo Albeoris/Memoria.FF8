@@ -79,8 +79,8 @@ public static partial class Ff7BattlePrimaryEffects
                 int scaleWord = 64 + mesh.Age * 448 / 22;
                 Ff7BattleBraverPoint origin = Ff7BattleBraverPoint.At(weapon(mesh.Source, new(0, 0, -180)));
                 Ff7BattleSearchScopeBasis weaponBasis = new(Axis(Vector3.UnitX), Axis(Vector3.UnitY), Axis(Vector3.UnitZ));
-                EmitMesh((short)((mesh.Age + 1) * 640), scaleWord, false);
-                EmitMesh((short)(-(mesh.Age + 1) * 448), scaleWord * 0x1200 / 4096, true);
+                EmitMesh((short)((mesh.Age + 1) * 640), false);
+                EmitMesh((short)(-(mesh.Age + 1) * 448), true);
                 return mesh.Age == 21 ? null : mesh with { Age = mesh.Age + 1 };
 
                 Ff7BattleBraverPoint Axis(Vector3 axis)
@@ -89,10 +89,15 @@ public static partial class Ff7BattlePrimaryEffects
                     return Ff7BattleBraverPoint.At(end - origin.Position);
                 }
 
-                void EmitMesh(short spin, int scale, bool inner)
+                void EmitMesh(short spin, bool inner)
                 {
-                    Ff7BattleSearchScopeBasis local = Ff7BattleEffectMatrix.Scale(Ff7BattleEffectMatrix.RotateXyz(new(0, spin, 0)), scale, scale, scale);
-                    pass.Emit(new Ff7BattlePrimaryMindblowMeshDraw(origin, Ff7BattleEffectMatrix.Compose(local, weaponBasis), inner));
+                    Ff7BattleSearchScopeBasis local = Ff7BattleEffectMatrix.Scale(Ff7BattleEffectMatrix.RotateXyz(new(0, 0, spin)), scaleWord, scaleWord, scaleWord);
+                    Ff7BattleSearchScopeBasis basis = Ff7BattleEffectMatrix.Compose(local, weaponBasis);
+                    if (inner)
+                    {
+                        basis = Ff7BattleEffectMatrix.Scale(basis, 4608, 4608, 4608);
+                    }
+                    pass.Emit(new Ff7BattlePrimaryMindblowMeshDraw(origin, basis, inner));
                 }
             case Ff7BattlePrimaryMindblowParticle particle:
                 if (particle.Age >= (particle.Impact ? 15 : 8))

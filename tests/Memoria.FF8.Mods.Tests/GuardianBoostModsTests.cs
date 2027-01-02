@@ -3,6 +3,30 @@ namespace Memoria.FF8.Mods.Tests;
 public sealed class GuardianBoostModsTests
 {
     [Fact]
+    public void FineClockReadsGlobalAndTierWarningsAndSupportsDisablingTheWarning()
+    {
+        var profile = GuardianBoostMods.ReadTable("""
+            warn;9
+            fade;1
+            tier;160;50;50;0
+            tier;40;60;85;12
+            tier;75;45;50
+            """u8, 30);
+        Assert.Equal(30, profile.StepsPerSecond);
+        Assert.True(profile.FadeWarning);
+        Assert.Equal((byte)9, profile.WarningSteps);
+        Assert.Equal(new byte?[] { 12, null, 0 }, profile.Tiers.Select(tier => tier.WarningSteps).ToArray());
+        Assert.Equal((byte)10, GuardianBoostMods.ReadTable(""u8, 30).WarningSteps);
+        Assert.Equal((byte)0, GuardianBoostMods.ReadTable(""u8).WarningSteps);
+        Assert.Equal(15, GuardianBoostMods.ReadTable(""u8).StepsPerSecond);
+        Assert.Throws<InvalidDataException>(() => GuardianBoostMods.ReadTable("warn;256"u8, 30));
+        Assert.Throws<InvalidDataException>(() => GuardianBoostMods.ReadTable("fade;2"u8, 30));
+        Assert.Throws<InvalidDataException>(() => GuardianBoostMods.ReadTable("tier;160;50;50;-1"u8, 30));
+        Assert.Throws<InvalidDataException>(() => GuardianBoostMods.ReadTable("tier;160;50;50;8;9"u8, 30));
+        Assert.Throws<InvalidDataException>(() => GuardianBoostMods.ReadTable(""u8, 60));
+    }
+
+    [Fact]
     public void ReadsBoostPercentagesAndOrdersThresholdsIndependentlyOfCsvOrder()
     {
         var profile = GuardianBoostMods.ReadTable("""

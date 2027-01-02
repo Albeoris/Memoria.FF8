@@ -167,7 +167,7 @@ public sealed class NativeBattleEffectPresentation : IDisposable
     public void PublishSource(BattleModelOwner model, NativeBattleGraphicsModel source) => owner.PublishEffectPresentationSource(model, source);
     public void ReinvokeDirect(NativeBattleActionPacketsState packets, NativeBattleGraphicsModel source, NativeCrtRandomState random, NativeBattleEffectTextureState textures, NativeBattleEffectParameters parameters, ImmutableArray<NativeBattleForeignActor> foreignActors = default) => owner.ReinvokeEffectPresentationDirect(packets, source, random, textures, parameters, foreignActors);
     public void ReloadSourceResources() => owner.ReloadEffectPresentationSourceResources();
-    internal void ReplaceHostedContacts(IEnumerable<NativeBattleContactPacket> packets) => owner.ReplaceHostedEffectContacts(packets);
+    public void ReplaceHostedContacts(IEnumerable<NativeBattleContactPacket> packets) => owner.ReplaceHostedEffectContacts(packets);
     public NativeBattleEffectPresentationStep CompleteInvocation() => owner.CompleteEffectPresentationInvocation();
     public NativeBattleScriptValue ReadSourceVariable(NativeBattleGraphicsModel source, byte variable) => owner.ReadEffectPresentationSourceVariable(source, variable);
     public void WriteSourceVariable(byte variable, int value) => owner.WriteEffectPresentationSourceVariable(variable, value);

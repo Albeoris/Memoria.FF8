@@ -10,7 +10,7 @@ public sealed partial class Ff7Session
         PublishNativeMenuPartyStatistics(Progress);
     }
 
-    private void PublishNativeMenuPartyStatistics(Ff7Progress candidate, int? changedCharacterId = null, byte materiaFlags = 0)
+    private void PublishNativeMenuPartyStatistics(Ff7Progress candidate, int? changedCharacterId = null, byte materiaFlags = 0, IFf7GuestArmorEquipment? guestArmor = null)
     {
         Ff7PartyRecoveryResult published = PrepareNativeMenuPartyStatistics(candidate);
         Ff7Progress adjusted = published.Progress;
@@ -21,6 +21,7 @@ public sealed partial class Ff7Session
         }
         byte flags = World is { } world ? world.ReadPersistentByte(122) : Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 122);
         byte updated = (byte)((flags & 127) | (published.Underwater ? 128 : 0));
+        guestArmor?.ApplyArmorChange(adjusted);
         if (World is { } activeWorld)
         {
             activeWorld.WriteGlobalPersistentByte(122, updated);

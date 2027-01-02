@@ -109,7 +109,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleWaterFrameBindingResult binding = NativeBattleWaterFrameBinding.Bind(memory.ScriptedEffects!, temporary, input.Directories);
             NativeBattleWaterExecutionFrame execution = new(binding.Core, memory.Arena!, binding.TemporaryFrame, nativeCrtRandom!);
             execution = execution.WriteTemporaryByte(0x145, 0).WriteTemporaryByte(0x143, 0).WriteTemporaryByte(0x144, 0);
-            execution = NativeBattleIfritContinuation.Initialize(execution, CurrentResource(0, profile.File0Publication), CurrentResource(1, profile.File1Publication), memory.MagicTextureBufferAddress1D99A88 ?? throw new NotSupportedException("GF continuation requires its published magic texture buffer."), ModelServices(0), InitializeResourceInstruction);
+            execution = NativeBattleIfritContinuation.Initialize(execution, CurrentResource(0, profile.File0Publication), CurrentResource(1, profile.File1Publication), memory.MagicTextureBufferAddress1D99A88 ?? throw new NotSupportedException("GF continuation requires its published magic texture buffer."), resources.RemasteredDoubledWorkOffsets, ModelServices(0), InitializeResourceInstruction);
             NativeEffectMemory = RequireWaterMemory() with { Arena = execution.Arena, ScriptedEffects = execution.Core };
             nativeCrtRandom = execution.Random;
             NativeCamera = NativeCamera!.PublishProjection(graphics.Flags, EncounterCameraElevation);

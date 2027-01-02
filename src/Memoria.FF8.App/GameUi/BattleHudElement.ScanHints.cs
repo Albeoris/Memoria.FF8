@@ -169,8 +169,6 @@ internal sealed partial class BattleHudElement
         {
             modelHintBounds.Add(message);
         }
-        float scale = Scale;
-        float padding = 3 * scale;
         foreach (BattleCombatant target in controller.Session.Combatants)
         {
             if (target.IsPlayer || !target.IsActive || target.Hidden)
@@ -182,20 +180,26 @@ internal sealed partial class BattleHudElement
             {
                 continue;
             }
-            BattleResistanceGrid grid = BattleResistanceGrid.Measure(canvas, scale, controller.TextScale, badges).Fit(Math.Min(240, (Bounds.Width - 2 * padding) / scale), (Bounds.Height - 2 * padding) / scale);
-            UiSize size = new(grid.Width * scale + 2 * padding, grid.Height * scale + 2 * padding);
-            UiRect panel = PlaceModelHint(Bounds, model, size, 4 * scale, modelHintBounds);
-            modelHintBounds.Add(panel);
-            if (theme is VectorUiTheme)
-            {
-                canvas.Fill(panel, new UiColor(20, 22, 28, 210));
-            }
-            else
-            {
-                theme.Panel(canvas, panel);
-            }
-            DrawResistanceBadges(canvas, theme, scale, grid, badges, panel.Inset(padding));
+            DrawModelResistanceHint(canvas, theme, Scale, controller.TextScale, Bounds, model, modelHintBounds, badges);
         }
+    }
+
+    internal static void DrawModelResistanceHint(IUiCanvas canvas, UiTheme theme, float scale, float textScale, UiRect viewport, UiRect model, List<UiRect> placed, IReadOnlyList<BattleResistanceBadge> badges)
+    {
+        float padding = 3 * scale;
+        BattleResistanceGrid grid = BattleResistanceGrid.Measure(canvas, scale, textScale, badges).Fit(Math.Min(240, (viewport.Width - 2 * padding) / scale), (viewport.Height - 2 * padding) / scale);
+        UiSize size = new(grid.Width * scale + 2 * padding, grid.Height * scale + 2 * padding);
+        UiRect panel = PlaceModelHint(viewport, model, size, 4 * scale, placed);
+        placed.Add(panel);
+        if (theme is VectorUiTheme)
+        {
+            canvas.Fill(panel, new UiColor(20, 22, 28, 210));
+        }
+        else
+        {
+            theme.Panel(canvas, panel);
+        }
+        DrawResistanceBadges(canvas, theme, scale, grid, badges, panel.Inset(padding));
     }
 
     internal static UiRect PlaceModelHint(UiRect viewport, UiRect model, UiSize size, float gap, IReadOnlyList<UiRect> placed)

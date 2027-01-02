@@ -1,5 +1,8 @@
+using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -12,7 +15,7 @@ internal static class SettingsModelAppearance
     internal static readonly UiColor Background = new(212, 214, 216);
 }
 
-internal sealed class SettingsModelPreviewHost : IDisposable
+internal sealed partial class SettingsModelPreviewHost : IDisposable
 {
     private readonly GraphicsDevice device;
     private readonly string gameDirectory;
@@ -20,7 +23,8 @@ internal sealed class SettingsModelPreviewHost : IDisposable
     private readonly IModelOverrideSource? modelOverrides;
     private GpuTriangleRenderer? renderer;
     private GameAssets? fieldAssets;
-    private BattleLoadoutModelPreview? battleModel;
+    private LgpArchive? ff7Archive;
+    private BattlePreview? battleModel;
     private SettingsFieldModelPreview? fieldModel;
     private bool triedBattle;
     private bool triedField;
@@ -29,6 +33,16 @@ internal sealed class SettingsModelPreviewHost : IDisposable
     private bool deviceReset;
 
     private readonly record struct PreviewFrame(SettingsModelKind Kind, int Width, int Height, int Samples, bool Shadows, bool CloseUp, float Pose);
+    private sealed record BattlePreview(Func<float, int> IdleFrame, Action<ITriangleRenderer, int, int, int, bool> Render);
+
+    internal Ff7Installation? Ff7Installation { get; }
+    internal int TargetSampleRequest => renderer?.TargetSampleRequest ?? 0;
+
+    internal SettingsModelPreviewHost(GraphicsDevice device, Ff7Installation installation)
+        : this(device, string.Empty)
+    {
+        Ff7Installation = installation;
+    }
 
     internal SettingsModelPreviewHost(GraphicsDevice device, string gameDirectory, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null)
     {
@@ -42,6 +56,10 @@ internal sealed class SettingsModelPreviewHost : IDisposable
 
     internal bool IsAvailable(SettingsModelKind kind)
     {
+        if (Ff7Installation is not null)
+        {
+            return kind == SettingsModelKind.BattleCloud && GetBattleModel() is not null;
+        }
         if (string.IsNullOrWhiteSpace(gameDirectory))
         {
             return false;
@@ -55,25 +73,36 @@ internal sealed class SettingsModelPreviewHost : IDisposable
         {
             SettingsModelKind.BattleSquall => GetBattleModel() is not null,
             SettingsModelKind.FieldSquall => GetFieldModel() is not null,
+            SettingsModelKind.BattleCloud => false,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
 
-    private BattleLoadoutModelPreview? GetBattleModel()
+    private BattlePreview? GetBattleModel()
     {
         if (!triedBattle)
         {
             triedBattle = true;
             try
             {
-                using BattleAssets battleAssets = new(gameDirectory, resources, modelOverrides);
-                const int squall = 0;
-                const int standardCostume = 0;
-                const int revolver = 0;
-                battleModel = battleAssets.WithPlayerModelResources(() => BattleLoadoutModelPreview.Prepare(battleAssets, squall, standardCostume, revolver));
+                if (Ff7Installation is not null)
+                {
+                    ff7Archive = Ff7Installation.OpenArchive(Ff7ResourceRole.BattleArchive);
+                    battleModel = PrepareFf7Model(ff7Archive);
+                }
+                else
+                {
+                    using BattleAssets battleAssets = new(gameDirectory, resources, modelOverrides);
+                    const int squall = 0;
+                    const int standardCostume = 0;
+                    const int revolver = 0;
+                    BattleLoadoutModelPreview preview = battleAssets.WithPlayerModelResources(() => BattleLoadoutModelPreview.Prepare(battleAssets, squall, standardCostume, revolver));
+                    battleModel = new(preview.IdleFrame, preview.Render);
+                }
             }
             catch (Exception exception) when (IsAssetFailure(exception))
             {
+                ReleaseBattleModel();
                 Console.Error.WriteLine(exception);
             }
         }
@@ -116,7 +145,7 @@ internal sealed class SettingsModelPreviewHost : IDisposable
             renderedFrame = null;
             deviceReset = false;
         }
-        bool battle = kind == SettingsModelKind.BattleSquall;
+        bool battle = kind is SettingsModelKind.BattleSquall or SettingsModelKind.BattleCloud;
         int battlePose = battle ? battleModel!.IdleFrame(seconds) : 0;
         float pose = battle ? battlePose : fieldModel!.IdleFrame(seconds);
         int samples = GraphicsDeviceSettings.EffectiveSceneMsaaSamples(device, requestedSamples);
@@ -151,7 +180,7 @@ internal sealed class SettingsModelPreviewHost : IDisposable
             Console.Error.WriteLine(exception);
             if (battle)
             {
-                battleModel = null;
+                ReleaseBattleModel();
             }
             else
             {
@@ -182,9 +211,16 @@ internal sealed class SettingsModelPreviewHost : IDisposable
         deviceReset = true;
     }
 
-    private void ResetModels()
+    private void ReleaseBattleModel()
     {
         battleModel = null;
+        ff7Archive?.Dispose();
+        ff7Archive = null;
+    }
+
+    private void ResetModels()
+    {
+        ReleaseBattleModel();
         fieldModel = null;
         fieldAssets?.Dispose();
         fieldAssets = null;

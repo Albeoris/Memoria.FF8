@@ -89,7 +89,8 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
         {
             InitializePlayerInput(installation);
             cameraController = new(Ff7PcExecutableData.LoadWorldCameraProfiles(installation));
-            Texts = ReadTexts(Resources.ReadRequired("mes"), japaneseText);
+            Texts = PcWorldText.Read(Resources.ReadRequired("mes"), japaneseText);
+            dialogueTexts = new(Texts, japaneseText, installation.Localizer);
             audioSongs = Ff7PcExecutableData.LoadWorldAudioSongs(installation, ResolveAudioArea(worldId, entrySelector, persistent));
             Machine = new(new WorldProgram(Resources.ReadEvents()), persistent, this);
             Machine.StartSystem(0);
@@ -106,6 +107,7 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
     public IReadOnlyList<ReadOnlyMemory<byte>> Texts { get; }
     internal int EntrySelector => entrySelector;
     public int ControlledModel => controlledModel;
+    public Ff7WorldEntity? ControlledEntity => entities.GetValueOrDefault(controlledModel);
     public int PresentationArea => ResolveAudioArea(Resources.World, entrySelector, persistent);
     public bool MovementEnabled => movementEnabled;
 
@@ -815,6 +817,7 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
 
     public void Dispose()
     {
+        replacementModels?.Dispose();
         Resources.Dispose();
     }
 }

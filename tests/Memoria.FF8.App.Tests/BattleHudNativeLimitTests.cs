@@ -3,6 +3,8 @@ using System.Text.Json;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -320,6 +322,92 @@ public sealed class BattleHudNativeLimitTests
         Assert.DoesNotContain(BattleAbility.LimitBreak, hud.Commands);
         hud.Navigate(MenuInput.Up);
         Assert.Equal(BattleAbility.Attack, hud.SelectedCommand);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "GameplayRegression")]
+    public void ClassicAtbKeepsRightHeldThroughLimitSelection(bool analog)
+    {
+        BattleDefinition definition = Create(twoPlayers: true).ReadDefinition();
+        BattleCombatantDefinition actor = definition.Combatants[0];
+        BattleNativeLimitDefinition original = actor.NativeLimit!;
+        BattleNativeLimitFamilyDefinition[] families =
+        [
+            new(BattleLimitFamily.Renzokuken, original),
+            new(BattleLimitFamily.Duel, original with { CharacterId = 1, Command = 11, InvocationChoices = [new(11, "Duel", 0x50, 0)] })
+        ];
+        BattleSession battle = new(definition with { Combatants = [actor with { NativeLimitFamilies = families, WeaponProfile = new(0, 0, 0, BattleWeaponCapabilities.Gunblade, 1) }, .. definition.Combatants.Skip(1)] }, BattleAtbMode.Normal);
+        BattleHudController hud = Hud(battle);
+        KeyboardInput input = new();
+        input.Read(default, new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, Buttons.None), true, TimeSpan.Zero);
+        string random = JsonSerializer.Serialize(battle.Capture().Random);
+        void HoldRight(int milliseconds, bool confirm = false)
+        {
+            Buttons buttons = analog ? Buttons.None : Buttons.DPadRight;
+            GamePadState pad = new(analog ? Vector2.UnitX : Vector2.Zero, Vector2.Zero, 0, 0, buttons | (confirm ? Buttons.A : Buttons.None));
+            InputFrame frame = input.Read(default, pad, true, TimeSpan.FromMilliseconds(milliseconds));
+            Assert.False(input.GameMenuRequested);
+            Assert.Equal(0, input.UiCharacterPage);
+            hud.SetNativeCommandButtons(input.HeldBattleCommandButtons);
+            if (frame.MenuHorizontal > 0)
+            {
+                hud.Navigate(MenuInput.Right);
+            }
+            if (frame.Confirm)
+            {
+                hud.Navigate(MenuInput.Confirm);
+            }
+        }
+
+        HoldRight(10);
+        HoldRight(60);
+        Assert.Equal(BattleAbility.LimitBreak, hud.SelectedCommand);
+        HoldRight(100, confirm: true);
+        Assert.True(hud.SelectingNativeLimitFamilies);
+        HoldRight(380);
+        Assert.Equal("squall", hud.SelectedActor!.Id);
+        Assert.True(hud.SelectingNativeLimitFamilies);
+        Assert.Equal(random, JsonSerializer.Serialize(battle.Capture().Random));
+        hud.CycleCommandActor();
+        Assert.Equal("quistis", hud.SelectedActor!.Id);
+        Assert.False(hud.SelectingNativeLimitFamilies);
+    }
+
+    [Theory]
+    [InlineData(BattleDifficulty.Normal, false, true)]
+    [InlineData(BattleDifficulty.Normal, true, false)]
+    [InlineData(BattleDifficulty.Hardcore, false, false)]
+    [Trait("Category", "GameplayRegression")]
+    public void ClassicAtbSoloMenuUsesOneRollPerPressWhenAllowed(BattleDifficulty difficulty, bool once, bool reroll)
+    {
+        GameplayPreferences preferences = new GameplayPreferences { Difficulty = difficulty, LimitOncePerTurn = once }.NormalizeForDifficulty();
+        BattleSession initial = new(Create().ReadDefinition() with { LimitOncePerTurn = preferences.LimitOncePerTurn }, BattleAtbMode.Normal);
+        NativeBattleRandomState seed = new([5, 0, 0, 0, 0, 0, 0, 0], 0);
+        BattleSession battle = BattleSession.Restore(initial.Capture() with { Random = seed });
+        BattleHudController hud = Hud(battle);
+        KeyboardInput input = new();
+        Assert.False(hud.NativeLimitAvailable);
+        NativeBattleRandomState expected = battle.Capture().Random!;
+        byte crisis = battle.GetNativeLimitLevel("squall");
+        foreach (Buttons buttons in new[] { Buttons.None, Buttons.Y, Buttons.Y, Buttons.None, Buttons.Y })
+        {
+            input.Read(default, new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, buttons), true);
+            if (input.GameMenuRequested)
+            {
+                hud.CycleCommandActor();
+            }
+            hud.BuildView();
+        }
+        if (reroll)
+        {
+            expected = expected.Draw(out _).Draw(out byte roll);
+            crisis = NativeBattleLimitRules.CrisisLevel(battle.Combatants[0].NativeLimit!, 10, 100, 0, 0, 0, roll);
+        }
+        Assert.Equal(reroll, hud.NativeLimitAvailable);
+        Assert.Equal(crisis, battle.GetNativeLimitLevel("squall"));
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(battle.Capture().Random));
     }
 
     [Fact]

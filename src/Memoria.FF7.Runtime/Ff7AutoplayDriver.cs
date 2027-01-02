@@ -197,11 +197,17 @@ public sealed partial class Ff7AutoplayDriver(Ff7Session session)
 
     private Ff7AutoplayInput ApproachGatewayContact(PcFieldGateway gateway, Vector3 target, int triangle, bool run, bool requiresSearch)
     {
+        string context = $"native-gateway-crossing:1:{session.FieldGeneration}:{gateway.A}:{gateway.B}:{gateway.DestinationField}:{gateway.DestinationTriangle}";
+        return ApproachContact(target, triangle, run, context, actor => ReadGatewayCrossingInput(gateway, actor, run) is not null, requiresSearch);
+    }
+
+    private Ff7AutoplayInput ApproachContact(Vector3 target, int triangle, bool run, string context, Func<Ff7Actor, bool> reached, bool requiresSearch)
+    {
         string? previousContext = navigationTalkContactContext;
         Func<Ff7Actor, bool>? previousGoal = navigationTalkContactGoal;
         bool previousRequiresSearch = navigationTalkContactRequiresSearch;
-        navigationTalkContactContext = $"native-gateway-crossing:1:{session.FieldGeneration}:{gateway.A}:{gateway.B}:{gateway.DestinationField}:{gateway.DestinationTriangle}";
-        navigationTalkContactGoal = actor => ReadGatewayCrossingInput(gateway, actor, run) is not null;
+        navigationTalkContactContext = context;
+        navigationTalkContactGoal = reached;
         navigationTalkContactRequiresSearch = requiresSearch;
         try
         {

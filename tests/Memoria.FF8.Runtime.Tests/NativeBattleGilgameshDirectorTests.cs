@@ -6,6 +6,28 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleGilgameshDirectorTests
 {
     [Theory]
+    [InlineData(327)]
+    [InlineData(328)]
+    [InlineData(329)]
+    [InlineData(330)]
+    public void Remastered_streamed_models_remain_outside_the_sword_texture_bank(ushort effect)
+    {
+        NativeBattleGilgameshResources files = new([]) { Effect = effect, SourceHash = NativeFieldRuntimeProfile.RemasteredEnImageHash };
+        List<NativeBattleGilgameshDirectorOperation> operations = [];
+        NativeBattleGilgameshDirectorInputs inputs = new(0, () => { }, () => 0, operations.Add) { Effect = effect, Workspace = files.Workspace };
+        foreach (int counter in new[] { 136, 181, 223, 237, 238, 273 })
+        {
+            NativeBattleGilgameshDirector.Advance592300(Task(counter), inputs);
+        }
+        NativeBattleGilgameshDirectorOperation[] reads = operations.Where(operation => operation.Service == NativeBattleGilgameshDirectorService.File).ToArray();
+        Assert.Equal(Op(NativeBattleGilgameshDirectorService.File, 749, 0x80000), reads[0]);
+        Assert.Equal(Op(NativeBattleGilgameshDirectorService.File, 751, 0x60000), reads[1]);
+        Assert.Equal(Op(NativeBattleGilgameshDirectorService.File, 755, 0xE000), reads[2]);
+        Assert.All(reads.Skip(2), read => Assert.Equal(0xE000, read.Second));
+        Assert.Equal(new[] { 0x8000, 0xE000, 0xE000 }, operations.Where(operation => operation.Service == NativeBattleGilgameshDirectorService.Upload).Select(operation => operation.First));
+    }
+
+    [Theory]
     [MemberData(nameof(Timeline))]
     public void Timeline_emits_ordered_native_operations_before_increment(int counter, NativeBattleGilgameshDirectorOperation[] expected)
     {

@@ -4,6 +4,21 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    private NativeBattleGraphicsState BreakReflectedBarrier(NativeBattleGraphicsState graphics, BattleModelOwner reflector, NativeBattleModelLifecycleServices? services)
+    {
+        var barriers = resources.NativeGraphics!.Rules.StatusBarriers;
+        if (barriers.IsDefaultOrEmpty || barriers.FirstOrDefault(barrier => barrier.ImpactResource == 38 && barrier.ImpactOnBreakOnly) is not { ImpactEffect: ushort effect } rule ||
+            !graphics.ActorModels.TryGet(reflector, out NativeBattleGraphicsModel? model) || model.Flags8 is not uint flags || (flags & (1u << rule.ModelStatusBit)) == 0 ||
+            services is not null && services.Facts.TryGetValue(reflector, out NativeBattleModelActorFacts? actor) && (actor.RawBattleStatuses.GetValueOrDefault() & 0x80) != 0)
+        {
+            return graphics;
+        }
+        model = SetNativeGraphicsFlags(reflector, model, flags & ~(1u << rule.ModelStatusBit), graphics);
+        graphics = graphics with { ActorModels = graphics.ActorModels.Set(reflector, model) };
+        TryScheduleNativeShatter(effect, reflector, graphics);
+        return graphics;
+    }
+
     private (NativeBattleGraphicsState Graphics, NativeBattleGraphicsModel Model) AdvanceStatusBarriers(NativeBattleGraphicsState graphics, BattleModelOwner owner, NativeBattleGraphicsModel model)
     {
         NativeBattleGraphicsRules rules = resources.NativeGraphics!.Rules;
@@ -14,7 +29,7 @@ public sealed partial class BattlePresentationProcess
         }
         foreach (NativeBattleStatusBarrier barrier in rules.StatusBarriers)
         {
-            if ((flags & (1u << barrier.ModelStatusBit)) == 0)
+            if (!barrier.ShowDome || (flags & (1u << barrier.ModelStatusBit)) == 0)
             {
                 continue;
             }

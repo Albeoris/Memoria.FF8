@@ -1,6 +1,7 @@
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources.Localization;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
 
@@ -143,7 +144,8 @@ internal sealed partial class Ff7Scene
         Ff7BattleCommandOption[] options = menu.MagicOptions(section);
         int index = Math.Max(0, Array.FindIndex(options, option => option.Argument == highlightedBattleArgument));
         var scans = ShowFullMagicScanHints ? ReadKnownScanTargets(battle, battle.Actors) : null;
-        BattleChoiceRow[] rows = options.Select(option => new BattleChoiceRow(CommandName(option, owner), option.CapabilityPending ? "Checking…" : BattleCommandValue(option, guest: true), option.UnsupportedReason is not null,
+        string? cost = menu.Guest.BloodMagicEquipped ? $"-{BattleBloodMagic.Cost(checked((int)battle.Actors.Single(actor => actor.Actor.Slot == owner).Actor.MaxHitPoints))} HP" : null;
+        BattleChoiceRow[] rows = options.Select(option => new BattleChoiceRow(CommandName(option, owner), option.CapabilityPending ? "Checking…" : cost ?? BattleCommandValue(option, guest: true), option.UnsupportedReason is not null,
             scans is { Count: > 0 } ? Ff7MagicHintTone(BattleResistanceProfile(battle, owner, option), option.ValidTargets, scans) : BattleResistanceTone.Normal)).ToArray();
         string caption = BattleMagicMenu.Caption(section, (key, fallback) => SystemTextCatalog.Translate(localizeSystemText, key, fallback));
         UiRect panel = DrawBattleChoices(canvas, theme, layout, textScale, caption, rows, index, magic: true, onRow: (row, bounds) => battlePointerRows.Add((bounds, owner, GuestMagicCategory, options[row].Argument, null)), guestPages: true);

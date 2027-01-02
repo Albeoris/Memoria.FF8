@@ -56,6 +56,7 @@ internal sealed partial class RecreateGame
         newGameMagicPreferences = newGameMagicPreferences with { ChocoboWorldMode = DefaultChocoboWorldMode };
         session.Restore(ChocoboWorldSettings.Migrate(session.State, resourceHost!.Resources.Source.Edition));
         uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, resourceHost?.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork, FindEnemyPortrait);
+        uiCanvas.SetCrossoverPortraits(crossWorldAppearance);
         if (!File.Exists(UiPreferencesPath))
         {
             uiPreferences.Save(UiPreferencesPath);
@@ -123,7 +124,7 @@ internal sealed partial class RecreateGame
         if (fieldEditor is null)
         {
             gameMenus.ConnectMods(resourceHost.Mods);
-            gameMenus.ConnectModLibrary(resourceHost.ModLibrary);
+            gameMenus.ConnectModLibrary(resourceHost.ModLibrary, () => InGameModCatalog(session.State.Scene, crossover));
             ConnectLanguagePicker();
             gameMenus.ConnectModSearchClipboard(authoringClipboard.Paste, authoringClipboard.Copy);
             ModPreviewResourcesProfile previewProfile = CatalogPreviewPresentation.CreateProfile(options.GameDirectory, options.ModelSourceDirectory, resourceHost.Resources.ResourceLanguage) with
@@ -187,7 +188,13 @@ internal sealed partial class RecreateGame
             gameMenus.TexturesRequested += OpenTextureBrowser;
             gameMenus.ConnectSceneInspector(() => SceneInspectorAvailable, OpenSceneInspector);
         }
-        gameMenus.ConnectWorldSwitch(Ff8WorldSwitchUnavailable, OpenCrossoverSetup);
+        deferredSwitch.Connect(gameMenus, () => debugBattle == null && session.HasActiveBattle ? session : null, Ff8WorldSwitchUnavailable, OpenCrossoverSetup, notice =>
+        {
+            gameMenus.Close();
+            keyboard.SuppressHeldUiInput();
+            SynchronizeUiMoviePause();
+            ShowSaveNotice(notice);
+        }, LocalizeAuthored);
     }
 
     private MenuData ReadLiveMenuData()
@@ -212,6 +219,7 @@ internal sealed partial class RecreateGame
                 menuState = menuState with { GameplayPreferences = menuState.GameplayPreferences with { BattleAllyCount = currentWorld.ConfiguredBattleAllyCount } };
             }
             data = LiveMenuData.Build(menuState, events?.Scene.Names, liveMenuCatalog!, placeId: events?.Scene.PlaceId, menuRules: resourceHost?.GameplayPolicy.MenuRules);
+            world?.ProjectFieldVisitors(data, liveMenuCatalog);
             if (CanEditRenzokukenOptions)
             {
                 data.SupportedActions.Add("limit-setting");
@@ -379,7 +387,7 @@ internal sealed partial class RecreateGame
         data.SupportedActions.UnionWith(["config:V-Sync", "config:Field FPS", "config:World FPS", "config:Battle FPS", "config:Menu FPS"]);
         if (session.State.Scene == SceneKind.Title)
         {
-            data.SupportedActions.Add("new-game-start");
+            data.SupportedActions.UnionWith(["new-game-start", "new-game-crossworld"]);
         }
         data.SaveAvailable = session.State.Scene != SceneKind.Title && !fieldFaulted && !data.CommandSeals.HasFlag(NativeCommandSeal.Save);
         if (data.SaveAvailable)
@@ -431,8 +439,7 @@ internal sealed partial class RecreateGame
     private string ReadGuardianResetName(int id)
     {
         EnsureLiveMenuCatalog();
-        int subject = GameNames.GuardianForceSubject(id);
-        return events?.Scene.Names.GetValueOrDefault(subject) ?? liveMenuCatalog?.GuardianForceName(id) ?? GameNames.DefaultName(subject);
+        return LiveMenuData.GuardianForceName(session.State, id, events?.Scene.Names, liveMenuCatalog);
     }
 
     private void ResetGuardianForceProgress(IReadOnlyCollection<int> ids)
@@ -458,6 +465,10 @@ internal sealed partial class RecreateGame
         targets.Add(new DebugNameTarget(2, world.Events.Scene.Names.GetValueOrDefault(2, "Angelo"), "Character"));
         foreach (int identity in Enumerable.Range(0, 16))
         {
+            if (session.State.CharacterVitals?.IsGuardianRemoved(identity) == true)
+            {
+                continue;
+            }
             int subject = GameNames.GuardianForceSubject(identity);
             targets.Add(new DebugNameTarget(subject, world.Events.Scene.Names.GetValueOrDefault(subject, GameNames.DefaultName(subject)), "GF"));
         }
@@ -609,6 +620,7 @@ internal sealed partial class RecreateGame
             PlayerAction magicAction = NativeMagicMenuProjection.PlayerAction(action);
             (int Source, int Spell, int Target)? magicUse = action.Kind == "magic-use" ? NativeMagicMenuInput.Validate(magicAction) : null;
             NativeCharacterVital? targetBefore = magicUse is { } selection ? session.State.CharacterVitals!.Records[selection.Target] : null;
+            var beforeCast = crossover;
             PlayerActionResult result = world!.Apply(magicAction);
             if (!result.Accepted)
             {
@@ -617,7 +629,7 @@ internal sealed partial class RecreateGame
             if (magicUse is { } use)
             {
                 NativeCharacterVital targetAfter = session.State.CharacterVitals!.Records[use.Target];
-                bool changed = targetBefore!.HitPoints != targetAfter.HitPoints || targetBefore.Status != targetAfter.Status;
+                bool changed = !ReferenceEquals(beforeCast, crossover) || targetBefore!.HitPoints != targetAfter.HitPoints || targetBefore.Status != targetAfter.Status;
                 gameMenus!.SetActionSound(liveMenuCatalog!.FieldMagicUseSound(use.Spell, changed));
             }
             fieldSeconds = 0;
@@ -702,14 +714,16 @@ internal sealed partial class RecreateGame
             fieldSeconds = 0;
             return;
         }
-        if (action.Kind == "item-sort" && session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
+        if (action.Kind is "item-sort" or BattleItemArrangementMenu.Exchange && session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
         {
             if (session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Item) == true)
             {
                 throw new InvalidOperationException(NativeFieldMenuSeals.BlockedMessage);
             }
             NativeEconomy economy = session.State.Economy ?? throw new NotSupportedException("Item sorting requires the saved inventory.");
-            session.SetEconomy(economy.SortItems());
+            session.SetEconomy(action.Kind == BattleItemArrangementMenu.Exchange
+                ? BattleItemArrangementMenu.Apply(economy, resourceHost?.GameplayPolicy.MenuRules ?? NativeMenuRules.Original, liveMenuCatalog!.ExtendedBattleItems, action)
+                : economy.SortItems());
             if (session.State.Scene == SceneKind.Field)
             {
                 session.SetEventState(events!.Capture());
@@ -802,7 +816,7 @@ internal sealed partial class RecreateGame
             {
                 ApplyDisplaySettings();
             }
-            if (action.SubjectId == "Graphics backend" && uiPreferences.Graphics.Backend.ToString() != GraphicsHostReadiness.Backend)
+            if (action.SubjectId == "Graphics backend")
             {
                 RequestGraphicsRestartConfirmation(uiPreferences.Graphics.Backend);
             }
@@ -1038,7 +1052,7 @@ internal sealed partial class RecreateGame
             DispatchMenuInput(MenuInput.Actions);
             return true;
         }
-        if (keyboard.DebugRoomRequested && !gameMenus.IsNamePrompt && !gameMenus.IsSettingsModalOpen)
+        if (MenuController.DebugRoomShortcut(keyboard, gameMenus))
         {
             if (gameMenus.IsDebugRoomOpen || gameMenus.IsSelectingCharacter || gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor || gameMenus.IsScene3DCanvasScreen || gameMenus.ScreenId == Scene3DExitScreen)
             {
@@ -1048,14 +1062,7 @@ internal sealed partial class RecreateGame
                 return true;
             }
             CaptureGameplayTextures();
-            if (gameMenus.IsOpen)
-            {
-                gameMenus.Push("debug-room");
-            }
-            else
-            {
-                gameMenus.Open("debug-room", true);
-            }
+            gameMenus.OpenDebugRoom(demo: true);
             keyboard.SuppressHeldUiInput();
             SynchronizeUiMoviePause();
             return true;
@@ -1307,7 +1314,7 @@ internal sealed partial class RecreateGame
             nativeNamePrompt = null;
             fieldSeconds = 0;
             drainUiButtons = true;
-        }, new NamePromptOptions(DefaultName: world!.ReadNameDefault(subject)));
+        }, new NamePromptOptions(DefaultName: events.PendingNameReset));
         fieldSeconds = 0;
         return true;
     }

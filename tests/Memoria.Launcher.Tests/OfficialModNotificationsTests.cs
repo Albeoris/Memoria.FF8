@@ -9,7 +9,7 @@ public sealed class OfficialModNotificationsTests : IDisposable
     [Fact]
     public void AcknowledgementUsesStableComponentAndUpdateVersionForEachProfile()
     {
-        OfficialModComponent added = Component("first", "1.0.0");
+        OfficialModComponent added = Component("first", "1.0.0") with { Target = new("FFVIII", ["Remastered"], ["fr"]) };
         OfficialModComponent updated = Component("second", "1.0.0-rc.2");
         var installed = Inventory(Installed(updated, "1.0.0-rc.1"));
         string classic = OfficialModNotifications.StateDirectory(root, root, root, "Classic", "en");
@@ -31,7 +31,7 @@ public sealed class OfficialModNotificationsTests : IDisposable
     {
         OfficialModComponent updated = Component("dependent", "2.0.0", "[2.0.0,)");
         OfficialModComponent omitted = Component("omitted", "1.0.0");
-        OfficialModComponent unrelated = Component("unrelated", "1.0.0") with { Target = new("FFVIII", ["Remastered"], ["*"]) };
+        OfficialModComponent unrelated = Component("unrelated", "1.0.0") with { RuntimePackageId = ModRuntime.Ff7EnemyIntegrationPackageId, Target = new("FFVIII", ["Remastered"], ["*"]) };
         OfficialModNotifications result = Build(root, Inventory(Installed(updated, "1.0.0"), Installed(omitted, "1.0.0")), [updated, unrelated], error: "Unavailable");
         Assert.Contains("Could not check official mods", result.Summary);
         Assert.Contains("1 mod update requires Memoria 2.0.0 or later", result.Summary);
@@ -67,6 +67,20 @@ public sealed class OfficialModNotificationsTests : IDisposable
 
         Assert.Same(ordinary, Assert.Single(result.Notices).Component);
         Assert.Equal("1 new official mod available", result.Summary);
+    }
+
+    [Fact]
+    public void Ff7DetailsExcludeFf8OnlyCatalogAndInstalledMods()
+    {
+        OfficialModComponent seven = Component("seven", "1.0.0") with { RuntimePackageId = ModRuntime.Ff7EnemyIntegrationPackageId };
+        OfficialModComponent eight = Component("eight", "1.0.0");
+        var installed = Inventory(Installed(Component("installed", "1.0.0"), "1.0.0"));
+        OfficialModNotifications result = OfficialModNotifications.Create(new(1, [seven, eight], DateTimeOffset.UtcNow, null), root, "1.0.0", ModLibraryProfile.Ff7Edition, "en", installed);
+
+        OfficialModNotice notice = Assert.Single(result.Notices);
+        Assert.Same(seven, notice.Component);
+        Assert.Null(notice.Compatibility);
+        Assert.NotNull(notice.AcknowledgementKey);
     }
 
     private static OfficialModNotifications Build(string profile, IReadOnlyDictionary<string, ModPackageInstallResult> installed, IReadOnlyList<OfficialModComponent> components, long revision = 1, string? error = null)

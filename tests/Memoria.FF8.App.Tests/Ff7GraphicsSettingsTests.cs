@@ -109,7 +109,7 @@ public sealed class Ff7GraphicsSettingsTests
         const string readinessVariable = "MEMORIA_FF8_HOST_READY_FILE";
         string? previousReadiness = Environment.GetEnvironmentVariable(readinessVariable);
         string savePath = Path.Combine(directory, "unused.ffsave");
-        LaunchOptions options = new() { GameDirectory = TestResources.GameDirectory, SettingsDirectory = directory, ControlDirectory = directory, ControlExclusive = true, MuteAudio = true, Width = 640, Height = 480, ResolutionSpecified = true, SavePath = savePath };
+        LaunchOptions options = new() { GameDirectory = string.Empty, Ff7GameDirectory = ff7Directory, SettingsDirectory = directory, DebugUiScreen = "config-graphics", ControlDirectory = directory, ControlExclusive = true, MuteAudio = true, Width = 640, Height = 480, ResolutionSpecified = true, SavePath = savePath };
         GlobalSettingsPaths paths = new(isolatedDirectory: directory);
         UiPreferences preferences = new() { Graphics = new() { MsaaSamples = 0 }, VSync = false, MenuFps = 60 };
         preferences.Save(paths.UiPreferencesPath);

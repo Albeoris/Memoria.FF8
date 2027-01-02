@@ -1,4 +1,4 @@
-﻿using Memoria.FF8.Mods;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
@@ -27,6 +27,7 @@ public sealed partial class MenuController
     {
         "lighting" => (WorkshopText("lighting.title", "Lighting"), WorkshopText("lighting.description", "Light sources and field shadows")),
         "scene" => (WorkshopText("scene.title", "3D scenes"), WorkshopText("scene.description", "Geometry, cameras and animation")),
+        "gf" when rosterServices is not null => (RosterTitle, R("subtitle", "Guardians, effects and abilities")),
         "gf" => (WorkshopText("gf.title", "GF abilities"), WorkshopText("gf.description", "Abilities and learning order")),
         "localization" => (WorkshopText("localization.title", "Translations"), WorkshopText("localization.description", "Translations, patches and priority")),
         "assets" => (WorkshopText("assets.title", "Models and textures"), WorkshopText("assets.description", "Exchange resources with editors")),
@@ -37,7 +38,7 @@ public sealed partial class MenuController
     {
         "mods-lighting-create" or "mods-lighting-edit" => "lighting",
         "mods-scene3d-create" or "mods-scene3d-edit" or "workshop-scene-export" => "scene",
-        "mods-create-new" or "mods-edit-existing" or "mods-edit-playthrough" => "gf",
+        "mods-create-new" or "mods-edit-existing" or "mods-edit-playthrough" or "mods-create-roster" => "gf",
         "workshop-models" or "workshop-textures" => "assets",
         "workshop-field" => "field",
         _ => "localization"
@@ -196,11 +197,21 @@ public sealed partial class MenuController
         {
             "lighting" => package.HasLighting,
             "scene" => package.HasFieldScene3D,
-            "gf" => package.Format == ModFormat.Memoria && File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath)),
-            "localization" => package.HasLocalization,
+            "gf" => package.Format == ModFormat.Memoria && (File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath)) || IsGuardianRosterProject(package)),
+            "localization" => package.HasLocalization || package.HasFf7Localization,
             _ => false
         }))
         .OrderBy(package => package.Name, StringComparer.CurrentCultureIgnoreCase) ?? Enumerable.Empty<ModPackage>();
+
+    private bool IsGuardianRosterProject(ModPackage package)
+    {
+        return rosterServices is not null && File.Exists(Path.Combine(package.RootDirectory, GuardianRosterDocument.PayloadPath));
+    }
+
+    private bool CanEditGuardianProject(ModPackage package)
+    {
+        return readGuardianEditor is not null && package.Status != ModEffectiveStatus.IncompatibleEdition && (GuardianEditorEditionSupported || IsGuardianRosterProject(package));
+    }
 
     private void OpenWorkshopProject(string family, ModPackage package)
     {
@@ -214,10 +225,17 @@ public sealed partial class MenuController
                 Push("field-scene-3d");
                 Scene3DAction("package:" + package.Id);
                 break;
-            case "gf" when GuardianEditorEditionSupported && readGuardianEditor is not null && package.Status != ModEffectiveStatus.IncompatibleEdition:
-                Execute(new("gf-editor-target", package.Id));
+            case "gf" when CanEditGuardianProject(package):
+                if (IsGuardianRosterProject(package))
+                {
+                    OpenRoster(package);
+                }
+                else
+                {
+                    Execute(new("gf-editor-target", package.Id));
+                }
                 break;
-            case "localization" when OpenWorkshopLocalization is not null && package.HasLocalization:
+            case "localization" when OpenWorkshopLocalization is not null && (package.HasLocalization || package.HasFf7Localization):
                 OpenWorkshopLocalization(package.RootDirectory);
                 break;
         }
@@ -331,7 +349,7 @@ public sealed partial class MenuController
                 {
                     bool enabled = menus.workshopFamily switch
                     {
-                        "gf" => menus.readGuardianEditor is not null && menus.GuardianEditorEditionSupported && package.Status != ModEffectiveStatus.IncompatibleEdition,
+                        "gf" => menus.CanEditGuardianProject(package),
                         "lighting" => menus.lightingAuthoringAction is not null,
                         "scene" => menus.Scene3DAction is not null,
                         "localization" => menus.OpenWorkshopLocalization is not null,

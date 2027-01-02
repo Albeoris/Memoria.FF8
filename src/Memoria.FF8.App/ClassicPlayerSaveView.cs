@@ -188,7 +188,7 @@ internal static class ClassicPlayerSaveView
         float height = (152 - top) / rows;
         for (int index = 0; index < count; index++)
         {
-            UiImage portrait = new() { Source = new UiImageSource(UiImageKind.CharacterPortrait, entry.PartyPortraits[index]) };
+            UiImage portrait = new() { Source = UiImageSource.SavedPortrait(entry.PartyPortraits[index]) };
             Add(block, portrait, 55 + index % columns * width, top + index / columns * height, width, height, BlockWidth, BlockHeight);
         }
     }

@@ -26,12 +26,12 @@ public sealed partial class BattleHudController
 
         hpFeedbackSeconds += elapsed.TotalSeconds;
         sampledHpFeedbackSeconds = Math.Max(sampledHpFeedbackSeconds, hpFeedbackSeconds);
-        IReadOnlyList<BattleGuardianForceCast> casts = session.GuardianForceCasts;
-        foreach (BattleCombatant actor in session.Combatants)
+        for (int index = 0; index < session.Combatants.Count; index++)
         {
+            BattleCombatant actor = session.Combatants[index];
             if (actor.IsPlayer)
             {
-                ObserveHpChange(actor, casts.FirstOrDefault(cast => cast.ActorId == actor.Id), session.GetGuardianForm(actor.Id));
+                ObserveHpChange(actor, session.GetGuardianForceCast(actor.Id), session.GetGuardianForm(actor.Id));
             }
         }
     }

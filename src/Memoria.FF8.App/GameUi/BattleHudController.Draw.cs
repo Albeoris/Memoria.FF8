@@ -19,41 +19,30 @@ public sealed partial class BattleHudController
 
     private static bool IsDrawSource(BattleCombatant actor)
     {
-        return !actor.IsPlayer && BattleSession.IsAvailableDrawSource(actor) && actor.NativeDrawSlots.Any(slot => slot.Id != 0);
+        return !actor.IsPlayer && BattleSession.IsAvailableDrawSource(actor);
     }
 
-    private int DrawStockCapacity(int id)
+    private bool HasDrawChoice(bool cast)
     {
-        if (SelectedActor is not { } actor)
+        BattleCombatant? actor = SelectedActor;
+        for (int index = 0; index < session.Combatants.Count; index++)
         {
-            return 0;
+            BattleCombatant source = session.Combatants[index];
+            if (!IsDrawSource(source))
+            {
+                continue;
+            }
+            IReadOnlyList<NativeBattleDrawSlot> slots = source.NativeDrawSlots;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                int id = slots[i].Id;
+                if (BattleDrawMenu.IsDrawable(id, cast) && session.ReadDrawSourceScore(actor, source, id, cast, rank: false) > 0)
+                {
+                    return true;
+                }
+            }
         }
-        return session.GetMagicStockCapacity(actor.Id, id);
-    }
-
-    private bool HasDrawChoice(bool cast) => ReadDrawDonors(cast, rank: false).Any(static candidate => candidate.Score > 0);
-
-    private int DrawSourceScore(BattleCombatant source, int id, bool cast, bool rank)
-    {
-        if (id >= 64)
-        {
-            return session.GuardianForces.Any(gf => gf.Id == id - 64 && !gf.Acquired) ? 1 : 0;
-        }
-        if (SelectedActor is not { } actor || session.GetActionDefinition(BattleAbility.Magic, id) is not { Available: true } spell)
-        {
-            return 0;
-        }
-        int capacity = cast ? 100 : DrawStockCapacity(id);
-        if (capacity <= 0 || cast && (!session.SupportsExpandedAction(spell) || !session.Combatants.Any(target => BattleSession.IsValidSelectedActionTarget(actor, spell, target))))
-        {
-            return 0;
-        }
-        if (!rank)
-        {
-            // The validated quantity rule is nondecreasing across the original 32 rolls.
-            return session.PreviewDrawQuantity(actor, source, id, 31) > 0 ? 1 : 0;
-        }
-        return NativeBattleDrawRules.SourceScore(capacity, cast, random => session.PreviewDrawQuantity(actor, source, id, random));
+        return false;
     }
 
     private BattleCombatant? BestDrawSource(int id, bool cast)
@@ -67,7 +56,7 @@ public sealed partial class BattleHudController
             .Select(choice => choice.Spell >= 64 ? new BattleActionDefinition(BattleAbility.Draw, choice.Spell, "????", BattleActionEffect.Native, 0, false) : DrawMagicChoice(choice.Spell)).ToArray();
     }
 
-    private IEnumerable<BattleDrawChoice<BattleCombatant>> ReadDrawDonors(bool cast, int? spell = null, bool rank = true)
+    private IEnumerable<BattleDrawChoice<BattleCombatant>> ReadDrawDonors(bool cast, int? spell = null)
     {
         foreach (BattleCombatant source in session.Combatants.Where(IsDrawSource))
         {
@@ -75,7 +64,7 @@ public sealed partial class BattleHudController
             {
                 if ((spell is null || id == spell) && BattleDrawMenu.IsDrawable(id, cast))
                 {
-                    yield return new(id, source, DrawSourceScore(source, id, cast, rank));
+                    yield return new(id, source, session.ReadDrawSourceScore(SelectedActor, source, id, cast, rank: true));
                 }
             }
         }
@@ -152,7 +141,7 @@ public sealed partial class BattleHudController
 
     private bool RefreshDrawSelection()
     {
-        if (SelectedCommand != BattleAbility.Draw || !SelectingAction)
+        if (!SelectingAction || SelectedCommand != BattleAbility.Draw)
         {
             selectedDrawActionId = null;
             return false;
@@ -164,7 +153,18 @@ public sealed partial class BattleHudController
             DrawCast = !DrawCast;
         }
         IReadOnlyList<BattleActionDefinition> choices = ActionChoices;
-        int index = previous is int id ? choices.ToList().FindIndex(action => action.Id == id) : -1;
+        int index = -1;
+        if (previous is int id)
+        {
+            for (int i = 0; i < choices.Count; i++)
+            {
+                if (choices[i].Id == id)
+                {
+                    index = i;
+                    break;
+                }
+            }
+        }
         bool stale = previous is not null && index < 0;
         if (index >= 0)
         {

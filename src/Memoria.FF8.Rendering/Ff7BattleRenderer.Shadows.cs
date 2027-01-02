@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF7.Formats;
@@ -10,7 +9,7 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff7BattleRenderer
 {
     private readonly Ff7BattleShadowResources? shadow;
-    private readonly Dictionary<string, (ushort X, ushort Z, short Offset)> shadowParameters = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, BattleShadowParameters> shadowParameters = new(StringComparer.OrdinalIgnoreCase);
 
     public ImmutableArray<Vector3> CaptureActorShadow(Ff7BattleActorVisual actor)
     {
@@ -19,19 +18,14 @@ public sealed partial class Ff7BattleRenderer
 
     private bool TryGetActorShadowShape(Ff7BattleActorVisual actor, out Matrix4x4 shape)
     {
-        if (shadow is null || actor.ShadowSuppressed || actor.ModelModifiers is { Visible: false } || actor.ModelModifiers is { Alpha: 0 })
+        if (shadow is null || actor.ShadowSuppressed || actor.ModelModifiers is { ShadowSuppressed: true } or { Visible: false } or { Alpha: 0 })
         {
             shape = default;
             return false;
         }
         if (!shadowParameters.TryGetValue(actor.ModelPrefix, out var parameters))
         {
-            byte[] data = Read(archive, actor.ModelPrefix + "ab");
-            if (data.Length < 12)
-            {
-                throw new InvalidDataException("FFVII actor shadow requires its original action header.");
-            }
-            parameters = (BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(6)), BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(8)), BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(10)));
+            parameters = BattleShadowParameters.Read(Read(archive, actor.ModelPrefix + "ab"));
             shadowParameters.Add(actor.ModelPrefix, parameters);
         }
         Matrix4x4 placement = Matrix4x4.CreateRotationY(actor.FacingRadians) * Matrix4x4.CreateTranslation(actor.Position);
@@ -51,7 +45,11 @@ public sealed partial class Ff7BattleRenderer
         {
             return;
         }
-        Ff7BattleShadowResources resource = shadow!;
+        DrawGroundShadow(renderer, shadow!, shape, actor.ModelModifiers?.Alpha ?? 255, view);
+    }
+
+    private static void DrawGroundShadow(ITriangleRenderer renderer, Ff7BattleShadowResources resource, Matrix4x4 shape, int alpha, CameraView view)
+    {
         int count = resource.Vertices.Length;
         if (count == 0)
         {
@@ -66,7 +64,7 @@ public sealed partial class Ff7BattleRenderer
                 vertices[index] = view.Transform(Vector3.Transform(resource.Vertices[index], shape));
             }
             // The PC shadow callback replaces the material color with black and alpha 0x60.
-            Vector4 color = new(0, 0, 0, (96 * (actor.ModelModifiers?.Alpha ?? 255) / 255) / 255f);
+            Vector4 color = new(0, 0, 0, (96 * alpha / 255) / 255f);
             foreach (Ff7BattleShadowFace face in resource.Faces)
             {
                 BattleFloorShadowSubmission.DrawCameraSpace(renderer, vertices[face.A], vertices[face.B], vertices[face.C], color, color, color, view.Width, view.Height, view.Focal, TriangleBlend.Alpha);

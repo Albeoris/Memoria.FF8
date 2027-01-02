@@ -4,6 +4,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
+[Collection("GPU rendering")]
 public sealed class RecreateGameSessionLifecycleTests
 {
     [Fact]
@@ -61,6 +62,70 @@ public sealed class RecreateGameSessionLifecycleTests
         Assert.Same(selected, Get<GameSession>(replacementMovieClock, "session"));
         Assert.Null(replacementMovieClock.AdvanceFrame);
         Assert.Same(selected, Get<GameSession>(autoPlay, "session"));
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void AchievementPollingStartsImmediatelyForEachLoadedSession()
+    {
+        DateTime now = DateTime.UnixEpoch;
+        GameSession previous = new(AcknowledgedSave());
+        previous.PollOriginalAchievements(now, force: false, nativeLanguage12: false);
+        OriginalAchievementObservedEvent receipt = Assert.Single(previous.State.PendingOriginalAchievementObservations);
+        previous.AcknowledgeOriginalAchievementObservations([receipt]);
+        GameSession selected = new(previous.State);
+        selected.PollOriginalAchievements(now, force: false, nativeLanguage12: false);
+        Assert.True(Assert.Single(selected.State.PendingOriginalAchievementObservations).Progress.ObelLake);
+        Assert.Empty(previous.State.PendingOriginalAchievementObservations);
+
+        selected.Restore(previous.State);
+        selected.PollOriginalAchievements(now, force: false, nativeLanguage12: false);
+        Assert.Equal(receipt, Assert.Single(selected.State.PendingOriginalAchievementObservations));
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void AchievementPollingRespectsTheIntervalAndForcedUpdates()
+    {
+        GameSession session = new(AcknowledgedSave());
+        int observations = 0;
+        session.CaptureAchievementOwner = () =>
+        {
+            observations++;
+            return null;
+        };
+        DateTime now = DateTime.UnixEpoch;
+        session.PollOriginalAchievements(now, force: false);
+        session.PollOriginalAchievements(now.AddMilliseconds(999), force: false);
+        Assert.Equal(1, observations);
+        session.PollOriginalAchievements(now.AddSeconds(1), force: false);
+        Assert.Equal(2, observations);
+        session.PollOriginalAchievements(now.AddSeconds(1), force: true);
+        Assert.Equal(3, observations);
+    }
+
+    private static GameState AcknowledgedSave()
+    {
+        NativeSavedWorldState world = NativeSavedWorldState.CreateNewGame() with { WorldEventFlags116 = new NativeWorldEventFlags(3UL << 32, ulong.MaxValue) };
+        GameSession selected = new(new GameState { Scene = SceneKind.Field, SavedWorld = world, WorldEntryMemory = NativeWorldEntryMemory.CreateNewGame() });
+        selected.ObserveOriginalAchievements(nativeLanguage12: false);
+        selected.AcknowledgeOriginalAchievementObservations(selected.State.PendingOriginalAchievementObservations);
+        return selected.State;
+    }
+
+    [Fact]
+    public void ReplacingPlayerSessionSamplesTheSelectedSaveOnTheFirstAchievementUpdate()
+    {
+        GameSession previous = GameSession.CreateColdProcess();
+        using RecreateGame game = new(new LaunchOptions { MuteAudio = true, AchievementsLocalOnly = true }, previous);
+        previous.PollOriginalAchievements(DateTime.UtcNow.AddMinutes(1), force: false, nativeLanguage12: false);
+        Set(game, "nextAchievementWrite", DateTime.MaxValue);
+
+        Replace(game, new GameSession(AcknowledgedSave()));
+        typeof(RecreateGame).GetMethod("UpdateAchievements", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, [false]);
+
+        GameSession active = Get<GameSession>(game, "session");
+        Assert.True(Assert.Single(active.State.PendingOriginalAchievementObservations).Progress.ObelLake);
     }
 
     [Fact]

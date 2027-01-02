@@ -66,8 +66,12 @@ public sealed partial class BattleSession
 
     private void DispatchExpandedAngelWingActors()
     {
-        foreach (BattleCombatant actor in allies.Where(actor => actor.IsReady && HasNativeAngelWing(actor) && GetGuardianForm(actor.Id) is null))
+        foreach (BattleCombatant actor in allies)
         {
+            if (!actor.IsReady || !HasNativeAngelWing(actor) || GetGuardianForm(actor.Id) is not null)
+            {
+                continue;
+            }
             BattleCombatant[] enemies = Roster(BattleSide.Enemies).Where(IsExpandedAiTarget).ToArray();
             if (enemies.Length == 0)
             {

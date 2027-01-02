@@ -141,7 +141,7 @@ internal sealed partial class RecreateGame
             failedResourceRebind = null;
             resourceRebindBlockers = null;
         }
-        catch (Exception exception) when (IsLanguageFailure(exception))
+        catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
         {
             failedResourceRebind = attempt;
             DiscardResourceRebindCandidate();
@@ -208,6 +208,7 @@ internal sealed partial class RecreateGame
         MenuController? previousMenus = gameMenus;
         var previousTutorialCatalogs = nativeTutorialMenuCatalogs;
         MonoGameUiCanvas nextCanvas = new(GraphicsDevice, batch, pixel, text, options.GameDirectory, selected.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork, FindEnemyPortrait);
+        nextCanvas.SetCrossoverPortraits(crossWorldAppearance);
         bool libraryTransferred = false;
         try
         {

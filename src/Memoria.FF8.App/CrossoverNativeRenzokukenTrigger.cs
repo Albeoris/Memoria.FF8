@@ -15,11 +15,21 @@ internal sealed record CrossoverNativeRenzokukenTrigger(NativeBattleUiServices U
 
     public CrossoverNativeRenzokukenTrigger Register(BattleModelOwner owner, BattleModelRoster roster, NativeBattleGraphicsModel source, NativeBattleSequenceCue cue)
     {
-        if (Widget is not null || Pending is not null || Consumed != 0 || cue is not { Kind: NativeBattleSequenceCueKind.TriggerWindow, TriggerWindow: { } block } || source.ResourceMagicId is not (141 or 160 or 259 or 332 or 333) || (Options & 1) != 0 && Random is null)
+        if (cue is not { Kind: NativeBattleSequenceCueKind.TriggerWindow, TriggerWindow: { } block } || source.ResourceMagicId is not (141 or 160 or 259 or 332 or 333))
         {
             throw new InvalidDataException("Renzokuken requires one original replacement AB widget and its source options.");
         }
-        NativeBattleTriggerWidget registered = NativeBattleTriggerWidget.Register(owner, block, Options, Ui, roster) with { SourceSequence = checked((byte)cue.First), SourceAbOffset = cue.Second, SourceMagicId = source.ResourceMagicId };
+        CrossoverNativeRenzokukenTrigger active = Register(owner, roster, block);
+        return active with { Widget = active.Widget! with { SourceSequence = checked((byte)cue.First), SourceAbOffset = cue.Second, SourceMagicId = source.ResourceMagicId } };
+    }
+
+    public CrossoverNativeRenzokukenTrigger Register(BattleModelOwner owner, BattleModelRoster roster, BattleNativeRenzokukenBlock block)
+    {
+        if (Widget is not null || Pending is not null || Consumed != 0 || (Options & 1) != 0 && Random is null)
+        {
+            throw new InvalidDataException("Renzokuken requires one original replacement AB widget and its source options.");
+        }
+        NativeBattleTriggerWidget registered = NativeBattleTriggerWidget.Register(owner, block, Options, Ui, roster);
         NativeBattleUiServices ui = registered.Visible ? Ui.SetFlags(0x1800) with { Menu957 = 6, Menu955 = -2 } : Ui.SetFlags(0, 0x1800);
         return this with { Widget = registered, Ui = ui };
     }

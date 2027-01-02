@@ -7,6 +7,22 @@ namespace Memoria.FF8;
 /// <summary>One save browser for manual saving, loading, Continue and quick actions.</summary>
 internal sealed partial class PlayerSaveView : UiElement
 {
+    internal static UiView ForHost(PlayerSaveMenu saveMenu, UiPreferences preferences, KeyboardInput keyboard, UiView? playerSaveView, ref string? playerSaveViewKey)
+    {
+        float scale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
+        PlayerSaveView.ConfigureTextScale(saveMenu, scale);
+        string key = string.Join("|", scale, preferences.UiFontFamily, preferences.MenuPresentation, saveMenu.Mode, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.TransferSource, saveMenu.Message, string.Join(";", saveMenu.VisibleEntries), keyboard.Profile.GetHashCode(), keyboard.ControllerPresentation, keyboard.LastInputDevice);
+        if (playerSaveView is null || playerSaveViewKey != key)
+        {
+            string transfer = $"{keyboard.BindingPrompt(ControlAction.Card)}: Transfer";
+            string navigation = $"{keyboard.BindingPrompt(ControlAction.MoveLeft)} / {keyboard.BindingPrompt(ControlAction.MoveRight)}: Bank    {keyboard.BindingPrompt(ControlAction.UiPageUp)} / {keyboard.BindingPrompt(ControlAction.UiPageDown)}: Page";
+            playerSaveView = PlayerSaveView.Build(saveMenu, transfer, navigation, keyboard.BindingPrompt(ControlAction.Confirm), keyboard.BindingPrompt(ControlAction.Cancel), scale);
+            playerSaveView.ViewportMode = preferences.MenuPresentation == MenuPresentation.Vector ? UiViewportMode.Expand : UiViewportMode.Fit;
+            playerSaveViewKey = key;
+        }
+        return playerSaveView;
+    }
+
     private const int SinglePortraitRowLimit = 4;
     private const float PortraitRowHeight = 40;
     private const float PortraitGap = 4;
@@ -71,6 +87,10 @@ internal sealed partial class PlayerSaveView : UiElement
         string instruction = menu.IsTransferring ? menu.ConfirmOverwrite ? menu.SystemText("save.view.confirm-transfer-overwrite", "Confirm transfer overwrite") : menu.SystemText("save.view.choose-destination-block", "Choose destination block") : menu.ConfirmOverwrite ? menu.SystemText("save.view.confirm-overwrite", "Confirm overwrite") : menu.IsSaving ? menu.SystemText("save.view.choose-block-to-save", "Choose block to save") : menu.SystemText("save.view.choose-block-to-load", "Choose block to load");
         transferHint = menu.IsCompletedMode ? "" : transferHint;
         string detail = menu.TransferSource is int source ? $"{menu.SlotLabel(source)}  →  {menu.SlotLabel(menu.SelectedSlot)}" : menu.ConfirmOverwrite ? menu.SystemText("save.view.confirm-again-to-overwrite-the-selected-save", "Confirm again to overwrite the selected save.") : menu.IsQuick ? menu.IsSaving ? menu.SystemText("save.view.create-a-new-quick-save", "Create a new quick save.") : menu.SystemText("save.view.choose-a-quick-save-to-load", "Choose a quick save or autosave to load.") : menu.FormatSystemText("save.view.navigation", "{0}    {1}: Select    {2}: Back", transferHint, confirmHint, cancelHint);
+        if (menu.IsFf9 && menu.Bank > 0 && (menu.IsSaving || menu.IsTransferring) && !menu.ConfirmOverwrite)
+        {
+            detail = "Native FFIX saves restart the map. Use a Memoria slot to keep exact script progress and visiting characters.";
+        }
         if (menu.IsFf7 && menu.Bank > 0 && (menu.IsSaving || menu.IsTransferring))
         {
             detail = "Native FFVII saves resume from the game save point. Keep a Memoria slot to retain exact scripts, world return and appearance mappings.";
@@ -327,7 +347,7 @@ internal sealed partial class PlayerSaveView : UiElement
             }
             for (int member = 0; member < portraitCount; member++)
             {
-                portraits.Children.Add(new UiImage { GridRow = member / columns, GridColumn = member % columns, Source = new UiImageSource(UiImageKind.CharacterPortrait, entry.PartyPortraits[member]) });
+                portraits.Children.Add(new UiImage { GridRow = member / columns, GridColumn = member % columns, Source = UiImageSource.SavedPortrait(entry.PartyPortraits[member]) });
             }
             metadata.Children.Add(portraits);
             block.Children.Add(metadata);

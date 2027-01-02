@@ -46,17 +46,7 @@ public sealed partial class MenuController
                 Place(row, Label(character?.Name ?? "", activeCards == 4 ? 25 : 28), 0, 1);
                 Place(row, Label(character is null ? "" : FormatSystemText("ui.buildmain.label.lv", "Lv {0}", Number(character.Level)), activeCards == 4 ? 21 : 23), 0, 2);
                 UiLabel hp = HitPointLabel(character is null ? "" : FormatSystemText("ui.buildmain.label.hp.template", "HP {0}", Hp(character)), activeCards == 4 ? 21 : 23, character);
-                if (Ff7Settings && character?.MagicPointsReadout is { } mp)
-                {
-                    var vitals = Grid([1, 1], [1], 0);
-                    Place(vitals, hp, 0);
-                    Place(vitals, Label(mp, 19), 1);
-                    Place(row, vitals, 0, 3);
-                }
-                else
-                {
-                    Place(row, hp, 0, 3);
-                }
+                Place(row, hp, 0, 3);
             }
             UiPanel status = Panel(null, row);
             status.Id = "party-status-" + index;
@@ -312,6 +302,21 @@ public sealed partial class MenuController
         Place(page, NativeMenuHeader(SystemText("ui.builditempage.nativemenuheader.item", "Item"), strip), 0);
         var body = Grid([1], [1, 1], 4);
         Place(page, body, 1);
+        if (ScreenId is "item-battle-order" or "item-battle-position")
+        {
+            UiList items = Commands(ItemListRowHeight, ItemListFontSize);
+            items.PageSize = BattleItemArrangementMenu.RowsPerPage;
+            items.FitPageRows = true;
+            items.WrapPages = true;
+            items.Images = Data.BattleItemRows.Select(item => item.Icon).ToList();
+            UiElement stock = InventoryQuantities(items, Data.BattleItemRows.Select(item => item.Name).ToList(), Data.BattleItemRows.Select(item => item.Quantity.ToString()).ToList());
+            Place(body, Panel(SystemText("ui.item.battle-order", "Battle order"), stock), 0);
+            string prompt = ScreenId == "item-battle-position"
+                ? FormatSystemText("ui.item.battle-order.move", "Move {0} to the selected position.", Data.BattleItemRows.FirstOrDefault(item => item.Id == BattleOrderSource)?.Name)
+                : SystemText("ui.item.battle-order.source", "Choose a battle item to move.");
+            Place(body, Panel(null, Label(prompt, 22, UiTextFlow.Wrap)), 0, 1);
+            return page;
+        }
         UiElement inventory;
         if (!rootPage && !targetPage)
         {

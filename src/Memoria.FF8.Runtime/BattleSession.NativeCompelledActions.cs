@@ -19,19 +19,23 @@ public sealed partial class BattleSession
 
     private void DispatchNativeCompelledActors()
     {
-            if (!ExpandedTimedLimitOwnsInput)
-            {
-                DispatchExpandedAngelWingActors();
-                foreach (BattleCombatant actor in allies.Where(actor => actor.IsReady && CanNativeBattleActorAct(actor) && RequiresNativeCompelledCommand(actor) && !HasNativeAngelWing(actor) && GetGuardianForm(actor.Id) is not { Phase: BattleGuardianFormPhase.Active }))
-                {
-                    BattleAttackCommand? command = PrepareExpandedCompelledCommand(actor);
-                    if (command is not null)
-                    {
-                        actions.Enqueue(command);
-                    }
-                }
-            }
+        if (ExpandedTimedLimitOwnsInput)
+        {
             return;
+        }
+        DispatchExpandedAngelWingActors();
+        foreach (BattleCombatant actor in allies)
+        {
+            if (!actor.IsReady || !CanNativeBattleActorAct(actor) || !RequiresNativeCompelledCommand(actor) || HasNativeAngelWing(actor) || GetGuardianForm(actor.Id) is { Phase: BattleGuardianFormPhase.Active })
+            {
+                continue;
+            }
+            BattleAttackCommand? command = PrepareExpandedCompelledCommand(actor);
+            if (command is not null)
+            {
+                actions.Enqueue(command);
+            }
+        }
     }
 
     private BattleAttackCommand PrepareNativeQueuedCommand(BattleCombatant actor, BattleAttackCommand original)
@@ -133,8 +137,8 @@ public sealed partial class BattleSession
                     if ((rules & 2) == 0 && !ExcludesCompelledCommand(actor, CompelledCommandKind.Magic))
                     {
                         NativeCharacterVitals? stockOwner = actor.MagicOwner?.Invoke();
-                        bool logicalStock = stockOwner is not null && actor.MagicRecordId is int record && (stockOwner.MagicSystem.SharedMagicStock || stockOwner.MagicSystem.InfiniteMagic || stockOwner.MagicSystem.UnlimitedMagic || record == 0 && stockOwner.MagicSystem.RecordZeroExtension.Length != 0);
-                        NativeMagicStock[] candidates = logicalStock ? actor.MagicStocks.Where(stock => MagicCastingService.Quote(stockOwner!, actor.MagicRecordId!.Value, stock.Id, MagicCastContext.Battle).Allowed).Select(stock => new NativeMagicStock((byte)stock.Id, (byte)stock.Count)).ToArray() : actor.NativeMagicInventory;
+                        bool logicalStock = stockOwner is not null && actor.LoadoutRow is int record && (stockOwner.MagicSystem.SharedMagicStock || stockOwner.MagicSystem.InfiniteMagic || stockOwner.MagicSystem.UnlimitedMagic || record == 0 && stockOwner.MagicSystem.RecordZeroExtension.Length != 0);
+                        NativeMagicStock[] candidates = logicalStock ? actor.MagicStocks.Where(stock => MagicCastingService.Quote(stockOwner!, actor.LoadoutRow!.Value, stock.Id, MagicCastContext.Battle).Allowed).Select(stock => new NativeMagicStock((byte)stock.Id, (byte)stock.Count)).ToArray() : actor.NativeMagicInventory;
                         int occupied = candidates.Count(stock => stock.SpellId != 0);
                         if (occupied != 0)
                         {
@@ -332,13 +336,13 @@ public sealed partial class BattleSession
     private static (NativeMagicStock[] Inventory, bool Logical, NativeCharacterVitals? Owner) NativeAngelWingInventory(BattleCombatant actor)
     {
         NativeCharacterVitals? owner = actor.MagicOwner?.Invoke();
-        (NativeMagicStock[] inventory, bool logical) = NativeBattleAngelWingRules.ReadStock(actor.NativeMagicInventory, owner, actor.MagicRecordId);
+        (NativeMagicStock[] inventory, bool logical) = NativeBattleAngelWingRules.ReadStock(actor.NativeMagicInventory, owner, actor.LoadoutRow);
         return (inventory, logical, owner);
     }
 
     private bool IsNativeAngelWingSpell(BattleCombatant actor, byte spell, NativeCharacterVitals? owner)
     {
-        return NativeBattleAngelWingRules.IsStockSpellEligible(spell, owner, actor.MagicRecordId, RequiredNativeSpellFlags);
+        return NativeBattleAngelWingRules.IsStockSpellEligible(spell, owner, actor.LoadoutRow, RequiredNativeSpellFlags);
     }
 
     private BattleNativeAction? SelectNativeConfuseItem()

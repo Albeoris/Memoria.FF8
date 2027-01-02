@@ -9,11 +9,9 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private sealed class LanguageChange(GameLanguageOffer offer, CancellationTokenSource cancellation, Task<string?> package, bool fromConfig)
+    private sealed class LanguageChange(GameLanguageOffer offer, bool update, IProgress<LanguageAcquisitionProgress> progress, string directory, GameResourceHost host, bool fromConfig)
+        : LanguageAcquisition(offer, update, progress, directory, host.Mods, host.ModLibrary)
     {
-        internal GameLanguageOffer Offer { get; } = offer;
-        internal CancellationTokenSource Cancellation { get; } = cancellation;
-        internal Task<string?> Package { get; } = package;
         internal bool FromConfig { get; } = fromConfig;
         internal bool Applying { get; set; }
         internal LanguageSelectionChange? Staged { get; set; }
@@ -155,18 +153,12 @@ internal sealed partial class RecreateGame
         {
             return;
         }
-        CancellationTokenSource cancellation = new();
         try
         {
-            GameResourceHost host = resourceHost!;
-            Task<string?> package = offer.RequiresAcquisition || update
-                ? host.ModLibrary.AcquireLanguageAsync(offer, host.LanguageInstaller(offer.Profile), cancellation.Token, update, progress)
-                : Task.FromResult(offer.InstalledPackage?.Id);
-            languageChange = new(offer, cancellation, package, gameMenus!.LanguageChangeFromConfig);
+            languageChange = new(offer, update, progress, options.GameDirectory, resourceHost!, gameMenus!.LanguageChangeFromConfig);
         }
-        catch (Exception exception) when (IsLanguageFailure(exception))
+        catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
         {
-            cancellation.Dispose();
             Console.Error.WriteLine(exception);
             gameMenus!.FinishLanguageChange(exception.Message);
         }
@@ -182,7 +174,7 @@ internal sealed partial class RecreateGame
         {
             resourceHost!.ModLibrary.Uninstall(release);
         }
-        catch (Exception exception) when (IsLanguageFailure(exception))
+        catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
         {
             Console.Error.WriteLine(exception);
             gameMenus!.ShowLanguageRemovalFailure(exception.Message);
@@ -263,7 +255,7 @@ internal sealed partial class RecreateGame
                     BindLanguageHost(candidate, options with { ResourceLanguage = profile.ResourceLanguage }, newSession!);
                     selected.Save(LanguageSettingsPath);
                 }
-                catch (Exception exception) when (IsLanguageFailure(exception))
+                catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
                 {
                     BindLanguageHost(host, previousOptions, previousSession);
                     gameMenus!.Open("language");
@@ -308,7 +300,7 @@ internal sealed partial class RecreateGame
         {
             CompleteLanguageChange(change, cancelled: true);
         }
-        catch (Exception exception) when (IsLanguageFailure(exception))
+        catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
         {
             CompleteLanguageChange(change, exception.Message);
         }
@@ -331,11 +323,6 @@ internal sealed partial class RecreateGame
         return new InvalidDataException(("Could not prepare the selected language resources. " + details).TrimEnd());
     }
 
-    private static bool IsLanguageFailure(Exception exception)
-    {
-        return exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException or HttpRequestException or System.Text.Json.JsonException;
-    }
-
     private void BindLanguageHost(GameResourceHost candidate, LaunchOptions launch, GameSession coldSession)
     {
         gameMenus?.DisconnectMods();
@@ -345,6 +332,7 @@ internal sealed partial class RecreateGame
         candidate.PrepareTexturePublication = PrepareTexturePublication;
         uiCanvas?.Dispose();
         uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, candidate.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork, FindEnemyPortrait);
+        uiCanvas.SetCrossoverPortraits(crossWorldAppearance);
         liveMenuCatalog = null;
         bestiaryCatalog = null;
         nativeRefinementDefinitions = null;
@@ -371,14 +359,14 @@ internal sealed partial class RecreateGame
                 change.Candidate?.Dispose();
             }
         }
-        catch (Exception exception) when (IsLanguageFailure(exception))
+        catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
         {
             error = string.IsNullOrEmpty(error) ? exception.Message : error + "\n" + exception.Message;
             cancelled = false;
         }
         finally
         {
-            change.Cancellation.Dispose();
+            change.Dispose();
         }
         if (error is not null)
         {
@@ -394,7 +382,7 @@ internal sealed partial class RecreateGame
             change.Cancellation.Cancel();
             change.Candidate?.Dispose();
             change.Staged?.Dispose();
-            change.Cancellation.Dispose();
+            change.Dispose();
             languageChange = null;
         }
     }

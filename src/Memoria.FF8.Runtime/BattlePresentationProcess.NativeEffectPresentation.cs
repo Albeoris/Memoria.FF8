@@ -568,6 +568,11 @@ public sealed partial class BattlePresentationProcess
                 rotationZ = model.Rotation16 ?? 0;
             }
             uint normal = NativeStage?.ModelColors?.Color44 ?? throw new NotSupportedException("Foreign model presentation requires its current stage shadow color.");
+            if (previous is null && actor.NativeModel is null)
+            {
+                // A foreign body has no FFVIII enemy information row. Use the ordinary camera profile as in the guest Limit camera.
+                model = model with { SequenceByte145 = actor.IsParty ? (byte)0 : NativeBattleGraphicsModels.InitializeSequenceByte145(0) };
+            }
             // 5027D0 initializes the shadow color when a model occupies a previously unloaded cell.
             uint shadowColor = previous is null && actor.NativeModel is null ? normal : model.Color44 ?? normal;
             NativeBattleGraphicsModel bound = model with { Flags0 = (ushort)(model.Flags0 | 2), Flags2 = model.Flags2 ?? 0, Flags8 = actor.NativeModel?.Flags8 ?? actor.StatusFlags, Transform = transform, Rotation12 = rotationX, Rotation14 = rotationY, Rotation16 = rotationZ, GeometryBounds52 = actor.Geometry?.Anchors.LocalBounds, Color40 = model.Color40 ?? 0x808080, Color44 = shadowColor, HasLinkedModelRing140 = false, LinkedModel = null };

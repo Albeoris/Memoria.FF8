@@ -3,7 +3,7 @@ using Memoria.FF8.Platform;
 
 namespace Memoria.Launcher;
 
-internal sealed record UpdateResume(string GameDirectory, string SavePath, bool AchievementsLocalOnly = false)
+internal sealed record UpdateResume(string GameDirectory, string SavePath, bool AchievementsLocalOnly = false, bool Ff7Debug = false)
 {
     internal static string IntentPath(string root) => Path.Combine(MacBundleUpdate.IsBundleRoot(root) ? MacBundleUpdate.WorkPath(root) : root, ".memoria-update-resume.json");
 

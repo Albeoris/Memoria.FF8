@@ -336,7 +336,7 @@ public sealed partial class FieldMachine
                             continue;
                         }
                         int character = persistent[256 + 9 + target];
-                        target = character == 255 ? -1 : Array.FindIndex(entities, value => value.PartyCharacter == character);
+                        target = FindPartyEntity(character);
                     }
                     if (target != 255 && target >= 0)
                     {

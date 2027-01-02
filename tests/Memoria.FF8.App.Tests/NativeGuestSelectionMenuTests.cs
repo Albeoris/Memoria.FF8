@@ -65,16 +65,16 @@ public sealed class NativeGuestSelectionMenuTests
         Assert.Equal(new byte[] { 0, 1, 5, 5, 0, 1 }, requested.Vitals.JunctionPartyBackup);
         Assert.Equal(new byte[] { 0, 1, 5 }, requested.FieldParty);
         Assert.Equal(new byte[] { 5, 0, 1 }, requested.Vitals.CombatParty);
-        Assert.Equal(1, requested.Vitals.Records[0].Junction.GuardianForces);
-        Assert.Equal(2, requested.Vitals.Records[1].Junction.GuardianForces);
+        Assert.Equal(1u, requested.Vitals.Records[0].Junction.GuardianForces);
+        Assert.Equal(2u, requested.Vitals.Records[1].Junction.GuardianForces);
         Assert.Equal(0x04030201u, requested.Vitals.Records[1].Junction.Commands);
-        Assert.Equal(2, initial.Records[1].Junction.GuardianForces);
+        Assert.Equal(2u, initial.Records[1].Junction.GuardianForces);
         Assert.True(requested.Vitals.DreamEnabled);
         Assert.Equal(8, requested.Vitals.Records[0].CharacterId);
         NativeCharacterVitals active = requested.Vitals.EnterGuestSelectionMenu();
         Assert.False(active.DreamEnabled);
         Assert.Equal(0, active.Records[0].CharacterId);
-        Assert.Equal(1, active.Records[0].Junction.GuardianForces);
+        Assert.Equal(1u, active.Records[0].Junction.GuardianForces);
         NativeJunctionResult mapped = active.CompleteGuestSelectionMenu([0, 5, 1], 7);
         Assert.Equal(new byte[] { 8, 9, 10 }, mapped.FieldParty);
         Assert.Equal(new byte[] { 1, 0, 5 }, mapped.Vitals.CombatParty);
@@ -124,7 +124,7 @@ public sealed class NativeGuestSelectionMenuTests
         Assert.Equal(JsonSerializer.SerializeToElement(expectedRequest).GetRawText(), JsonSerializer.SerializeToElement(session.CharacterVitals).GetRawText());
         foreach (int row in Enumerable.Range(1, 7))
         {
-            Assert.Equal(0, session.CharacterVitals.Records[row].Junction.GuardianForces);
+            Assert.Equal(0u, session.CharacterVitals.Records[row].Junction.GuardianForces);
             Assert.All(session.CharacterVitals.Records[row].Junction.MagicJunctions, value => Assert.Equal(0, value));
         }
         long frame = world.Events.Frame;

@@ -1,0 +1,47 @@
+using System.Numerics;
+using Memoria.FF7.Formats;
+
+namespace Memoria.FF8.Rendering;
+
+public sealed partial class Ff7BattleRenderer
+{
+    private const string SandgunDirectory = "ff7/data/battle/special/reza2/";
+    private Ff7BattleBillboardRenderer? sandgunMuzzle;
+    private Ff7BattleBillboardRenderer? sandgunBlast;
+
+    private void DrawSandgun(ITriangleRenderer renderer, Ff7BattlePrimarySandgunDraw draw, CameraView view)
+    {
+        switch (draw.Resource)
+        {
+            case 0:
+                sandgunMuzzle ??= LoadBillboard(SandgunDirectory + "hassya.s", [SandgunDirectory + "hassya.tex"], 4, _ => 0, TriangleBlend.Add);
+                Ff7BattleSearchScopeBasis basis = draw.Basis!;
+                Ff7BattleBillboardRenderer.Axes axes = new(view.TransformDirection(basis.Right.Position / 4096), view.TransformDirection(basis.Up.Position / 4096));
+                sandgunMuzzle.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: 192f / 255, axes: axes);
+                break;
+            case 1:
+                sandgunBlast ??= LoadSharedHitmarkBillboard(SandgunDirectory + "jo_c05.s", 8);
+                DrawBlastSprite(renderer, view, sandgunBlast, draw.Position, draw.Frame, 8192, 255, 0);
+                break;
+            case 2:
+                DrawSandgunRibbons(renderer, draw, view);
+                break;
+            default:
+                throw new InvalidDataException("Unknown FFVII Sandgun layer.");
+        }
+    }
+
+    private static void DrawSandgunRibbons(ITriangleRenderer renderer, Ff7BattlePrimarySandgunDraw draw, CameraView view)
+    {
+        foreach (Ff7BattleRibbonSegment segment in draw.Segments)
+        {
+            if (segment.Remaining == 0)
+            {
+                continue;
+            }
+            float strength = segment.Remaining * 16 / 255f;
+            Vector4 color = new(0, strength * 0.5f, strength, 1);
+            DrawRibbonSegment(renderer, view, segment, -20, color, color);
+        }
+    }
+}

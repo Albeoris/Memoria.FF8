@@ -12,6 +12,41 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff7MappedColorOffsetTests
 {
     [Fact]
+    public void MixedPartyChoosesAppearanceByRoleAndSamplesTheSameVerticesForWater()
+    {
+        (Ff7FieldResources field, Ff7FieldModelResources original) = Fixture();
+        PcFieldModelDescriptor descriptor = field.Models.Models[0];
+        CrossoverAppearance.FieldSelection appearance = new(new Guest(), new ArtistAppearance());
+        Ff7FieldRenderer renderer = new(field, new Dictionary<int, Ff7FieldModelResources> { [0] = original }, new(50, 32000), appearance);
+        Ff7ActorVisual actor = new(0, 0, 0, 0, 0, 0, 0, 0) { PartyCharacter = 1 };
+        Assert.True(appearance.TryCreate(actor, descriptor, original, out IReadOnlyList<Ff7AppearanceTriangle> triangles));
+        Ff7AppearanceTriangle triangle = Assert.Single(triangles);
+        Assert.True(appearance.TrySampleVertices(actor, descriptor, original, out IReadOnlyList<Vector3> samples));
+        Assert.Equal(3, samples.Count);
+        foreach (Ff7WorldVertex vertex in new[] { triangle.A, triangle.B, triangle.C })
+        {
+            Assert.Equal(vertex.Position, samples[vertex.AppearanceVertexIndex]);
+        }
+        Capture capture = new();
+        renderer.Render(capture, 320, 240, new(0, Vector2.Zero, [actor, actor with { EntityId = 1, PartyCharacter = 0 }], new ushort[256]));
+        Assert.Equal(6, capture.Vertices.Count);
+        Assert.Equal(3, capture.Vertices.Count(vertex => vertex.Color.W == 1));
+        Assert.Empty(Draw(renderer, actor with { ModelEffects = Offset(0, 0, 0) with { PartVisible = _ => false } }).Vertices);
+    }
+
+    private sealed class Guest : ICrossoverAppearance
+    {
+        public bool HasCharacter(int storyCharacter) => storyCharacter == 1;
+        public int FieldCharacter(string? modelName) => -1;
+
+        public CrossoverActorMesh Sample(int storyCharacter, CrossoverMotion motion, long frame)
+        {
+            CrossoverActorPart part = new([Vector3.Zero, Vector3.UnitX, new(0, -1, 1)], [Vector2.Zero, Vector2.UnitX, Vector2.UnitY], [0, 1, 2], new(null));
+            return new([part], 1);
+        }
+    }
+
+    [Fact]
     public void InstalledMappedAppearanceAdmitsUniformOffsetsWhileKeepingTopologyAndLightingGuards()
     {
         string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");

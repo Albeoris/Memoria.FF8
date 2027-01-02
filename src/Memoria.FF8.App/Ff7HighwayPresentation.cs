@@ -38,7 +38,7 @@ internal sealed class Ff7HighwayPresentation
         }
     }
 
-    public void Render(ITriangleRenderer renderer, Ff7HighwayRuntime highway, int width, int height)
+    public void Render(ITriangleRenderer renderer, Ff7HighwayRuntime highway, int width, int height, IFf7ActorAppearance? appearance = null)
     {
         // TODO(TD-027): Course props, overlay effects and original actor pose commands need their own submissions.
         int track = highway.TrackPosition;
@@ -124,7 +124,7 @@ internal sealed class Ff7HighwayPresentation
                     int attack = vehicle.AttackTimer;
                     int animation = attack == 0 ? (lean < 0 ? 0 : 1) : attack < 0 ? 2 : 3;
                     int frame = attack == 0 ? (int)(MathF.Abs(lean) * 8) : 29 - Math.Abs(attack);
-                    DrawModel(cloud, animation, frame, basis, rotation);
+                    DrawModel(cloud, animation, frame, basis, rotation, storyCharacter: 0);
                     break;
                 case 1:
                     DrawModel(truck, 0, 0, basis, rotation);
@@ -139,12 +139,12 @@ internal sealed class Ff7HighwayPresentation
             }
         }
 
-        void DrawModel(Model model, int animation, int frame, Matrix4x4 basis, Matrix4x4 rotation)
+        void DrawModel(Model model, int animation, int frame, Matrix4x4 basis, Matrix4x4 rotation, int storyCharacter = -1)
         {
-            foreach (Ff7WorldModelTriangle triangle in model.Adapter.CreateOriginal(animation, Math.Clamp(frame, 0, model.Frames[animation] - 1), ActorScale, basis, rotation))
-            {
-                Draw(Vertex(triangle.A.Position, triangle.A.Uv, triangle.A.Color), Vertex(triangle.B.Position, triangle.B.Uv, triangle.B.Color), Vertex(triangle.C.Position, triangle.C.Uv, triangle.C.Color), triangle.Material);
-            }
+            int last = model.Frames[animation] - 1;
+            Ff7FieldPosePhase phase = new(Math.Clamp(frame, 0, last) * 16, 0, last, false);
+            model.Adapter.SubmitScene(storyCharacter, storyCharacter, animation, phase, ActorScale, basis, rotation, appearance,
+                (a, b, c, material, _) => Draw(Vertex(a.Position, a.Uv, a.Color), Vertex(b.Position, b.Uv, b.Color), Vertex(c.Position, c.Uv, c.Color), material));
         }
 
         CameraSpaceVertex Vertex(Vector3 point, Vector2 uv, Vector4 color)

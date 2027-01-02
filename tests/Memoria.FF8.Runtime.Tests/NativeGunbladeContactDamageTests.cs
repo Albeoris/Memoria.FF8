@@ -50,13 +50,13 @@ public sealed class NativeGunbladeContactDamageTests
         Assert.Equal(random, JsonSerializer.Serialize(session.Capture().Random));
     }
 
-    private static BattleSession Create(bool berserk, bool immune, int? defenseBase = null, bool accuracyGate = false, int evasion = 0, NativeBattleCommandVariant[]? variants = null)
+    private static BattleSession Create(bool berserk, bool immune, int? defenseBase = null, bool accuracyGate = false, int evasion = 0, NativeBattleCommandVariant[]? variants = null, int? varianceRadius = null)
     {
         return new(new BattleDefinition
         {
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandVariants = variants,
-            NativeDamageStages = new(null, null, null, null) { PhysicalDefenseBase = defenseBase, GunbladeChecksAccuracy = accuracyGate, MaximumHitChecksAccuracy = accuracyGate },
+            NativeDamageStages = new(null, null, null, null) { PhysicalDefenseBase = defenseBase, DamageVarianceRadius = varianceRadius, GunbladeChecksAccuracy = accuracyGate, MaximumHitChecksAccuracy = accuracyGate },
             Combatants =
             [
                 new() { Id = "party", Name = "Party", IsPlayer = true, ModelId = 0, WeaponId = 0, Attack = 20, NativeStatus0 = berserk ? (ushort)0x20 : (ushort)0 },
@@ -65,15 +65,19 @@ public sealed class NativeGunbladeContactDamageTests
         }, BattleAtbMode.Normal);
     }
 
-    [Fact]
-    public void GunbladeUsesSelectedPhysicalDefenseInItsOwnIntegerFormula()
+    [Theory]
+    [InlineData(null, 33, 240)]
+    [InlineData(10, 21, 246)]
+    [InlineData(0, 1, 256)]
+    public void GunbladeUsesSelectedPhysicalDefenseInItsOwnIntegerFormula(int? radius, int modulus, int minimum)
     {
-        BattleSession session = Create(false, false, 285);
-        _ = session.Capture().Random!.Draw(out byte roll);
+        BattleSession session = Create(false, false, 285, varianceRadius: radius);
+        NativeBattleRandomState next = session.Capture().Random!.Draw(out byte roll);
         int accumulator = 4 * 20 * ((285 - 5) * (20 + 20 * 20 / 16) / 256) / 128;
-        int expected = (roll % 33 + 240) * 3 * accumulator / 256;
+        int expected = (roll % modulus + minimum) * 3 * accumulator / 256;
         NativeBattleContactPacket packet = Resolve(session, 251, 25, 4);
         Assert.Equal(expected, packet.Primary.PresentedAmount);
+        Assert.Equal(next.Indexes.ToArray(), session.Capture().Random!.Indexes.ToArray());
     }
 
     [Fact]

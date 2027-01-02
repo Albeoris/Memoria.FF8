@@ -12,6 +12,23 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class GpuFramebufferCaptureTests
 {
+    [Fact]
+    public void CroppedReadbackPreservesSubsequentGeometryInTheSameScene()
+    {
+        const int width = 320;
+        const int height = 240;
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
+        TriangleMaterial material = new(null, TriangleBlend.Replace, TriangleDepthComparison.Always) { PreserveTargetAlpha = false };
+        Quad(renderer, width, height, material, new(1, 0, 0, 1), 0);
+        Assert.True(renderer.TryCaptureArgb(width, height, new(0, 0, width, 168), width, 168, out uint[] cropped));
+        Quad(renderer, width, height, material, new(0, 1, 0, 1), 0);
+        renderer.End();
+        Assert.True(cropped.All(pixel => pixel == 0xFFFF0000), "Expected a red crop.");
+        Assert.True(GpuTestDevice.Read(renderer.Target).All(pixel => pixel == Color.Lime), "Expected the green quad after the readback.");
+    }
+
     [Theory]
     [InlineData(32, 24, 0, 0, 32, 24, 16, 12, 0)]
     [InlineData(31, 23, 0, 0, 31, 23, 17, 13, 0)]
@@ -90,8 +107,8 @@ public sealed class GpuFramebufferCaptureTests
         Assert.Throws<InvalidDataException>(() => renderer.TryCaptureArgb(15, 12, new(0, 0, 15, 12), 8, 6, out _));
         FieldInfo captureTarget = typeof(GpuTriangleRenderer).GetField("centreCaptureTarget", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.IsType<RenderTarget2D>(captureTarget.GetValue(renderer)).Dispose();
-        // This injected disposed-resource failure propagates from MonoGame; it is not a failed framebuffer lock.
-        Assert.Throws<NullReferenceException>(() => renderer.TryCaptureArgb(16, 12, new(0, 0, 16, 12), 8, 6, out _));
+        // A disposed target must be rejected before the native graphics backend tries to bind it.
+        Assert.Throws<ObjectDisposedException>(() => renderer.TryCaptureArgb(16, 12, new(0, 0, 16, 12), 8, 6, out _));
         Assert.Same(source, device.Device.GetRenderTargets()[0].RenderTarget);
         DrawSolid(renderer, 16, 12, new(0, 0, 1, 1));
         Assert.True(renderer.TryCaptureArgb(out uint[] next));

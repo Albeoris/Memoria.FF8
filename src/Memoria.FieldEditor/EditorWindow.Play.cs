@@ -7,11 +7,8 @@ namespace Memoria.FieldEditor;
 
 internal sealed partial class EditorWindow
 {
-    private const string StagingPrefix = "memoria-field-editor-draft-";
     private readonly Dictionary<int, EditorViewportCamera> fieldCameras = [];
-    private TestStart? lastStart;
-    private string? testBaselineRoot;
-    private TestInputs? approvedInputs;
+    private readonly EditorTestSession testSession = new();
     private bool testStartedFullScreen;
     private SourceView? testSourceView;
     private bool projectionDirty;
@@ -25,9 +22,6 @@ internal sealed partial class EditorWindow
     private (string Package, string Name)? authoredSelection;
     private IReadOnlyList<FieldScriptActor> previewNpcs = [];
     private HashSet<int>? connectedMoveTriangles;
-
-    private sealed record TestStart(int FieldId, EditorTestProfile? Profile, string? SnapshotPath, string? ContentLanguage);
-    private sealed record TestInputs(int FieldId, EditorTestProfile? Profile, IReadOnlySet<EditorDependency> Needs);
 
     private Task PlayAsync() => LaunchTestAsync(repeat: false);
 
@@ -53,18 +47,19 @@ internal sealed partial class EditorWindow
             return;
         }
         EditorDocument selected = document;
-        TestStart? previous = repeat && lastStart?.FieldId == selected.Field.Id ? lastStart : null;
+        EditorTestStart? previous = repeat ? testSession.Repeat(selected.Field.Id) : null;
         EditorTestProfile? profile = previous is null ? ActiveProfile : previous.Profile;
         IReadOnlyList<EditorDependency> dependencies = await Task.Run(() => selected.Field.ExecutionDependencies(selected.HasPayload ? selected.Compile() : null, selected.ActiveEdits.Select(edit => edit.ScriptPointer).ToHashSet()), lifetime.Token);
         while (true)
         {
             IReadOnlyList<EditorDependency> missing = EditorTestProfile.Unspecified(dependencies, profile);
-            bool approved = approvedInputs is { } approval && approval.FieldId == selected.Field.Id && approval.Profile == profile && approval.Needs.IsSupersetOf(missing);
+            bool approved = testSession.Approved(selected.Field.Id, profile, missing);
             if (approved || !missing.Any(dependency => dependency.Source is "memory" or "party"))
             {
                 break;
             }
-            ComboBox action = new() { ItemsSource = new[] { T("Edit test profile", "Изменить тестовый профиль"), T("Play using game values for the rest", "Играть с исходными значениями игры") }, SelectedIndex = 0 };
+            string useDefaults = T("Play using game values for the rest", "Играть с исходными значениями игры");
+            ComboBox action = new() { ItemsSource = CanEditProfiles ? new[] { T("Edit test profile", "Изменить тестовый профиль"), useDefaults } : new[] { useDefaults }, SelectedIndex = 0 };
             IReadOnlyList<EditorDependency> unconditional = missing.Where(dependency => !dependency.Conditional).ToArray();
             IReadOnlyList<EditorDependency> conditional = missing.Where(dependency => dependency.Conditional).ToArray();
             StackPanel form = EditorDialogs.FormColumn();
@@ -83,7 +78,7 @@ internal sealed partial class EditorWindow
             {
                 return;
             }
-            if (action.SelectedIndex == 0)
+            if (CanEditProfiles && action.SelectedIndex == 0)
             {
                 if (await EditProfileAsync(profile, dependencies: missing) is { } edited)
                 {
@@ -94,10 +89,10 @@ internal sealed partial class EditorWindow
                 }
                 return;
             }
-            approvedInputs = new(selected.Field.Id, profile, missing.ToHashSet());
+            testSession.Approve(selected.Field.Id, profile, missing);
             break;
         }
-        TestStart launch = previous ?? await CaptureTestStartAsync(selected.Field.Id, profile, testContentLanguage);
+        EditorTestStart launch = previous ?? await testSession.CaptureAsync(selected.Field.Id, profile, testContentLanguage, lifetime.Token);
         if (!playing)
         {
             testStartedFullScreen = maximizedView;
@@ -107,45 +102,28 @@ internal sealed partial class EditorWindow
         {
             await StartHostAsync(testPlay: true, launch);
         }
-        catch (InvalidDataException exception) when (launch.Profile?.SnapshotPath is not null && launch.Profile.FreshEntry == false)
+        catch (FieldEditorContinuationException exception) when (launch.Profile?.SnapshotPath is not null && launch.Profile.FreshEntry == false)
         {
             await ReportExactStartAsync(launch, exception);
             return;
         }
-        lastStart = launch;
-        viewport.Focus();
+        if (playing)
+        {
+            testSession.Remember(launch);
+            viewport.Focus();
+        }
     }
 
-    private async Task<TestStart> CaptureTestStartAsync(int field, EditorTestProfile? profile, string? contentLanguage)
-    {
-        if (testBaselineRoot is { } previous)
-        {
-            testBaselineRoot = null;
-            lastStart = null;
-            await Task.Run(() => RemoveStaging(previous), lifetime.Token);
-        }
-        if (profile?.SnapshotPath is not { } snapshot)
-        {
-            return new(field, profile, null, contentLanguage);
-        }
-        string folder = Directory.CreateTempSubdirectory(StagingPrefix).FullName;
-        string copy = Path.Combine(folder, Path.GetFileName(snapshot));
-        testBaselineRoot = folder;
-        await Task.Run(() => File.Copy(snapshot, copy), lifetime.Token);
-        return new(field, profile, copy, contentLanguage);
-    }
-
-    private async Task ReportExactStartAsync(TestStart launch, InvalidDataException failure)
+    private async Task ReportExactStartAsync(EditorTestStart launch, FieldEditorContinuationException failure)
     {
         string message = failure.Message + Environment.NewLine + T("You can keep this save and enter the field afresh with its progress.", "Можно сохранить этот снимок и войти в поле заново с его прогрессом.");
         if (await EditorDialogs.ConfirmAsync(this, text, T("Exact continuation", "Точное продолжение"), message, T("Enter field afresh…", "Войти в поле заново…")) && await EditProfileAsync(launch.Profile! with { FreshEntry = true }, clone: true) is { } profile)
         {
-            RefreshProfiles(profile.Id);
-            await ProfileChangedAsync();
+            await SelectProfileAsync(profile);
         }
         else
         {
-            SetStatus(failure.Message);
+            ReportError(failure.Message);
         }
     }
 
@@ -190,7 +168,7 @@ internal sealed partial class EditorWindow
         await StartHostAsync(testPlay: false);
     }
 
-    private async Task StartHostAsync(bool testPlay, TestStart? launch = null)
+    private async Task StartHostAsync(bool testPlay, EditorTestStart? launch = null)
     {
         ShowLoading(T("Closing the previous viewport…", "Закрываем предыдущий игровой кадр…"), 1);
         await StopHostAsync();
@@ -210,20 +188,8 @@ internal sealed partial class EditorWindow
         try
         {
             ShowLoading(T("Preparing resources for the isolated session…", "Готовим ресурсы для отдельной сессии…"), 2);
-            string? modsDirectory = options.ModsDirectory;
-            bool staged = (testPlay || previewMode.SelectedIndex == 0) && (mod is not null || documents.Values.Any(item => item.IsDirty || item.HasPayload));
-            if (staged)
-            {
-                stagedRoot = await Task.Run(StageDraft, lifetime.Token);
-                modsDirectory = DraftModsDirectory(stagedRoot);
-            }
-            else if (!testPlay && previewMode.SelectedIndex == 1)
-            {
-                stagedRoot = Directory.CreateTempSubdirectory(StagingPrefix).FullName;
-                modsDirectory = Directory.CreateDirectory(DraftModsDirectory(stagedRoot)).FullName;
-            }
             FieldEditorSaveMode mode = profile?.FreshEntry == true ? FieldEditorSaveMode.FreshFieldEntry : FieldEditorSaveMode.ExactContinuation;
-            FieldEditorPlayStart start = new(executable, gameDirectory, selected.Field.Id, launch?.SnapshotPath ?? profile?.SnapshotPath, selected.Field.Language, options.ModelSourceDirectory, options.GraphicsBackend, options.MediaToolsDirectory, modsDirectory, TestState: profile?.State, SaveMode: mode, ContentLanguage: launch?.ContentLanguage)
+            FieldEditorPlayStart start = new(executable, gameDirectory, selected.Field.Id, launch?.SnapshotPath ?? profile?.SnapshotPath, selected.Field.Language, options.ModelSourceDirectory, options.GraphicsBackend, options.MediaToolsDirectory, options.ModsDirectory, TestState: profile?.State, SaveMode: mode, ContentLanguage: launch?.ContentLanguage)
             {
                 IsAuthoringPreview = !testPlay
             };
@@ -234,8 +200,7 @@ internal sealed partial class EditorWindow
                     ShowHostLoadStage(stage);
                 }
             });
-            host = await Task.Run(() => FieldEditorPlayHost.StartAsync(start, progress, lifetime.Token), lifetime.Token);
-            playing = testPlay;
+            session = await EditorViewportSession.StartAsync(start, selected, Project, !testPlay && previewMode.SelectedIndex == 1 ? EditorPreviewSource.Original : EditorPreviewSource.Project, progress, lifetime.Token);
             viewport.Playing = testPlay;
             lastViewport = default;
             RefreshWorkspaceVisibility();
@@ -271,37 +236,26 @@ internal sealed partial class EditorWindow
 
     private async Task InspectAndPauseAsync()
     {
-        if (host is not { } current)
+        if (session is not { } current)
         {
             return;
         }
-        for (int attempt = 0; attempt < 75; attempt++)
+        ShowLoading(T("Preparing field inspection…", "Готовим поле к редактированию…"), 11);
+        var ready = await current.InspectAsync(T("The game did not reach a field that can be inspected.", "Игра не дошла до поля, готового к просмотру."), lifetime.Token);
+        if (current != session || !current.Matches(Project, gameDirectory))
         {
-            FieldEditorPlayStatus result = await current.GetStatusAsync(lifetime.Token);
-            if (result.Error is { Length: > 0 } error)
-            {
-                throw new InvalidDataException(error);
-            }
-            // Some authored fields remain dark. Give the entry presentation time to finish before freezing a structurally ready field.
-            if (result.ReadyForInitialPreview || attempt == 74 && result.CanInspect)
-            {
-                ShowLoading(T("Preparing field inspection…", "Готовим поле к редактированию…"), 11);
-                current.SetPaused(true);
-                inspected = await current.InspectAsync(lifetime.Token);
-                RefreshDecorations();
-                if (inspected is { } ready && ready.FieldId != document?.Field.Id)
-                {
-                    throw new InvalidOperationException(T("The profile resumes a different field. Edit the profile to enter the selected field from the save.", "Профиль продолжает другое поле. Настройте вход в выбранное поле из сохранения."));
-                }
-                sourceLayoutOverlay.IsVisible = result.SourceLayoutReason is not null;
-                ToolTip.SetTip(sourceLayoutOverlay, result.SourceLayoutReason);
-                await ProjectSiteAsync();
-                await ProjectWalkmeshAsync();
-                return;
-            }
-            await Task.Delay(80, lifetime.Token);
+            return;
         }
-        throw new TimeoutException(T("The game did not reach a field that can be inspected.", "Игра не дошла до поля, готового к просмотру."));
+        if (ready.Scene.FieldId != document?.Field.Id)
+        {
+            throw new InvalidOperationException(T("The profile resumes a different field. Edit the profile to enter the selected field from the save.", "Профиль продолжает другое поле. Настройте вход в выбранное поле из сохранения."));
+        }
+        inspected = ready.Scene;
+        RefreshDecorations();
+        sourceLayoutOverlay.IsVisible = ready.LayoutReason is not null;
+        ToolTip.SetTip(sourceLayoutOverlay, ready.LayoutReason);
+        await ProjectSiteAsync();
+        await ProjectWalkmeshAsync();
     }
 
     private string? ResolveEngine()
@@ -315,93 +269,23 @@ internal sealed partial class EditorWindow
         return File.Exists(adjacent) ? adjacent : null;
     }
 
-    private string StageDraft()
-    {
-        EditorDocument[] stagedDocuments = documents.Values.Select(item => mod is { } target && item.Mod is null ? item.MergeInto(target) : item).ToArray();
-        foreach (EditorDocument item in stagedDocuments.Where(item => item.HasPayload))
-        {
-            _ = item.Compile();
-        }
-        string root = Directory.CreateTempSubdirectory(StagingPrefix).FullName;
-        try
-        {
-            string id = mod?.Id ?? "editor-draft";
-            string package = Path.Combine(DraftModsDirectory(root), "Memoria", id);
-            Directory.CreateDirectory(package);
-            if (mod is { } original)
-            {
-                EditorFile.CopyTree(original.Directory, package);
-            }
-            else
-            {
-                File.WriteAllBytes(Path.Combine(package, NativeModDescriptor.FileName), EditorMod.Descriptor(id, "Field editor draft"));
-            }
-            // Only the isolated copy's enablement is changed.
-            string settings = Path.Combine(package, "mod.ini");
-            string[] retained = File.Exists(settings) ? File.ReadAllLines(settings).Where(line => !line.Contains('=') || !line[..line.IndexOf('=')].Trim().Equals("enabled", StringComparison.OrdinalIgnoreCase)).ToArray() : [];
-            File.WriteAllLines(settings, ["enabled = 1", .. retained]);
-            var staged = new EditorMod(package, id, mod?.Name ?? "Field editor draft");
-            foreach (EditorDocument item in stagedDocuments)
-            {
-                string path = staged.DocumentPath(item.Field.Name);
-                if (item.HasPayload)
-                {
-                    EditorFile.Write(path, item.Payload(), overwrite: true);
-                }
-                else if (File.Exists(path))
-                {
-                    File.Delete(path);
-                }
-                item.Presentation.WriteToStage(package);
-            }
-            return root;
-        }
-        catch
-        {
-            RemoveStaging(root);
-            throw;
-        }
-    }
-
-    private static string DraftModsDirectory(string root) => Path.Combine(root, "Mods");
-
-    private static void RemoveStaging(string path)
-    {
-        string resolved = Path.GetFullPath(path);
-        string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (string.Equals(Path.GetDirectoryName(resolved), temp, comparison) && Path.GetFileName(resolved).StartsWith(StagingPrefix, StringComparison.Ordinal) && Directory.Exists(resolved))
-        {
-            EditorFile.RequireRegularDirectory(resolved);
-            Directory.Delete(resolved, recursive: true);
-        }
-    }
-
     private async Task StopHostAsync()
     {
-        FieldEditorPlayHost? previous = host;
-        host = null;
-        playing = false;
+        EditorViewportSession? previous = session;
+        session = null;
+        projectionRequest++;
+        rotationSite = null;
+        rotationValue = null;
+        viewport.CancelGesture();
         viewport.Playing = false;
         inspected = null;
         sourceLayoutOverlay.IsVisible = false;
         ToolTip.SetTip(sourceLayoutOverlay, null);
         ResetMove();
-        try
+        viewport.Clear();
+        if (previous is not null)
         {
-            if (previous is not null)
-            {
-                await previous.DisposeAsync();
-            }
-        }
-        finally
-        {
-            viewport.Clear();
-            if (stagedRoot is { } staged)
-            {
-                stagedRoot = null;
-                await Task.Run(() => RemoveStaging(staged));
-            }
+            await previous.DisposeAsync();
         }
     }
 
@@ -442,7 +326,7 @@ internal sealed partial class EditorWindow
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException)
         {
-            SetStatus(exception.Message);
+            ReportError(exception.Message);
         }
     }
 
@@ -455,7 +339,7 @@ internal sealed partial class EditorWindow
             FieldEditorPlayStatus game = await current.GetStatusAsync(lifetime.Token);
             if (current == host && playing && game.Error is { Length: > 0 } error)
             {
-                SetStatus(error);
+                ReportError(error);
             }
         }
         catch (OperationCanceledException) when (closing)
@@ -465,7 +349,7 @@ internal sealed partial class EditorWindow
         {
             if (current == host)
             {
-                SetStatus(exception.Message);
+                ReportError(exception.Message);
             }
         }
         finally
@@ -514,7 +398,16 @@ internal sealed partial class EditorWindow
         {
             return;
         }
+        var version = selected.Version;
         FieldEditorPick? pick = await current.PickAsync(x, y, lifetime.Token);
+        if (current == host && selected.Version == version)
+        {
+            await SelectHitAsync(selected, pick);
+        }
+    }
+
+    private async Task SelectHitAsync(EditorDocument selected, FieldEditorPick? pick)
+    {
         if (pick?.ActorId is not int id)
         {
             return;
@@ -524,10 +417,12 @@ internal sealed partial class EditorWindow
             int previous = Array.IndexOf(pick.Actors, CurrentActorId ?? -1);
             id = pick.Actors[(previous + 1) % pick.Actors.Length];
         }
+        await SelectPickedActorAsync(selected, id);
+    }
+
+    private async Task SelectPickedActorAsync(EditorDocument selected, int id)
+    {
         SelectActor(selected, id);
-        questionAfter = false;
-        sourceNavigationPending = true;
-        sourceOperation = null;
         RefreshDocument();
         await ProjectSiteAsync();
     }
@@ -538,6 +433,11 @@ internal sealed partial class EditorWindow
 
     private void SelectActor(EditorDocument selected, int id)
     {
+        questionAfter = false;
+        sourceNavigationPending = true;
+        sourceOperation = null;
+        selectedScene = null;
+        browsingScenes = false;
         ClearDecorationSelection();
         if (inspected?.Actors.FirstOrDefault(actor => actor.ObjectId == id) is { Package: { } package, Name: { } name })
         {
@@ -563,10 +463,19 @@ internal sealed partial class EditorWindow
         browsingScenes = false;
         selectedScene = null;
         questionAfter = false;
+        sourceNavigationPending = true;
+        sourceOperation = null;
         authoredSelection = (package, name);
         handler = null;
         site = null;
         await NavigateWorkspaceAsync(EditorWorkspaceMode.Field);
+    }
+
+    internal MenuItem ActorMenuItem(EditorDocument selected, int id)
+    {
+        MenuItem actor = new() { Header = inspected?.Actors.FirstOrDefault(item => item.ObjectId == id)?.DisplayName ?? selected.Field.ObjectName(id, text) };
+        actor.Click += (_, _) => WhenReady(() => SelectPickedActorAsync(selected, id));
+        return actor;
     }
 
     private async Task ShowFieldContextAsync(int x, int y, Point location)
@@ -575,22 +484,16 @@ internal sealed partial class EditorWindow
         {
             return;
         }
+        var version = selected.Version;
         FieldEditorPick? pick = await current.PickAsync(x, y, lifetime.Token);
-        if (pick is null)
+        if (pick is null || current != host || selected.Version != version)
         {
             return;
         }
         ContextMenu menu = new();
         foreach (int id in pick.Actors)
         {
-            MenuItem actor = new() { Header = inspected.Actors.FirstOrDefault(item => item.ObjectId == id)?.DisplayName ?? selected.Field.ObjectName(id, text) };
-            actor.Click += (_, _) => WhenReady(async () =>
-            {
-                SelectActor(selected, id);
-                RefreshDocument();
-                await ProjectSiteAsync();
-            });
-            menu.Items.Add(actor);
+            menu.Items.Add(ActorMenuItem(selected, id));
         }
         FieldEditorGroundHit[] levels = pick.Ground.Where(hit => inspected.Triangles.FirstOrDefault(triangle => triangle.Id == hit.Triangle) is { Locked: false }).DistinctBy(hit => Math.Round(hit.Position.Z)).ToArray();
         if (levels.Length > 1)
@@ -643,17 +546,24 @@ internal sealed partial class EditorWindow
 
     private async Task UpdateProjectionAsync()
     {
+        var current = host;
         try
         {
             await ProjectSiteAsync();
-            await ProjectWalkmeshAsync();
+            if (current == host)
+            {
+                await ProjectWalkmeshAsync();
+            }
         }
         catch (OperationCanceledException) when (closing)
         {
         }
         catch (Exception exception)
         {
-            SetStatus(exception.Message);
+            if (current == host)
+            {
+                ReportError(exception.Message);
+            }
         }
     }
 
@@ -680,8 +590,11 @@ internal sealed partial class EditorWindow
         }
     }
 
+    private long projectionRequest;
+
     private async Task ProjectSiteAsync()
     {
+        long request = ++projectionRequest;
         viewport.Target = null;
         viewport.RoutePoints = [];
         viewport.CanDragTarget = false;
@@ -691,19 +604,27 @@ internal sealed partial class EditorWindow
         rotationSite = null;
         if (selectedDecoration is null && host is { } current && !playing && document is { } selected && inspected?.FieldId == selected.Field.Id)
         {
+            var version = selected.Version;
+            EditorSite? requestedSite = site;
+            bool IsCurrent() => request == projectionRequest && current == host && selected.Version == version && site == requestedSite;
+
             FieldEditorActor? live = inspected.Actors.FirstOrDefault(candidate => candidate.ObjectId == CurrentActorId);
             FieldScriptActor? npc = SelectedNpc;
             FieldScriptActorPlacement? npcPlacement = npc?.Placement;
             EditorSite? target = site is { Kind: EditorSiteKind.Move or EditorSiteKind.Place } movement && !selected.IsRoutePointRemoved(movement) ? movement : null;
             if (site is { Kind: EditorSiteKind.Move } route)
             {
-                await ProjectRoutePointsAsync(current, selected, route);
+                await ProjectRoutePointsAsync(current, selected, route, IsCurrent);
+                if (!IsCurrent())
+                {
+                    return;
+                }
             }
             FieldEditorPoint? position = npcPlacement is not null ? new(npcPlacement.X, npcPlacement.Y, npcPlacement.Z) : SelectedWaypoint is { } waypoint ? new(waypoint.X, waypoint.Y, waypoint.Z) : target is not null ? new(selected.Value(target, 0), selected.Value(target, 1), selected.Value(target, 2)) : live?.Position;
             if (position is { } point && (npc is null || npcPlacement is not null))
             {
                 FieldEditorScreenPoint? center = await current.ProjectAsync(point, lifetime.Token);
-                if (current != host)
+                if (!IsCurrent())
                 {
                     return;
                 }
@@ -716,7 +637,7 @@ internal sealed partial class EditorWindow
                 {
                     FieldEditorScreenPoint? x = await current.ProjectAsync(point with { X = point.X + 96 }, lifetime.Token);
                     FieldEditorScreenPoint? y = await current.ProjectAsync(point with { Y = point.Y + 96 }, lifetime.Token);
-                    if (current == host && x is { } basisX && y is { } basisY)
+                    if (IsCurrent() && x is { } basisX && y is { } basisY)
                     {
                         viewport.Facing = nativeDirection;
                         viewport.FacingBasis = (new(basisX.X - projection.X, basisX.Y - projection.Y), new(basisY.X - projection.X, basisY.Y - projection.Y));
@@ -800,9 +721,10 @@ internal sealed partial class EditorWindow
         {
             while (version == dragVersion && pendingPick is { } pixel && host is { } current)
             {
+                var revision = document?.Version;
                 pendingPick = null;
                 FieldEditorPick? pick = SelectEditableGround(await current.PickAsync(pixel.X, pixel.Y, lifetime.Token), connected: true);
-                if (version != dragVersion)
+                if (version != dragVersion || current != host || revision != document?.Version)
                 {
                     return;
                 }
@@ -811,8 +733,13 @@ internal sealed partial class EditorWindow
                     lastPick = null;
                     continue;
                 }
+                FieldEditorScreenPoint? projected = await current.ProjectAsync(position, lifetime.Token);
+                if (version != dragVersion || current != host || revision != document?.Version)
+                {
+                    return;
+                }
                 lastPick = pick;
-                viewport.Target = await current.ProjectAsync(position, lifetime.Token);
+                viewport.Target = projected;
                 if (site is { Kind: EditorSiteKind.Place } placement)
                 {
                     await PreviewChangeAsync(new(placement.ObjectId, position.X, position.Y, position.Z));
@@ -829,7 +756,10 @@ internal sealed partial class EditorWindow
         }
         catch (Exception exception)
         {
-            SetStatus(exception.Message);
+            if (version == dragVersion)
+            {
+                ReportError(exception.Message);
+            }
         }
     }
 

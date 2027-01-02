@@ -372,7 +372,8 @@ public sealed partial class BattleRenderer
         // Each selection still uses its ordered texture window and UV coverage as the lookup key.
         BeginNativeSamplerSubmission(replacements, pilotMaterials is not null ? textures : null, capabilities, replacementReuse.SameModels, replacementReuse.SameEffectSource);
         bool exactActorDraw = actorMaterials is not null && activePilotInterval is null && materialFrame is not null && ReferenceEquals(materialFrame, pilotInterval?.Earlier);
-        NativeBattlePilotActorDrawPlan? actorDrawPlan = PreparePilotActorDraws(exactActorDraw ? pilotInterval : selectedPilot, pilotMaterials, exactActorDraw);
+        HashSet<string>? drawnAppearances = AppearanceBodies is { Count: > 0 } ? [] : null;
+        NativeBattlePilotActorDrawPlan? actorDrawPlan = drawnAppearances is null ? PreparePilotActorDraws(exactActorDraw ? pilotInterval : selectedPilot, pilotMaterials, exactActorDraw) : null;
         ReadOnlySpan<NativeBattlePilotActorDraw> actorDraws = actorDrawPlan is null ? default : actorDrawPlan.Rows;
         bool firstActorDraw = actorMaterials is not null && selectedPilot is { HasPreparedPolygonRows: false };
         int nextActorDraw = 0;
@@ -511,6 +512,14 @@ public sealed partial class BattleRenderer
                 throw new InvalidDataException("Screen coverage requires an untextured overlay quad.");
             }
             NativeBattlePrimitiveDepthState state = frame.LastDepthState ?? throw new NotSupportedException("Native polygon rendering requires its retained460B60 depth owner.");
+            if (drawnAppearances is not null && command.PresentationActorId is { } mapped && AppearanceBodies!.TryGetValue(mapped, out CrossoverBattleBody? body))
+            {
+                if (drawnAppearances.Add(mapped))
+                {
+                    DrawAppearanceBody(mapped, body, state, command, drawMode, actorOpacity);
+                }
+                continue;
+            }
             NativeBattlePrimitiveColorState colorState = frame.LastColorState ?? throw new NotSupportedException("Native polygon rendering requires its retained PC diffuse-color dispatch owner.");
             state.Project461220(command.OrderingBucket ?? throw new InvalidDataException("Native polygon lacks its original OT bucket."), perspective, command.Flags20, depths, projected);
             int pilotRow = selectedPilot?.GetPolygonRow(commandIndex) ?? -1;

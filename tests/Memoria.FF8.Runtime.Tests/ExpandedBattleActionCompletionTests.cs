@@ -250,9 +250,26 @@ public sealed class ExpandedBattleActionCompletionTests
         };
     }
 
-    private static BattleSession CreateMulticast(uint status, int stock, bool poison = false, uint passive = 0, bool useLedger = false)
+    [Theory]
+    [InlineData("100", 30)]
+    [InlineData("0", 0)]
+    [Trait("Category", "GameplayRegression")]
+    public void PoisonChanceAndAmountSurviveContinuationAndApplyOncePerTurn(string chance, int expected)
     {
-        BattleDefinition definition = CreateDefinition(stock, poison);
+        BattleFormulaRules rules = new() { PartyPoison = new(chance, "30") };
+        BattleSession session = CreateMulticast(0x20000, 2, poison: true, formulas: rules);
+        int before = session.Combatants.Single(actor => actor.Id == "caster").CurrentHp;
+        session.QueueAction("caster", "enemy-10", BattleAbility.Magic, 1, magicTargets: ["enemy-10", "enemy-7"]);
+        session = session.ForkForContinuation();
+        StepHosted(session);
+        Complete(session);
+        Assert.Equal(before - expected, session.Combatants.Single(actor => actor.Id == "caster").CurrentHp);
+        Assert.Equal(expected == 0 ? 0 : 1, session.Events.Count(entry => entry.Kind == "Damage" && entry.TargetId == "caster"));
+    }
+
+    private static BattleSession CreateMulticast(uint status, int stock, bool poison = false, uint passive = 0, bool useLedger = false, BattleFormulaRules? formulas = null)
+    {
+        BattleDefinition definition = CreateDefinition(stock, poison) with { FormulaRules = formulas };
         BattleCombatantDefinition caster = definition.Combatants[0] with { NativeStatus1 = status };
         if (useLedger)
         {

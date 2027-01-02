@@ -236,7 +236,7 @@ public sealed partial class Ff7FieldHost : IFieldHost
                         throw new InvalidDataException("The FFVII message index is outside the field text table.");
                     }
                     _ = field.Scripts.Texts[dialogue.Text];
-                    active = new Ff7Dialogue(request.Id, dialogue.Window, dialogue.Text, dialogue.FirstChoice, dialogue.LastChoice, dialogue.Selected, Presentation: new(0, 0, 0));
+                    active = new Ff7Dialogue(request.Id, dialogue.Window, dialogue.Text, dialogue.FirstChoice, dialogue.LastChoice, dialogue.Selected, Presentation: new(0, 0, 0)) { TranslationRevision = Ff7DialogueCursor.Revision(field.Scripts.Translation(dialogue.Text)) };
                     Process = Process with { Dialogues = [.. Process.Dialogues, active] };
                 }
                 if (!active.Completed)

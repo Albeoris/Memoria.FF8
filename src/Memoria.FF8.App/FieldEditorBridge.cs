@@ -24,7 +24,6 @@ internal sealed class FieldEditorBridge : IDisposable
     private KeyboardState keyboard;
     private MouseState mouse;
     private FieldEditorViewport viewport;
-    private bool pauseRequested;
     private bool issuedViewport;
     private volatile bool disconnected;
     private FieldEditorLoadStage loadStage;
@@ -64,7 +63,6 @@ internal sealed class FieldEditorBridge : IDisposable
     {
         lock (inputLock)
         {
-            Paused = pauseRequested;
             if (issuedViewport)
             {
                 Viewport = viewport;
@@ -87,10 +85,10 @@ internal sealed class FieldEditorBridge : IDisposable
             }
             try
             {
-                object? result = command(request);
+                object? result = Dispatch(request, command);
                 Complete(new(request.Id, FieldEditorWire.Encode(result)));
             }
-            catch (Exception exception) when (exception is ArgumentException or IOException or InvalidOperationException or NotSupportedException or JsonException)
+            catch (Exception exception) when (exception is ArgumentException or IOException or InvalidDataException or InvalidOperationException or NotSupportedException or JsonException)
             {
                 Complete(new(request.Id, FieldEditorWire.Encode<object?>(null), exception.Message));
             }
@@ -101,6 +99,30 @@ internal sealed class FieldEditorBridge : IDisposable
             input = input with { Text = null };
         }
         return text;
+    }
+
+    private object? Dispatch(FieldEditorRequest request, Func<FieldEditorRequest, object?> command)
+    {
+        switch (request.Command)
+        {
+            case FieldEditorWire.PauseAndInspect:
+                bool previous = Paused;
+                Paused = true;
+                try
+                {
+                    return command(request with { Command = "inspect" }) as FieldEditorScene ?? throw new InvalidOperationException("The field is no longer available for inspection.");
+                }
+                catch
+                {
+                    Paused = previous;
+                    throw;
+                }
+            case FieldEditorWire.Resume:
+                Paused = false;
+                return true;
+            default:
+                return command(request);
+        }
     }
 
     internal void Publish(int width, int height, byte[] rgba)
@@ -148,9 +170,6 @@ internal sealed class FieldEditorBridge : IDisposable
                     FieldEditorViewport size = FieldEditorWire.Decode<FieldEditorViewport>(request.Argument);
                     viewport = FieldEditorViewport.Fit(size.Width, size.Height);
                     issuedViewport = true;
-                    break;
-                case "pause":
-                    pauseRequested = FieldEditorWire.Decode<bool>(request.Argument);
                     break;
                 default:
                     if (requests.Count >= 64)

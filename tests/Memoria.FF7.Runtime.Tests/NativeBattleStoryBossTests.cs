@@ -61,7 +61,9 @@ internal static class NativeBattleStoryBossTests
                 sadness |= battle.Actors.Any(actor => actor.Actor.Slot < 3 && (actor.Actor.Statuses & Ff7NativeBattleStatuses.Sadness) != 0);
                 if (battle.ReadyPlayer is int slot)
                 {
-                    SubmitTurn(battle, slot, 4);
+                    Ff7BattleAiActor boss = Actor(battle, 4).Actor;
+                    bool awaitCounter = boss.HitPoints < boss.MaxHitPoints / 3 && !waves.Contains(0x145);
+                    SubmitTurn(battle, slot, 4, awaitCounter);
                 }
             }
             Check(waves.SetEquals(new ushort[] { 0x144, 0x145 }) && sadness && battle.ResultReady && battle.Outcome == Ff7BattleOutcome.Victory, $"Original Aps {formation.FormationId} did not finish both Tsunamis, Lick and victory. Waves={string.Join(',', waves)}, sadness={sadness}, outcome={battle.Outcome}.");
@@ -168,7 +170,7 @@ internal static class NativeBattleStoryBossTests
         }
     }
 
-    private static void SubmitTurn(Ff7BattleSession battle, int slot, int target)
+    private static void SubmitTurn(Ff7BattleSession battle, int slot, int target, bool defend = false)
     {
         Ff7BattleActorState? fallen = battle.Actors.FirstOrDefault(actor => actor.Actor.Slot < 3 && actor.Actor.HitPoints == 0);
         Ff7BattleActorState? injured = battle.Actors.FirstOrDefault(actor => actor.Actor.Slot < 3 && (actor.Actor.Statuses & Ff7NativeBattleStatuses.Imprisoned) == 0 && actor.Actor.HitPoints is > 0 and < 120);
@@ -180,7 +182,7 @@ internal static class NativeBattleStoryBossTests
         {
             return;
         }
-        if (battle.Submit(slot, Ff7BattleCommand.Attack, 0, (ushort)(1 << target)))
+        if (!defend && battle.Submit(slot, Ff7BattleCommand.Attack, 0, (ushort)(1 << target)))
         {
             return;
         }

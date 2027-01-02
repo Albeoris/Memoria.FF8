@@ -193,6 +193,10 @@ public sealed partial class MenuController
         }
         if (newGame)
         {
+            if (!IsNewGamePlusSetup && switchWorld != null)
+            {
+                entries.Add(new MenuEntry("cross-world", SystemText("crossworld.menu", "Cross-world"), SystemText("crossworld.help", "Choose a world and assign visiting characters."), Action: new MenuAction("new-game-crossworld")));
+            }
             entries.Add(new MenuEntry("begin", IsNewGamePlusSetup ? NgText("configure", "Configure New Game+") : SystemText("ui.configentries.entry.label.begin", "Begin"), MagicText("SettingBeginHelp"), Action: new MenuAction("new-game-start")));
         }
         return entries;

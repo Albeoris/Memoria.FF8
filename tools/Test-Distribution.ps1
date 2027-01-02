@@ -4,11 +4,12 @@ param(
     [Parameter(Mandatory)][ValidateSet('win-x64', 'linux-x64', 'osx-x64', 'osx-arm64')][string]$RuntimeIdentifier,
     [ValidateSet('Bridge', 'Modern')][string]$DistributionFormat,
     [string]$Configuration = 'Release',
-    [string[]]$BuildArguments = @()
+    [string[]]$BuildArguments = @(),
+    [string]$ArtifactsDirectory = (Join-Path $PSScriptRoot '../artifacts')
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$extracted = Join-Path $root ('artifacts/validated/' + $RuntimeIdentifier + '-' + [Guid]::NewGuid().ToString('N'))
+$extracted = Join-Path ([IO.Path]::GetFullPath($ArtifactsDirectory)) ('validated/' + $RuntimeIdentifier + '-' + [Guid]::NewGuid().ToString('N'))
 $arguments = @('run', '--project', (Join-Path $root 'tools/Memoria.FF8.Distribution.Check'), '-c', $Configuration)
 if ($BuildArguments.Count -gt 0) {
     $arguments += @('--no-build') + $BuildArguments
@@ -17,9 +18,17 @@ $arguments += @('--', '--validate-archive', [IO.Path]::GetFullPath($ArchivePath)
 if ($DistributionFormat) {
     $arguments += $DistributionFormat
 }
-& dotnet @arguments
-if ($LASTEXITCODE -ne 0) {
-    throw "Extracted $RuntimeIdentifier package validation failed; retained at $extracted."
+try {
+    & dotnet @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Extracted $RuntimeIdentifier package validation failed for $ArchivePath."
+    }
+}
+finally {
+    # The updater extracts the archive independently. Release this copy before it starts.
+    if ([IO.Directory]::Exists($extracted)) {
+        Remove-Item -LiteralPath $extracted -Recurse -Force
+    }
 }
 $previousArchive = $env:MEMORIA_FF8_DISTRIBUTION_PATH
 $previousRuntime = $env:MEMORIA_FF8_DISTRIBUTION_RID
@@ -39,4 +48,4 @@ finally {
     $env:MEMORIA_FF8_DISTRIBUTION_PATH = $previousArchive
     $env:MEMORIA_FF8_DISTRIBUTION_RID = $previousRuntime
 }
-Write-Host "Extracted package ABI, inventory, containment and executable modes verified: $extracted"
+Write-Host "Extracted package ABI, inventory, containment and executable modes verified: $ArchivePath"

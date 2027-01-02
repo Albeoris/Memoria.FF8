@@ -136,17 +136,30 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         graphicsRules = game.ReadNativeBattleGraphicsRules();
         // Native model completion keeps the combat bank when the recipient borrows another style.
         entryResource = new(() => CombatStyle == kit.CharacterId ? resource.BindPartyEntryAnimationBank() : resource);
-        if (graphicsRules.VictoryModelSections?.FirstOrDefault(section => section.Model == CombatStyle) is { } victory)
+        if (graphicsRules.VictoryModelSections is { } sections && NativeBattleVictoryResources.Section(sections, CombatStyle) is { } victory)
         {
-            victoryBank = "victory-" + victory.Section;
-            victoryResource = new(() => NativeBattleVictoryResources.ReadAnimationBank(assets.ReadNativeBattleFile(766), resource, victory.Section));
+            victoryBank = NativeBattleVictoryResources.Bank(victory.Section);
+            victoryResource = new(() => NativeBattleVictoryResources.ReadAnimationBank(assets.ReadNativeBattleFile(NativeBattleVictoryResources.FileId), resource, victory.Section));
         }
         publicationDuration = kit.HasGunblade ? graphicsRules.UiPublicationDuration ?? throw new NotSupportedException("The original guest trigger requires its executable UI publication period.") : 0;
         state = snapshot ?? new(roster.EncounterId, null, 0, 0, false, false, null, null, globalRandom, NativeBattleAuxiliaryState.Clear(), null, null, 0);
         state = state with { OriginGlobalRandom = state.OriginGlobalRandom ?? globalRandom, IdleTextures = state.IdleTextures is { } savedTextures ? NativeBattleEffectComponentStorage.Restore(savedTextures) : null };
         if (snapshot?.Auxiliary.Head is not null)
         {
-            state = state with { Auxiliary = state.Auxiliary with { Slots = state.Auxiliary.Slots.Select(task => (task.Flags & 1) != 0 && task.Kind == NativeBattleAuxiliaryKind.TextureAnimation5057D0 ? task with { ModelOwner = sourceOwner } : task).ToImmutableArray() } };
+            NativeBattleAuxiliaryTask RestoreSource(NativeBattleAuxiliaryTask task)
+            {
+                if ((task.Flags & 1) == 0 || task.Kind is not (NativeBattleAuxiliaryKind.TextureAnimation5057D0 or NativeBattleAuxiliaryKind.SoundParticle50F830))
+                {
+                    return task;
+                }
+                if (task.ModelOwner != null && task.ModelOwner != sourceOwner)
+                {
+                    throw new InvalidDataException("A saved weapon task belongs to another actor.");
+                }
+                return task with { ModelOwner = sourceOwner };
+            }
+
+            state = state with { Auxiliary = state.Auxiliary with { Slots = state.Auxiliary.Slots.Select(RestoreSource).ToImmutableArray() } };
         }
         if (state.EncounterId != roster.EncounterId || state.Invocation is { } active && (active.RequestId != roster.HostRequestId || active.FormationId != roster.HostFormationId || active.ActorSlot != ActorSlot || state.Presentation is null || state.Placement is null || state.HostTick < active.StartedAt))
         {
@@ -179,7 +192,14 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
     public bool TriggerWindowOpen => GunbladeMode == BattleGunbladeMode.Manual && Invocation is not null && state.Presentation?.TriggerWindowOpen == true;
     public BattleGunbladeMode GunbladeMode { get; init; }
     internal Action<byte>? RequestTriggerVibration { get; set; }
-    public CrossoverFf8BattleActorVisual? Visual => state.Placement is { } placement && state.Presentation is { } presentation ? new(body, weapon, PresentModel(presentation.Model), placement.ActorMatrix) { BodyTextures = state.IdleTextures is null ? null : presentation.Model.BodyTextureSlots, Textures = state.IdleTextures, DetachedWeapon = state.PhysicalEffects?.WeaponMatrix, ShadowSource = graphicsRules.ShadowSource } : null;
+    public CrossoverFf8BattleActorVisual? Visual => state.Placement is { } placement && state.Presentation is { } presentation ? new(body, weapon, PresentModel(presentation.Model), placement.ActorMatrix)
+    {
+        AnimationBank = presentation.Model.UsesEntryAnimationBank || victoryBank is not null && presentation.Model.ActiveAnimationBank == victoryBank ? IdlePoseResource(presentation.Model) : null,
+        BodyTextures = state.IdleTextures is null ? null : presentation.Model.BodyTextureSlots,
+        Textures = state.IdleTextures,
+        DetachedWeapon = state.PhysicalEffects?.WeaponMatrix,
+        ShadowSource = graphicsRules.ShadowSource
+    } : null;
 
     private NativeBattleGraphicsModel PresentModel(NativeBattleGraphicsModel model)
     {
@@ -290,7 +310,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
             {
                 return;
             }
-            if (model.ActiveAnimationBank is null && model.Sequence != 18)
+            if (model.ActiveAnimationBank is null && model.Sequence != NativeBattleVictoryResources.ResidentSequence)
             {
                 placement = new(Ff7BattlePosition.FromVector(victory.Position), victory.Yaw);
                 model = model with { Flags8 = flags & 0x400, Rotation14 = 0 };
@@ -298,7 +318,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
                 {
                     model = NativeBattleVictoryResources.UseAnimationBank(model) with { ActiveAnimationBank = victoryBank };
                 }
-                model = NativeBattleSequenceSelections.SelectResource505BC0(model, IdlePoseResource(model), victoryResource is null ? 18 : 1);
+                model = NativeBattleSequenceSelections.SelectResource505BC0(model, IdlePoseResource(model), victoryResource is null ? NativeBattleVictoryResources.ResidentSequence : NativeBattleVictoryResources.AlternateSequence);
                 presentation = new(model, NativeBattleUiServices.Initialize(), null) { ReturnedToStanding = true };
                 clock = clock with { Callbacks = 1 };
                 auxiliary = NativeBattleAuxiliaryState.Clear();
@@ -637,7 +657,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         BattleNativeAction native = kit.Attack;
         bool gunblade = kit.HasGunblade;
         byte accuracy = native.Hit ?? 255;
-        byte power = ProjectPhysicalPower(native.Power, gunblade ? timing / 20 + 2 : 2);
+        byte power = Ff8CombatActions.PhysicalPower(native.Power, gunblade ? timing / 20 + 2 : 2);
         Ff7BattleAttack? status = Ff7GuestBattleStatuses.ToHostStatusRecord(native.Statuses0, native.Statuses1, native.StatusAttack);
         ushort originSavedStatuses = native.StatusAttack > 100 ? (ushort)(native.Statuses0 & Ff7OriginSavedStatusRules.Supported) : (ushort)0;
         bool hasStatuses = status is not null || originSavedStatuses != 0;
@@ -657,13 +677,11 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         };
     }
 
-    internal static Ff7BattleGuestPhysicalHit ProjectDarkside(Ff7BattleGuestPhysicalHit hit)
+    internal static Ff7BattleGuestPhysicalHit ProjectWeaponCommand(Ff7BattleGuestPhysicalHit hit, byte command)
     {
-        return hit with { Attack = hit.Attack with { OriginDamageMultiplier = NativeBattleOrdinaryCommandRules.DarksideMultiplier } };
+        int multiplier = Ff8CombatActions.WeaponMultiplier(command);
+        return hit with { Attack = hit.Attack with { OriginDamageMultiplier = multiplier } };
     }
-
-    // Original physical type9 uses P/16 and untriggered type10 uses 2*P/32.
-    internal static byte ProjectPhysicalPower(byte nativePower, int multiplier) => (byte)Math.Min(byte.MaxValue, 8 * nativePower * multiplier / 20);
 
     internal static Ff7BattleDamageActor ProjectPhysicalSource(CrossoverFf8BattleKit kit) => new(ProjectLevel(kit.Level), Project(kit.Stats.Strength, 17, 36, 255, 255), 0, 0, Project(kit.Stats.Luck, 16, 14, 255, 255), 0, 0, 0, 0);
 

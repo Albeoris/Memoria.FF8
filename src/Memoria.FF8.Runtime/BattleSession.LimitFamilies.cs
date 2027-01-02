@@ -104,11 +104,11 @@ public sealed partial class BattleSession
                 _ => throw new InvalidDataException("Limit family has an unsupported weapon requirement.")
             };
         }
-        if (family.Family == BattleLimitFamily.Combine && ((definition.NativeSavedBattleFlagsKnownMask & 0x10) == 0 || (CurrentNativeSavedBattleFlags() & 0x10) != 0 || definition.LimitProgress is not { AngeloFlags: >= 0x10 }))
+        if (family.Family == BattleLimitFamily.Combine && (!NativeBattleLimitRules.AllowsAngelo(CurrentNativeSavedBattleFlags(), definition.NativeSavedBattleFlagsKnownMask) || definition.LimitProgress is not { AngeloFlags: >= 0x10 }))
         {
             return "Combine is unavailable in the current story or learned state.";
         }
-        if (family.Family == BattleLimitFamily.AngelWing && ((definition.NativeSavedBattleFlagsKnownMask & 0x20) == 0 || (CurrentNativeSavedBattleFlags() & 0x20) == 0))
+        if (family.Family == BattleLimitFamily.AngelWing && !NativeBattleLimitRules.AllowsAngelWing(CurrentNativeSavedBattleFlags(), definition.NativeSavedBattleFlagsKnownMask))
         {
             return "Angel Wing is not unlocked.";
         }
@@ -116,7 +116,7 @@ public sealed partial class BattleSession
         {
             return "No compatible ammunition.";
         }
-        if (family.Family == BattleLimitFamily.BlueMagic && definition.LimitProgress is { BlueMagicFlags: 0 } && FindDevourLimitAction(actor) is null)
+        if (family.Family == BattleLimitFamily.BlueMagic && (CurrentBlueMagicFlags == 0 || !CanOpenBlueMagic(actor)) && !HasAvailableLimitBranch(actor))
         {
             return "No Blue Magic has been learned.";
         }

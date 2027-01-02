@@ -3,7 +3,11 @@ using System.Numerics;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Runtime;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -39,6 +43,100 @@ public sealed class Ff7SnowboardPresentationTests
     public void NativeUpwardGroundFacesTheCamera()
     {
         Assert.Equal(1, Render(0, 0, 0, nativeGround: true).Triangles);
+    }
+
+    [Fact]
+    public void InstalledRiderReplacementKeepsTheBoardAndFollowsTheNativeActionForBothOrigins()
+    {
+        string? seventh = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? eighth = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        string? ninth = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(seventh) && Directory.Exists(eighth) && Directory.Exists(ninth), "Select installed FFVII, FFVIII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(seventh!);
+        Ff7SnowboardAssets assets = Ff7SnowboardResources.LoadStory(installation);
+        Ff7SnowboardPresentationData data = Ff7PcExecutableData.LoadSnowboardPresentationData(installation);
+        Ff7SnowboardPose pose = new(data, 0);
+        Ff7SnowboardFrame frame = new(0, Ff7SnowboardPhase.Playing, Vector3.Zero, Matrix4x4.CreateTranslation(0, 64, 512), Ff7SnowboardCamera.CreateProjection(640, 480), pose.Sample(Matrix4x4.Identity), 0, 0, 0, 0);
+        Ff7SnowboardModelInstance board = Assert.Single(frame.Instances, item => item.RiderPart == Ff7SnowboardRiderPart.Board);
+        Assert.Equal(13, board.ModelIndex);
+        Ff7SnowboardPresentation presentation = Ff7SnowboardPresentation.ForAssets(null, installation, assets);
+        Capture original = Draw(frame);
+        Capture boardOnly = Draw(frame with { Instances = [board] });
+        Assert.NotEmpty(boardOnly.Draws);
+        using GameAssets game = new(eighth!);
+        using Ff9Resources unity = new(ninth!);
+        IFf7ActorAppearance? eight = Ff7AppearanceSelection.Create([new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion)], installation, game);
+        Assert.NotNull(eight);
+        CombinedSessionSave saved = new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff9Payload = Ff9Session.NewGame(unity).Capture(),
+            Mappings = [new(SessionGame.Ff7, 0, SessionGame.Ff9, 0, CharacterMappingAssociations.GuestProfile)]
+        };
+        using CrossoverAppearance? nine = CrossoverAppearance.Create(saved, new LaunchOptions { Ff9GameDirectory = ninth });
+        Assert.NotNull(nine);
+        HashSet<string> firstTextures = [];
+        foreach (IFf7ActorAppearance appearance in new[] { eight, nine.ForFf7Field(null) })
+        {
+            presentation = Ff7SnowboardPresentation.ForAssets(presentation, installation, assets, appearance);
+            Capture guest = Draw(frame);
+            Assert.Equal(boardOnly.Draws, guest.Draws.Take(boardOnly.Draws.Count));
+            Assert.True(guest.Draws.Count > boardOnly.Draws.Count);
+            var body = guest.Draws.Skip(boardOnly.Draws.Count).ToArray();
+            Assert.All(body, triangle => Assert.True(triangle.Material.CentroidTextureSampling));
+            Assert.True(firstTextures.Add(body.First(triangle => triangle.Texture is not null).Texture!));
+            Ff7SnowboardFrame translated = frame with { Instances = pose.Sample(Matrix4x4.CreateTranslation(20, 0, 0)) };
+            Capture shifted = Draw(translated);
+            Assert.True(shifted.Draws[^1].A.Position.X > guest.Draws[^1].A.Position.X);
+            var action = new Ff7SnowboardPose(data, 19).Sample(Matrix4x4.Identity);
+            CheckBootContact(appearance, action);
+            Capture moving = Draw(frame with { Instances = action });
+            Assert.False(body.Select(triangle => triangle.A.Position).SequenceEqual(moving.Draws.Where(triangle => triangle.Material.CentroidTextureSampling).Select(triangle => triangle.A.Position)));
+            Assert.Equal(guest.Draws, Draw(frame).Draws);
+        }
+        presentation = Ff7SnowboardPresentation.ForAssets(presentation, installation, assets);
+        Assert.Equal(original.Draws, Draw(frame).Draws);
+
+        void CheckBootContact(IFf7ActorAppearance appearance, IReadOnlyList<Ff7SnowboardModelInstance> action)
+        {
+            Ff7SnowboardRig rig = Assert.IsType<Ff7SnowboardRig>(Assert.IsAssignableFrom<IFf7SnowboardAppearance>(appearance).BindSnowboardRider(0));
+            Matrix4x4[] captured = [];
+            Ff7SnowboardRider rider = new(rig with
+            {
+                Skin = joints =>
+                {
+                    captured = joints;
+                    return rig.Skin(joints);
+                }
+            }, assets, data);
+            var turn = new Ff7SnowboardPose(data, 65).Sample(Matrix4x4.Identity);
+            rider.Sample(turn);
+            var rest = captured.ToArray();
+            rider.Sample(action);
+            CheckLeg(rig.Anatomy.LeftLeg, Ff7SnowboardRiderPart.LeftBoot);
+            CheckLeg(rig.Anatomy.RightLeg, Ff7SnowboardRiderPart.RightBoot);
+
+            void CheckLeg(Ff9FieldAnatomy.Limb leg, Ff7SnowboardRiderPart role)
+            {
+                Matrix4x4 boot = turn.Single(part => part.RiderPart == role).Transform;
+                Assert.True(Matrix4x4.Invert(boot, out Matrix4x4 inverse));
+                Vector3 contact = Vector3.Transform(rest[leg.End].Translation, inverse);
+                Vector3 expected = Vector3.Transform(contact, action.Single(part => part.RiderPart == role).Transform);
+                Assert.InRange(Vector3.Distance(captured[leg.End].Translation, expected), 0, 0.01f);
+                Assert.InRange(Math.Abs(Distance(rest, leg.Upper, leg.Lower) - Distance(captured, leg.Upper, leg.Lower)), 0, 0.01f);
+                Assert.InRange(Math.Abs(Distance(rest, leg.Lower, leg.End) - Distance(captured, leg.Lower, leg.End)), 0, 0.01f);
+            }
+
+            static float Distance(Matrix4x4[] pose, int first, int second) => Vector3.Distance(pose[first].Translation, pose[second].Translation);
+        }
+
+        Capture Draw(Ff7SnowboardFrame selected)
+        {
+            Capture capture = new();
+            presentation.Render(capture, selected, 640, 480);
+            Assert.True(capture.Ended);
+            return capture;
+        }
     }
 
     [Fact]

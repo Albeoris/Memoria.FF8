@@ -55,6 +55,9 @@ public readonly record struct UiImageSource(UiImageKind Kind, int Id, int Palett
 {
     public byte RgbModulation { get; init; } = 128;
     public UiImageTreatment Treatment { get; init; }
+    /// <summary>A saved roster is independent of the currently loaded party.</summary>
+    public bool UseSavedIdentity { get; init; }
+    public static UiImageSource SavedPortrait(int character) => new(UiImageKind.CharacterPortrait, character) { UseSavedIdentity = true };
     /// <summary>Positions contained artwork horizontally without changing its aspect ratio.</summary>
     public UiAlignment HorizontalAlignment { get; init; } = UiAlignment.Center;
     public UiImageFit Fit { get; init; }

@@ -13,10 +13,19 @@ internal sealed partial class Ff7Scene
         mappedAppearanceAssets?.Dispose();
         mappedAppearanceAssets = null;
         appearance = null;
-        if (envelope.Mappings.Length > 0)
+        if (envelope.Ff8GuestsInFf7.Length > 0)
         {
             mappedAppearanceAssets = new GameAssets(directory, resources: resources.Resources, modelOverrides: resources);
-            appearance = Ff7AppearanceSelection.Create(envelope.Mappings, installation, mappedAppearanceAssets);
+            appearance = Ff7AppearanceSelection.Create(envelope.Ff8GuestsInFf7, installation, mappedAppearanceAssets);
+            BindFieldCostumes();
+        }
+    }
+
+    private void BindFieldCostumes()
+    {
+        if (appearance is Ff7AppearanceSelection.Selection selected)
+        {
+            selected.SetFieldCostumes(suspendedGuests.TryRead()?.Progression?.FieldContinuation?.Actors);
         }
     }
 
@@ -25,12 +34,16 @@ internal sealed partial class Ff7Scene
         CombinedSessionSave prepared = CrossoverSaveAdapter.WithMappings(CaptureTransferState(), CharacterMappingAssociations.Normalize(mappings));
         prepared.Validate();
         OriginGameplayProfile? profile = PrepareOriginGameplayProfile(prepared, suspendedGuests.TryRead());
+        if (!prepared.MappingsFor(SessionGame.Ff7, SessionGame.Ff9).SequenceEqual(envelope.MappingsFor(SessionGame.Ff7, SessionGame.Ff9)))
+        {
+            ReplaceCrossoverAppearance(prepared);
+        }
         envelope = prepared;
         ReplaceOriginGameplayProfile(profile);
         RefreshCharacterIdentity();
         appearance = selected;
-        renderer = null;
-        renderedGeneration = -1;
+        BindFieldCostumes();
+        ResetFieldRenderer();
         ResetInterpolationPresentation();
         ResetWorldPresentation();
     }

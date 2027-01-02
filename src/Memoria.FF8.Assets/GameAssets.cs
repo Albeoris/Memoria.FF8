@@ -30,6 +30,7 @@ public sealed partial class GameAssets : IDisposable
     private long nativeDrawPointGeneration = -1;
     private (long Generation, NativeEquipmentStatBonuses? Policy) equipmentStatPolicy = (-1, null);
     private (long Generation, NativeElementalDefenseTable? Policy) elementalDefensePolicy = (-1, null);
+    private (long Generation, BattleFormulaRules? Rules, ImmutableDictionary<int, byte>? Items) combatStatPolicy = (-1, null, null);
     private (long Generation, NativeDevourRules? Policy) devourPolicy = (-1, null);
     private NativeEncounterTables? nativeEncounterTables;
 
@@ -154,8 +155,17 @@ public sealed partial class GameAssets : IDisposable
             [<= 1, <= 1] and var flags => (flags[0] != 0, flags[1] != 0),
             _ => throw new InvalidDataException("Guardian Force field recovery requires two boolean values.")
         };
+        if (combatStatPolicy.Generation != generation)
+        {
+            BattleFormulaRules? rules = CombatFormulaResources.ReadRules(resources);
+            ImmutableDictionary<int, byte>? items = rules?.Revival?.Items == true ? BattleActionKernelReader.ReadRevivalItems(Read("main", "kernel.bin")) : null;
+            combatStatPolicy = (generation, rules, items);
+        }
         return definitions with
         {
+            EvasionRule = combatStatPolicy.Rules?.Evasion,
+            Revival = combatStatPolicy.Rules?.Revival,
+            RevivalItems = combatStatPolicy.Items,
             SuppressGuardianRestRecovery = !rest,
             SuppressGuardianWalkingRecovery = !walking,
             FieldMagicRevivalDivisor = magicRevivalDivisor,
@@ -249,7 +259,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return nativeShopDefinitions;
         }
-        return nativeShopDefinitions = NativeShopDefinitionReader.Read(ReadNativeMemory(), Read("menu", "shop.bin"), Read("menu", "price.bin"), Read("main", "kernel.bin"), resources.Source.Language);
+        return nativeShopDefinitions = NativeShopDefinitionReader.Read(ReadNativeMemory(), Read("menu", "shop.bin"), Read("menu", "price.bin"), Read("main", "kernel.bin"), resources.TextLanguage(new("main/kernel.bin")));
     }
 
     public NativeWeaponRecipes ReadNewGameWeaponRecipes()
@@ -267,7 +277,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return nativeWeaponShopDefinitions;
         }
-        return nativeWeaponShopDefinitions = NativeWeaponShopDefinitionReader.Read(ReadNativeMemory(), Read("main", "kernel.bin"), Read("menu", "mwepon.bin"), Read("menu", "mwepon.msg"), resources.Source.Language);
+        return nativeWeaponShopDefinitions = NativeWeaponShopDefinitionReader.Read(ReadNativeMemory(), Read("main", "kernel.bin"), Read("menu", "mwepon.bin"), Read("menu", "mwepon.msg"), resources.TextLanguage(new("main/kernel.bin")), Read("menu", "mitem.bin"));
     }
 
     public NativeShotAvailabilityState ReadNewGameShotAvailability()
@@ -384,7 +394,7 @@ public sealed partial class GameAssets : IDisposable
         byte[] encounterRates = Read(archivePath, name + ".rat");
         byte[] encounterTable = Read(archivePath, name + ".mrt");
         byte[]? movieMask = information.Length == 676 && information[14] == 1 ? Read(archivePath, name + ".msk") : null;
-        string[] fieldMessages = MsdFile.Read(messages, NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray();
+        string[] fieldMessages = MsdFile.Read(messages, NativeTextEncoding.CreateField(resources.TextLanguage(new($"field/{name}/{name}.msd")), name)).Texts.ToArray();
         FieldScriptResources? scriptResources = ReadFieldScriptResources(name, program, messages);
         scriptResources?.Apply(fieldMessages);
         FieldAssets result = new(fieldId, name, program, fieldMessages, tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash, ScriptBindings = scriptResources?.Bindings, ScriptActors = scriptResources?.Actors ?? [] };

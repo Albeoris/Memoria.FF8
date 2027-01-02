@@ -1,0 +1,10 @@
+[
+  {
+    "id": "ff7-russian-ffrtt",
+    "version": "1.3.6",
+    "sha256": "6b987663eb8cf45abde9a75ca2bb564c3e676888cf26c77b195307ed77d9e68e",
+    "offers": [
+      { "locale": "ru", "label": "FFRTT", "option": "ru", "nativeVariants": [{ "edition": "FFVII", "language": "en" }] }
+    ]
+  }
+]

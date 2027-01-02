@@ -37,9 +37,9 @@ public sealed partial class Ff7FieldHost
         {
             throw new NotSupportedException("The native shop index is outside the recognized executable directory.");
         }
-        if (command.Mode == 7 && command.Parameter != 0)
+        if (command.Mode == 7)
         {
-            throw new NotSupportedException($"FFVII party selector parameter {command.Parameter} requires its native roster contract.");
+            _ = Ff7StoryPartySelection.Read(command.Parameter);
         }
         Ff7Menu menu = new(requestId, command.Mode, command.Parameter, Shop: command.Mode == 8 ? new(requestId, command.Parameter) : null);
         if (command.Mode == 14)
@@ -158,17 +158,11 @@ public sealed partial class Ff7Session
     public bool CompleteStoryPartyMenu(long requestId, IReadOnlyList<int> members)
     {
         ArgumentNullException.ThrowIfNull(members);
-        if (Host.Process.Menu is not { Mode: 7, Parameter: 0, Completed: false } menu || menu.RequestId != requestId || Host.Process.GlobalCommand != Ff7GlobalCommand.Menu || Host.Process.GlobalRequestId != requestId)
+        if (Host.Process.Menu is not { Mode: 7, Completed: false } menu || menu.RequestId != requestId || Host.Process.GlobalCommand != Ff7GlobalCommand.Menu || Host.Process.GlobalRequestId != requestId)
         {
             return false;
         }
-        if (members.Count != 3 || members.Distinct().Count() != 3 || members.Any(id => (uint)id > 8))
-        {
-            return false;
-        }
-        int selected = members.Aggregate(0, (mask, id) => mask | 1 << id);
-        int active = Progress.Party.Where(id => id != 255).Aggregate(0, (mask, id) => mask | 1 << id);
-        if ((selected & ~Progress.AvailableCharacters) != 0 || (selected & Progress.LockedCharacters & ~active) != 0 || Progress.Party.Where((id, index) => id != 255 && (Progress.LockedCharacters & 1 << id) != 0 && members[index] != id).Any())
+        if (!Ff7StoryPartySelection.Read(menu.Parameter).Accepts(Progress, members))
         {
             return false;
         }

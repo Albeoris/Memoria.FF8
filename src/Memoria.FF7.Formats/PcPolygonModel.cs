@@ -17,8 +17,9 @@ public sealed record PcPolygonModel(IReadOnlyList<Vector3> Vertices, IReadOnlyLi
         return RenderStates is OwnedRenderStates owned ? owned.Decoded[index] : PcRenderState.Read(RenderStates[index].Span);
     }
 
-    public static PcPolygonModel Read(ReadOnlySpan<byte> source, int maximumBytes = 64 * 1024 * 1024)
+    public static PcPolygonModel Read(ReadOnlySpan<byte> source, int maximumBytes = 64 * 1024 * 1024, int vertexScale = 1)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(vertexScale);
         if (source.Length > maximumBytes)
         {
             throw new InvalidDataException("FF7 P model exceeds its byte limit.");
@@ -43,7 +44,7 @@ public sealed record PcPolygonModel(IReadOnlyList<Vector3> Vertices, IReadOnlyLi
         Vector3[] vertices = new Vector3[counts[0]];
         for (int i = 0; i < vertices.Length; i++)
         {
-            vertices[i] = cursor.VectorFloat();
+            vertices[i] = cursor.VectorFloat() * vertexScale;
         }
         Vector3[] normals = new Vector3[counts[1]];
         for (int i = 0; i < normals.Length; i++)

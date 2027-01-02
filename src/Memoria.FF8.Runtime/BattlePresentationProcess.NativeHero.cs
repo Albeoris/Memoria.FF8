@@ -28,10 +28,18 @@ public sealed partial class BattlePresentationProcess
         uint? fanTemporary = null;
         int? nextFanIndex = null;
         bool commonFrame = graphics.EntryLifecycle == 4 && nativePreRootStack is not null;
-        NativeBattleHeroStackInput stack = new(commonFrame ? memory.ExecutionStack : null, FrameCallback, null, commonFrame ? memory.HeroCrtStack : null)
+        NativeBattleHeroStackInput stack;
+        if (commonFrame && memory.ExecutionStack is null && memory.HeroCrtStack is null)
         {
-            ResolveCurrentWord = initialized => initialized ? null : ReadNativeCurrentStackOperand().Bytes
-        };
+            stack = NativeBattleHeroStackInput.ForManagedFrame(FrameCallback, ReadNativeCurrentStackOperand().Bytes, frame.Profile);
+        }
+        else
+        {
+            stack = new(commonFrame ? memory.ExecutionStack : null, FrameCallback, null, commonFrame ? memory.HeroCrtStack : null)
+            {
+                ResolveCurrentWord = initialized => initialized ? null : ReadNativeCurrentStackOperand().Bytes
+            };
+        }
         NativeBattleHeroInputs inputs = new(nativeActionPackets, actor => graphics.ActorModels.Get(actor), Anchor571400, stack, Execute) { ObserveAnchor571400 = ObserveAnchor, CapturePresentation = true };
         frame = NativeBattleHeroController.Advance(frame, resources, inputs);
         if (fanTemporary is not null || nextFanIndex is not null)

@@ -43,7 +43,7 @@ public sealed partial class BattleSession
         byte flags = nativeScriptState.ShotFlagsAfter ?? progress.Flags770;
         for (ushort action = 0; action < 8; action++)
         {
-            if ((flags & (1 << action)) != 0 || nativeItems.Any(stock => stock.ItemId == action + 101 && stock.Count != 0))
+            if (NativeBattleShotWidgetState.Offered(nativeItems, action, flags))
             {
                 yield return FindInstalledNativeAction(14, action);
             }
@@ -52,8 +52,7 @@ public sealed partial class BattleSession
 
     private short ShotTimer(BattleCombatant actor, int rawTimer)
     {
-        int bonus = definition.Tuning.ShotTimerWeapon is int weapon && actor.WeaponId == weapon ? definition.Tuning.ShotTimerRawBonus : 0;
-        return checked((short)(4 * (rawTimer + bonus)));
+        return NativeBattleShotWidgetState.Timer(definition.Tuning, actor.WeaponId, rawTimer);
     }
 
     private void BeginNativeShot(BattleCombatant actor, BattleCombatant target, BattleNativeAction action, byte crisis)
@@ -62,8 +61,8 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Shot invocation requires one process and all four original kernel29 timers.");
         }
-        NativeItemStock? ammo = nativeItems.FirstOrDefault(stock => stock.ItemId == action.ActionId + 101 && stock.Count != 0);
-        if (ammo is null)
+        byte ammo = NativeBattleShotWidgetState.Count(nativeItems, action.ActionId);
+        if (ammo == 0)
         {
             throw new InvalidOperationException("The selected Shot ammunition is exhausted.");
         }
@@ -72,17 +71,15 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Original Shot timer cannot be zero.");
         }
-        byte flags = (action.TargetFlags!.Value & 0x10) != 0 ? (byte)0x50 : (byte)0x40;
-            if (!CanSelectExpandedShotTarget(target) || definition.NativeShotAvailability is null)
-            {
-                throw new InvalidOperationException("Shot requires a living enemy and its installed ammunition owner.");
-            }
-            QueueExpandedShot(actor, target.Id, action, NativeLimitCallback.ShotOpening);
-            nativeShotProcesses.Add(actor.Id, new((byte)action.ActionId, SelectBattleTarget(target, eligibility: BattleTargetEligibility.Living), timer, timer, ammo.Count, BattleNativeShotPhase.Opening)
-            {
-                Ui = new(BattleTimedInputUiPhase.Opening)
-            });
-            return;
+        if (!CanSelectExpandedShotTarget(target) || definition.NativeShotAvailability is null)
+        {
+            throw new InvalidOperationException("Shot requires a living enemy and its installed ammunition owner.");
+        }
+        QueueExpandedShot(actor, target.Id, action, NativeLimitCallback.ShotOpening);
+        nativeShotProcesses.Add(actor.Id, new((byte)action.ActionId, SelectBattleTarget(target, eligibility: BattleTargetEligibility.Living), timer, timer, ammo, BattleNativeShotPhase.Opening)
+        {
+            Ui = new(BattleTimedInputUiPhase.Opening)
+        });
     }
 
     public bool TriggerNativeShot(string actorId)
@@ -165,7 +162,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Saved Shot process lacks its original host's target owner.");
         }
-        if (nativeItems.Where(stock => stock.ItemId == state.ActionId + 101).Sum(stock => stock.Count) != state.RemainingAmmo)
+        if (nativeItems.Where(stock => stock.ItemId == NativeBattleShotWidgetState.Ammunition(state.ActionId)).Sum(stock => stock.Count) != state.RemainingAmmo)
         {
             throw new InvalidDataException("Saved expanded Shot ammunition differs from its inventory owner.");
         }

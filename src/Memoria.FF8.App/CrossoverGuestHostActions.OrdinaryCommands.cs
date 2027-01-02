@@ -5,13 +5,30 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestOrdinaryCommands
 {
-    public bool UsesWeaponAttack(ushort ability) => ability == CrossoverGuestAbilityCatalog.Key(28, 0);
+    public bool UsesWeaponAttack(ushort ability) => ability == CrossoverGuestAbilityCatalog.Key(28, 0) || ConsumesDarkness(ability);
+
+    public bool ConsumesDarkness(ushort ability) => ability == CrossoverGuestAbilityCatalog.Key(EngineGuardianAbilities.SightUnseeingCommand, 0);
+
+    private static bool IsTaunt(ushort ability) => ability == CrossoverGuestAbilityCatalog.Key(EngineGuardianAbilities.TauntCommand, 0);
+
+    public bool HidesBehindAlly(int hitPoints, int maximumHp)
+    {
+        return hitPoints > 0 && BattleCombatant.IsBelowQuarterHitPointThreshold(hitPoints, maximumHp, encounter.InclusiveLowHitPointThreshold) &&
+            encounter.Working.HasEquippedPassive(kit.RecordRow, EngineGuardianAbilities.Hide);
+    }
 
     public bool PreservesOriginDefend(ushort ability) => (ability >> 8) == 254;
 
     public int ProjectTargetLevel(int currentLevel, byte power, int maximumLevel) => NativeBattleOrdinaryCommandRules.ProjectLevel(currentLevel, power, maximumLevel);
 
-    public string? ReadOrdinaryInvocationFailure(ushort ability) => ability >> 8 == 38 ? MiniMogUnavailableReason() : null;
+    public string? ReadOrdinaryInvocationFailure(ushort ability)
+    {
+        if (ConsumesDarkness(ability) && (host.Actors.Single(actor => actor.Actor.Slot == ActorSlot).Actor.Statuses & Ff7NativeBattleActionResolver.Darkness) == 0)
+        {
+            return "Sight Unseeing requires Blind.";
+        }
+        return ability >> 8 == 38 ? MiniMogUnavailableReason() : null;
+    }
 
     private string? MiniMogUnavailableReason()
     {
@@ -45,20 +62,38 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestOrdinar
         encounter.CurrentGil = encounter.Working.DreamEnabled ? gil with { PastGil = gil.PastGil - cost } : gil with { Gil = gil.Gil - cost };
     }
 
+    private byte? MoogleDanceLevel(ushort ability)
+    {
+        if (ability >> 8 == 38)
+        {
+            return encounter.PocketStation?.Level ?? throw new InvalidDataException("MiniMog lost its source PocketStation state.");
+        }
+        if (!IsGuardianForceAbility(ability))
+        {
+            return null;
+        }
+        CrossoverGuestAbility choice = ReadOriginAbilities().Single(entry => entry.Key == ability);
+        if (choice.NativeAction?.SummonEffect is not { Kind: GuardianEffectKind.MiniMog })
+        {
+            return null;
+        }
+        int level = choice.AbilityLevel ?? throw new InvalidDataException("A summoned Moogle Dance requires the active Guardian Force level.");
+        return (byte)Math.Clamp(level, 1, 100);
+    }
+
     public void ApplyOrdinaryContact(ushort ability, int targetSlot)
     {
-        if (ability >> 8 != 38 || encounter.GuestAt(targetSlot) is not { } recipient || (host.GetOriginSavedStatuses(targetSlot) & 1) != 0)
+        if (MoogleDanceLevel(ability) is not byte level || encounter.GuestAt(targetSlot) is not { } recipient || (host.GetOriginSavedStatuses(targetSlot) & 1) != 0)
         {
             return;
         }
-        NativePocketStationState pocket = encounter.PocketStation ?? throw new InvalidDataException("MiniMog lost its source PocketStation state.");
         NativeCharacterVitals vitals = encounter.Working;
         CrossoverGuestGuardianProgress progress = encounter.GuardianProgress;
-        foreach (int id in vitals.Records[recipient.kit.RecordRow].Junction.GuardianForceAssignments)
+        foreach (int id in vitals.Records[recipient.kit.RecordRow].Junction.GuardianForceAssignments.Where(vitals.IsGuardianAvailable))
         {
             ushort before = progress.GuardianHp(vitals, id);
             ushort maximum = vitals.Definitions.GuardianForceMaximum(id, vitals.GuardianForces[id]);
-            ushort hp = NativeBattleMiniMogRules.RecoverGuardian(before, maximum, pocket.Level);
+            ushort hp = NativeBattleMiniMogRules.RecoverGuardian(before, maximum, level);
             if (hp != before)
             {
                 progress = progress.WithGuardianHp(vitals, id, hp);
@@ -67,10 +102,21 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestOrdinar
         encounter.GuardianProgress = progress;
     }
 
-    public string? ReadOrdinaryCompletionMessage(ushort ability) => ability >> 8 == 38 ? assets.ReadNativeGlobalBattleMessages()[54] : null;
+    public string? ReadOrdinaryCompletionMessage(ushort ability) => MoogleDanceLevel(ability).HasValue ? assets.ReadNativeGlobalBattleMessages()[54] : null;
+
+    internal bool BloodMagicEquipped => encounter.Working.HasEquippedCommand(kit.RecordRow, EngineGuardianAbilities.BloodMagic);
+
+    private bool UsesBloodMagic(ushort ability)
+    {
+        return BloodMagicEquipped && !angelWingCast && !IsDrawCast(ability) && kit.Spells.Any(spell => spell.ActionId == ability);
+    }
 
     public Ff7BattleGuestCompletionCost CompletionCost(ushort ability, int currentHp, int maximumHp)
     {
+        if (UsesBloodMagic(ability))
+        {
+            return new(BattleBloodMagic.Cost(maximumHp));
+        }
         return (ability >> 8) switch
         {
             28 => new(NativeBattleOrdinaryCommandRules.DarksideCost(maximumHp)),

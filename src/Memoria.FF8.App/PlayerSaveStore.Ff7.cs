@@ -10,19 +10,19 @@ internal sealed partial class PlayerSaveStore
     private readonly string? ff7ResourceLanguage;
     private readonly string? legacyDirectory;
     internal SessionGame Game { get; }
-    internal int MaximumSlot => Game == SessionGame.Ff7 ? MemoriaSlotCount + 150 : TotalSlotCount;
+    internal int MaximumSlot => Game is SessionGame.Ff7 or SessionGame.Ff9 ? MemoriaSlotCount + 150 : TotalSlotCount;
     internal bool IsOriginalSlot(int slot) => slot > MemoriaSlotCount && slot <= MaximumSlot;
 
     internal int BankSize(int bank)
     {
         ValidateBank(bank);
-        return Game == SessionGame.Ff7 && bank > 0 ? 75 : GetBankSlotCount(bank);
+        return Game is SessionGame.Ff7 or SessionGame.Ff9 && bank > 0 ? 75 : GetBankSlotCount(bank);
     }
 
     internal int FirstSlot(int bank)
     {
         ValidateBank(bank);
-        return Game == SessionGame.Ff7 && bank > 0 ? MemoriaSlotCount + (bank - 1) * 75 + 1 : GetFirstSlot(bank);
+        return Game is SessionGame.Ff7 or SessionGame.Ff9 && bank > 0 ? MemoriaSlotCount + (bank - 1) * 75 + 1 : GetFirstSlot(bank);
     }
 
     internal string SlotLabel(int slot)
@@ -30,6 +30,10 @@ internal sealed partial class PlayerSaveStore
         if (GetAutoSaveKind(slot) is { } kind)
         {
             return AutoSaveLabel(kind);
+        }
+        if (Game == SessionGame.Ff9)
+        {
+            return slot <= 0 ? "FFIX Quick Save" : slot <= MemoriaSlotCount ? $"FFIX Memoria, Slot {slot:00}" : $"ORIGINAL FFIX {Ff9Address(slot).Bank + 1:00}, Slot {Ff9Address(slot).Index + 1:00}";
         }
         if (Game != SessionGame.Ff7)
         {
@@ -66,7 +70,9 @@ internal sealed partial class PlayerSaveStore
         return Path.Combine(folder, $"save{(slot - MemoriaSlotCount - 1) / 15:00}.ff7");
     }
 
-    private Ff7Installation Ff7Installation => Memoria.FF7.Resources.Ff7Installation.Discover(gameDirectory ?? throw new InvalidOperationException("Select the FINAL FANTASY VII installation first."), ff7ResourceLanguage);
+    internal Func<Ff7Installation>? ResolveFf7Installation { get; init; }
+
+    private Ff7Installation Ff7Installation => ResolveFf7Installation?.Invoke() ?? Memoria.FF7.Resources.Ff7Installation.Discover(gameDirectory ?? throw new InvalidOperationException("Select the FINAL FANTASY VII installation first."), ff7ResourceLanguage);
 
     internal CombinedSessionSave LoadFf7(int slot)
     {
@@ -78,11 +84,7 @@ internal sealed partial class PlayerSaveStore
             return new CombinedSessionSave { ActiveGame = SessionGame.Ff7, Ff7 = Ff7NativeSaveCodec.Import(native, Ff7Installation) };
         }
         CombinedSessionSave saved = CrossoverSaveAdapter.ReadEnvelope(path) ?? throw new InvalidDataException("This is not an FFVII save.");
-        if (saved.ActiveGame != SessionGame.Ff7)
-        {
-            throw new InvalidDataException("Switch to the FFVIII world before loading FFVIII saves.");
-        }
-        return saved;
+        return CrossoverSaveAdapter.SelectWorld(saved, SessionGame.Ff7);
     }
 
     internal void SaveFf7(int slot, CombinedSessionSave saved)
@@ -110,7 +112,7 @@ internal sealed partial class PlayerSaveStore
             entries.TryRemove(path, out _);
             return;
         }
-        List<QuickSaveFile> files = FindQuickSaves();
+        List<QuickSaveFile> files = FindQuickSaves(ownedOnly: true);
         int sequence = files.Where(file => file.Slot != int.MinValue).Select(file => -file.Slot).DefaultIfEmpty(0).Max();
         if (sequence == int.MaxValue)
         {
@@ -304,12 +306,21 @@ internal sealed partial class PlayerSaveStore
         throw new InvalidOperationException("The quick save sequence is exhausted.");
     }
 
-    private bool IsCurrentWorldSave(string path)
+    private bool MatchesWorld(CombinedSessionSave? saved)
+    {
+        if (Game == SessionGame.Ff7)
+        {
+            return saved?.Ff7 != null;
+        }
+        return saved == null || saved.HasWorld(Game) && saved.Ff8PayloadFormat == CrossoverSaveAdapter.Ff8Codec;
+    }
+
+    private bool IsCurrentWorldSave(string path, bool ownedOnly = false)
     {
         try
         {
             CombinedSessionSave? saved = CrossoverSaveAdapter.ReadEnvelope(path);
-            return Game == SessionGame.Ff7 ? saved?.ActiveGame == SessionGame.Ff7 : saved?.ActiveGame != SessionGame.Ff7 || CrossoverSaveAdapter.HasCompletedFf8(saved);
+            return MatchesWorld(saved) && (!ownedOnly || IsInDirectory(path, directory) || saved?.ActiveGame == Game);
         }
         catch (Exception error) when (IsUnavailable(error))
         {

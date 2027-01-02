@@ -5,6 +5,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class WorldMapScene
 {
+    internal IFieldRecoveryTargets? OtherRecoveryTargets { get; set; }
     internal Func<bool>? PreserveOtherGuardianCompatibility { get; set; }
 
     public PlayerActionResult UseFieldItem(PlayerAction action, NativeFieldItem item, Func<NativeCharacterVitals, int, BattleNativePlayerStatRules> statRules, byte? blueMagicLearningCost = null)
@@ -20,7 +21,7 @@ internal sealed partial class WorldMapScene
         NativeCharacterVitals vitals = session.State.CharacterVitals ?? throw new NotSupportedException("World item use requires authentic saved characters.");
         NativeEconomy economy = session.State.Economy ?? throw new NotSupportedException("World item use requires authentic saved inventory.");
         NativeInputConfiguration input = session.State.InputConfiguration ?? throw new NotSupportedException("World items require the actual saved menu context flags.");
-        NativeFieldItemContext context = new(NativeFieldItemContext.AllowsRest(session.State.Scene, null), (byte)(input.Options >> 24)) { PreserveOtherGuardianCompatibility = PreserveOtherGuardianCompatibility?.Invoke() == true };
+        NativeFieldItemContext context = new(NativeFieldItemContext.AllowsRest(session.State.Scene, null), (byte)(input.Options >> 24)) { OtherTargets = OtherRecoveryTargets, PreserveOtherGuardianCompatibility = PreserveOtherGuardianCompatibility?.Invoke() == true };
         NativeLimitProgress? progress = null;
         (NativeCharacterVitals Vitals, NativeEconomy Economy, bool Changed) next;
         if (item.Type == 19)

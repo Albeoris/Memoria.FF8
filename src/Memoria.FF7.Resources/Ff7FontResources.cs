@@ -7,8 +7,10 @@ public sealed record Ff7FontResources(TimTexture Atlas, ReadOnlyMemory<byte> Met
 {
     public const int LineHeight = 16;
     public const int FixedAdvance = 13;
+    public const int WesternPageSize = 256;
     private static readonly int[] JapaneseBankOffsets = [0, 231, 441, 672, 882, 1092, 1302];
     private Func<int, PcTexture>? readJapaneseAtlas;
+    private Func<string, int, PcTextureImage?>? readExternalImage;
 
     public bool Japanese => readJapaneseAtlas is not null;
 
@@ -51,10 +53,9 @@ public sealed record Ff7FontResources(TimTexture Atlas, ReadOnlyMemory<byte> Met
         Ff7FontResources resources = new(atlas, window[2].Data);
         if (installation.Language == "ja")
         {
-            string path = installation.GetRequired(Ff7ResourceRole.MenuArchive).Path;
             resources.readJapaneseAtlas = bank =>
             {
-                using LgpArchive archive = LgpArchive.Open(path);
+                using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.MenuArchive);
                 PcTexture texture = PcTexture.Read(archive.ReadEntry(archive.Find($"jafont_{bank + 1}.tex").Single()));
                 if (texture is not { Width: 1024, Height: 1024, BytesPerPixel: 4 })
                 {
@@ -63,7 +64,22 @@ public sealed record Ff7FontResources(TimTexture Atlas, ReadOnlyMemory<byte> Met
                 return texture;
             };
         }
+        else
+        {
+            resources.readExternalImage = installation.GetExternalImage;
+        }
         return resources;
+    }
+
+    /// <summary>The western field font uses the two halves of the double-size USFONT_L page.</summary>
+    public PcTextureImage? ReadWesternPage(bool right, int palette)
+    {
+        PcTextureImage? page = readExternalImage?.Invoke(right ? "menu/usfont_b_l" : "menu/usfont_a_l", palette);
+        if (page is not null && (page.Width < WesternPageSize || page.Width != page.Height || page.Width % WesternPageSize != 0))
+        {
+            throw new InvalidDataException("A western FFVII field font page requires an integral multiple of its 256 by 256 atlas.");
+        }
+        return page;
     }
 
     public PcTexture ReadJapaneseAtlas(int bank)

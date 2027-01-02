@@ -8,7 +8,7 @@ public sealed partial class ModRuntime
     public const string MemoriaPackageId = "Memoria";
     public const string Ff7EnemyIntegrationPackageId = "Memoria/FF7EnemyIntegration";
     internal const string MemoriaSettingsFile = "memoria-settings.json";
-    private const string Ff7BridgeLockReason = "The transition from FFVIII enables FFVII Enemy Integration in Automatic mode.";
+    private const string Ff7BridgeLockReason = "FFVIII guests and automatic integration after travel from FFVIII require this component.";
     private const string ComponentBehavior = "component";
     private const string SettingsGroupPrefix = "Memoria:";
     private static IReadOnlyList<OfficialModComponent> MemoriaComponents { get; } = OfficialModCatalog.SeedComponents.Select(component => component.Id == OfficialModCatalog.GirlNextDoor.Id ? OfficialModCatalog.LegacyGirlNextDoor : component).ToArray();

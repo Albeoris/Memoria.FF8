@@ -60,7 +60,7 @@ public sealed class EditorDesktopTests
         try
         {
             EditorProfiles profiles = new(configuration.FullName);
-            profiles.Save([new(Guid.NewGuid(), "Контрольный вход", 226, State: new(17, [0], new Dictionary<int, int> { [434] = 0 }, Spawn: new(186, new(1234, 76, -242), 192)))]);
+            profiles.Save(new(Guid.NewGuid(), "Контрольный вход", 226, State: new(17, [0], new Dictionary<int, int> { [434] = 0 }, Spawn: new(186, new(1234, 76, -242), 192))));
             using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
             ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
             {
@@ -334,7 +334,7 @@ public sealed class EditorDesktopTests
         try
         {
             EditorProfiles profiles = new(configuration.FullName);
-            profiles.Save([new(Guid.NewGuid(), "Коридор второго этажа", 142, State: new(620, [0], new Dictionary<int, int> { [435] = 0, [1024] = 2, [1028] = 0 }))]);
+            profiles.Save(new(Guid.NewGuid(), "Коридор второго этажа", 142, State: new(620, [0], new Dictionary<int, int> { [435] = 0, [1024] = 2, [1028] = 0 })));
             using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
             ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
             {

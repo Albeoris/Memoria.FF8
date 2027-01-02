@@ -31,6 +31,28 @@ public sealed class ObelLakeWorldTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Loading_the_completed_quest_publishes_Obel_Lake_to_a_fresh_local_profile()
+    {
+        string directory = TestResources.GameDirectory;
+        string path = TestResources.FixturePath("App.Tests.ObelLakeWorldTests.Complete");
+        var session = new GameSession(PlayerStateLoader.Load(path, directory));
+        using var world = new GameWorld(session, directory, validateWorldPresentation: false);
+        world.EnsureField();
+        Assert.True(world.Apply(new(PlayerActionKind.Wait)).Accepted);
+        session.ObserveOriginalAchievements(nativeLanguage12: false);
+        session.AcknowledgeOriginalAchievementObservations(session.State.PendingOriginalAchievementObservations);
+        session.Restore(session.State);
+
+        AchievementId id = OriginalAchievementCatalog.Id("obel_lake");
+        using var service = new AchievementService(OriginalAchievementCatalog.CreateRegistry(), new FileAchievementRepository(TestResources.ArtifactFile("obel-lake-achievements.json")));
+        session.CaptureAchievementOwner = service.CaptureOwner;
+        Assert.False(service.Get(id).Unlocked);
+        session.ObserveOriginalAchievements(nativeLanguage12: false);
+        service.RecordBatch(session.State.PendingOriginalAchievementObservations);
+        Assert.True(service.Get(id).Unlocked);
+    }
+
+    [Fact]
     public void Saved_world_completes_the_Obel_Lake_quest()
     {
         string directory = TestResources.GameDirectory;

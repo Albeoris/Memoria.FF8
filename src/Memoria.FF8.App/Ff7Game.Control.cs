@@ -15,12 +15,14 @@ internal sealed partial class Ff7Game
 
     private void RestoreStandalone(CombinedSessionSave saved)
     {
-        saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(CrossoverSaveAdapter.NormalizeMappings(saved));
-        if (saved.Mappings.Length > 0)
+        saved = CrossoverSaveAdapter.NormalizeMappings(saved);
+        GameInstallationCheck.CheckFf7Save(launchOptions, saved);
+        saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved);
+        if (saved.Ff8GuestsInFf7.Length > 0)
         {
-            controlAppearanceAssets ??= new Memoria.FF8.Assets.GameAssets(launchOptions!.GameDirectory);
+            controlAppearanceAssets ??= new Memoria.FF8.Assets.GameAssets(launchOptions.GameDirectory);
         }
-        Memoria.FF8.Rendering.IFf7ActorAppearance? selected = Ff7AppearanceSelection.Create(saved.Mappings, installation, controlAppearanceAssets);
+        Memoria.FF8.Rendering.IFf7ActorAppearance? selected = Ff7AppearanceSelection.Create(saved.Ff8GuestsInFf7, installation, controlAppearanceAssets);
         scene.Continue(saved);
         scene.SetAppearance(saved.Mappings, selected);
     }
@@ -45,13 +47,13 @@ internal sealed partial class Ff7Game
         {
             case "world-switch":
             case "world-open":
-                OpenWorldSwitchMapping(scene.Capture());
+                scene.RequestWorldSwitch();
                 return new { Open = mappingMenu is not null };
             case "world-ui":
                 (mappingMenu ?? throw new InvalidOperationException("Open the world setup first.")).Apply(Enum.Parse<Memoria.FF8.GameUi.MenuInput>(request.Name ?? throw new ArgumentException("A menu input name is required."), true));
                 return new { Open = mappingMenu is not null };
             case "status":
-                return new { Game = "FFVII", Field = scene.Session?.Field.Name, Tick = scene.Session?.Host.Process.Tick, scene.CanSave, scene.Error, Process = scene.Session?.Host.Process, World = scene.Session?.World?.Process, Progress = scene.Session?.Progress, Battle = scene.Session?.Battle?.Capture() };
+                return new { Game = "FFVII", Opening = scene.OpeningStage.ToString(), Field = scene.Session?.Field.Name, Tick = scene.Session?.Host.Process.Tick, scene.CanSave, scene.Error, Process = scene.Session?.Host.Process, World = scene.Session?.World?.Process, Progress = scene.Session?.Progress, Battle = scene.Session?.Battle?.Capture() };
             case "autoplay":
                 scene.ApplyAutoPlayCommand(request.Name ?? "start");
                 return new { scene.AutoPlayStatus };
@@ -73,11 +75,18 @@ internal sealed partial class Ff7Game
                     "Original" => [],
                     _ => throw new ArgumentException("Name must be Squall or Original.")
                 };
-                controlAppearanceAssets ??= new Memoria.FF8.Assets.GameAssets(launchOptions!.GameDirectory);
-                scene.SetAppearance(mappings, Ff7AppearanceSelection.Create(mappings, installation, controlAppearanceAssets));
+                CharacterAppearanceMapping[] existing = scene.CaptureWorldState().Mappings;
+                mappings = CharacterMappingAssociations.Normalize(existing.Where(mapping => mapping.StoryGame != SessionGame.Ff7 || mapping.StoryCharacter != 0).Concat(mappings));
+                CharacterAppearanceMapping[] eight = mappings.Where(mapping => mapping.StoryGame == SessionGame.Ff7 && mapping.AppearanceGame == SessionGame.Ff8).ToArray();
+                if (eight.Length > 0)
+                {
+                    string directory = GameInstallationCheck.RequireFf8(launchOptions, "This character mapping requires Final Fantasy VIII.");
+                    controlAppearanceAssets ??= new Memoria.FF8.Assets.GameAssets(directory);
+                }
+                scene.SetAppearance(mappings, Ff7AppearanceSelection.Create(eight, installation, controlAppearanceAssets));
                 return new { Mappings = mappings };
             case "step":
-                if (launchOptions?.ControlStep != true)
+                if (!launchOptions.ControlStep)
                 {
                     throw new InvalidOperationException("Explicit stepping requires --control-step.");
                 }
@@ -103,6 +112,7 @@ internal sealed partial class Ff7Game
                     CombinedSessionSave saved = CombinedSessionCodec.Read(source);
                     if (saved.Ff8Payload is { Length: > 0 })
                     {
+                        GameInstallationCheck.CheckFf7Save(launchOptions, saved);
                         throw new NotSupportedException("Use Continue from the title menu to load a save containing both worlds.");
                     }
                     RestoreStandalone(saved);

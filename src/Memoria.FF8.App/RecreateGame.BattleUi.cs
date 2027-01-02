@@ -239,7 +239,7 @@ internal sealed partial class RecreateGame
                 return;
             }
         }
-        battleHud!.AdvancePresentation(elapsed);
+        battleHud!.AdvancePresentation(elapsed, presentationElapsed);
         ObserveScanAuthoringDialogues(active);
         if (ActiveBattle is null || battleHud is null)
         {
@@ -253,8 +253,8 @@ internal sealed partial class RecreateGame
         }
         if (!options.ControlExclusive || options.IsDiagnosticGraphicalHost)
         {
-            battleHud.SetNativeCommandButtons(duelOwned ? (ushort)0 : keyboard.HeldFieldButtons);
-            active.SubmitNativeDuelInput(ReadDiagnosticDuelButtons(active, slotsOwned ? (ushort)0 : keyboard.HeldFieldButtons));
+            battleHud.SetNativeCommandButtons(duelOwned ? (ushort)0 : keyboard.HeldBattleCommandButtons);
+            active.SubmitNativeDuelInput(ReadDiagnosticDuelButtons(active, slotsOwned ? (ushort)0 : keyboard.HeldDuelButtons));
         }
         ObserveDiagnosticDuelUi(active);
         SynchronizeBattleAudio();
@@ -364,6 +364,7 @@ internal sealed partial class RecreateGame
             BeginDiagnosticBattleSoundPreparation(active);
             battleHudBindingSource = null;
             battleScene = preparedScene ?? new BattleScenePresentation(world is { } currentWorld && ReferenceEquals(currentWorld.Battle, active) ? currentWorld.BattleResources : PresentationBattleResources, active.ReadDefinition());
+            battleScene.AppearanceProvider = crossWorldAppearance;
             if (preparedScene is null && recordedBattle is null)
             {
                 BeginDirectBattleTexturePreparation(active, battleScene, world is { } textureWorld && ReferenceEquals(textureWorld.Battle, active) ? textureWorld.BattleResources : PresentationBattleResources);
@@ -378,6 +379,7 @@ internal sealed partial class RecreateGame
                 EnsureLiveMenuCatalog();
             }
             battleHud = new BattleHudController(active, (actor, target) => ApplyBattleCommand(new BattleInput(BattleInputKind.Attack, ActorId: actor, TargetId: target)), OpenBattleDebug, () => ApplyBattleCommand(new BattleInput(BattleInputKind.AdvanceTurn)), CompleteBattleResult, input => ApplyBattleCommand(input), () => debugBattle is null && world?.IsDiagnosticBattle != true && world?.IsEffectComponentPreview != true ? world!.PreviewBattleRewards() : null, ReadBattleRewardGuardianForceName, id => liveMenuCatalog?.ItemName(id) ?? $"Item {id}", id => liveMenuCatalog?.CardName(id) ?? $"Card {id}", world?.Events.Scene.Names);
+            battleHud.GuardianPortrait = id => session.State.CharacterVitals.GuardianPortraitId(id);
             battleHud.ConfigureResults(PresentationBattleResources.ReadNativeGlobalBattleMessages(), id => liveMenuCatalog?.ItemDescription(id) ?? "", id => liveMenuCatalog?.AbilityName(id) ?? $"Ability {id}", id => liveMenuCatalog?.MagicName(id) ?? $"Magic {id}", EffectiveUiLanguage);
             if (resourceHost is not null)
             {
@@ -390,6 +392,7 @@ internal sealed partial class RecreateGame
             battleHud.ExperienceCountSoundRequested += playing => fieldAudio?.SetBattleExperienceCountSound(playing);
             battleHud.SlotsSoundRequested += cue => fieldAudio?.PlayTripleTriadSound(cue);
             battleHud.NativeButtonBindingHint = keyboard.NativeButtonBindingPrompt;
+            battleHud.DuelButtonBindingHint = keyboard.DuelButtonBindingPrompt;
             slotsInputReleasePending = false;
             targetScanDismissal.Reset();
 
@@ -558,7 +561,7 @@ internal sealed partial class RecreateGame
                 GameWorld.ExecuteBattleCommand(debugBattle, input);
                 break;
             case BattleInputKind.Action:
-                debugBattle.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets);
+                debugBattle.QueueAction(input);
                 break;
             case BattleInputKind.AdvanceTurn:
                 debugBattle.AdvanceTurn();
@@ -673,7 +676,7 @@ internal sealed partial class RecreateGame
             currentVitals = session.State.CharacterVitals ?? throw new NotSupportedException("Battle laboratory requires the current native GF owner.");
             currentEconomy = session.State.Economy ?? throw new NotSupportedException("Battle laboratory requires the current native item owner.");
         }
-        BattleActionDefinition[] actions = BattlePartyProjection.CreateActions(currentVitals, PresentationBattleResources.ActionDefinitions);
+        BattleActionDefinition[] actions = BattlePartyProjection.CreateActions(currentVitals, PresentationBattleResources.ActionDefinitions, nativeActions: PresentationBattleResources.NativeActions, pocket: session.State.PocketStation);
         BattleStock[] items = currentEconomy.Items.Where(stock => stock.ItemId > 0 && stock.Count > 0).Select(stock => new BattleStock(stock.ItemId, stock.Count)).ToArray();
         BattleDefinition initial = BattleDebugDefaults.Create(currentParty, lastEnemy ?? catalog.Enemies.First(), stageId, world?.Battle, actions, items) with { LimitProgress = session.State.LimitProgress, NativeShotAvailability = session.State.ShotAvailability, NativeSavedBattleFlags = session.State.SavedBattleFlags?.Value, NativeSavedBattleFlagsKnownMask = session.State.SavedBattleFlags?.EffectiveKnownMask ?? 0 };
         battleDebugPresets ??= new BattleDebugPresets(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "battle-presets.json"));

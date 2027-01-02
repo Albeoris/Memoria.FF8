@@ -89,6 +89,78 @@ public sealed class Ff7ModelTextureTests
         Assert.Same(capture.Images[0], capture.Images[4]);
     }
 
+    [Fact]
+    public void BillboardClutOutsideTheBoundPageSelectsTheFirstPalette()
+    {
+        byte[] header = Header();
+        BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xE0), 480);
+        uint[] first = [0xFFFF0000, .. new uint[15]];
+        uint[] second = [0xFF00FF00, .. new uint[15]];
+        PcTexture texture = new(1, 1, 1, [first, second], new byte[] { 0 }, header);
+        BattleBillboardQuad quad = new(0, 0, 0, 0, 0, 0, 0, 480 << 6, 1, 1);
+        Ff7BattleBillboardRenderer billboard = new([[quad, quad with { Clut = 479 << 6 }, quad with { Clut = 481 << 6 }, quad with { Clut = 482 << 6 }, quad with { Clut = 0x7A07 }]], [texture], _ => 0);
+        Capture capture = new();
+        billboard.Draw(capture, 0, new(0, 0, 500), 320, 240, 256);
+        Assert.Equal(10, capture.Images.Count);
+        Assert.Same(capture.Images[0], capture.Images[2]);
+        Assert.NotSame(capture.Images[0], capture.Images[4]);
+        Assert.Same(capture.Images[0], capture.Images[6]);
+        Assert.Same(capture.Images[0], capture.Images[8]);
+        Assert.Throws<InvalidDataException>(() => new Ff7BattleBillboardRenderer([[quad]], [texture], _ => 0, paletteOverride: 2));
+    }
+
+    [Fact]
+    public void BillboardEmptyFramesPreserveVisibleQuads()
+    {
+        BattleBillboardQuad empty = new(0, 0, 0, 0, 1, 0, 0, 0, 0, 0);
+        BattleBillboardQuad visible = empty with { U = 0, Width = 2, Height = 1 };
+        BattleBillboardQuad row = visible with { Height = 0 };
+        BattleBillboardQuad column = empty with { Height = 1 };
+        Ff7BattleBillboardRenderer billboard = new([[empty, row, column], [row, row, visible, visible, visible, empty]], [Indexed()], _ => 0);
+        Capture capture = new();
+        billboard.Draw(capture, 0, new(0, 0, 500), 320, 240, 256);
+        Assert.Empty(capture.Images);
+        billboard.Draw(capture, 1, new(0, 0, 500), 320, 240, 256);
+        Assert.Equal(6, capture.Images.Count);
+        Assert.Throws<InvalidDataException>(() => new Ff7BattleBillboardRenderer([[row with { U = 1 }]], [Indexed()], _ => 0));
+        Assert.Throws<InvalidDataException>(() => new Ff7BattleBillboardRenderer([[column with { Height = 2 }]], [Indexed()], _ => 0));
+        Assert.Throws<InvalidDataException>(() => new Ff7BattleBillboardRenderer([[visible with { U = 1 }]], [Indexed()], _ => 0));
+        Assert.Throws<InvalidDataException>(() => new Ff7BattleBillboardRenderer([[empty with { U = 3 }]], [Indexed()], _ => 0));
+    }
+
+    [Fact]
+    public void WarmBillboardDrawsDoNotAllocate()
+    {
+        BattleBillboardQuad quad = new(0, 0, 0, 0, 0, 0, 0, 0, 2, 1);
+        Ff7BattleBillboardRenderer billboard = new([[quad, quad]], [Indexed()], _ => 0);
+        Capture capture = new();
+        billboard.Draw(capture, 0, new(0, 0, 500), 320, 240, 256);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 0; frame < 4096; frame++)
+        {
+            capture.Vertices.Clear();
+            capture.Images.Clear();
+            billboard.Draw(capture, 0, new(0, 0, 500), 320, 240, 256);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, allocated);
+        Assert.Equal(12, capture.Vertices.Count);
+    }
+
+    [Fact]
+    public void LargerBillboardImageKeepsTheOriginalTextureCoordinates()
+    {
+        PcTexture texture = Indexed();
+        PcTexture modded = texture with { ExternalImage = palette => palette == 0 ? new PcTextureImage(8, 4, new uint[32]) : null };
+        BattleBillboardQuad quad = new(0, 0, 0, 0, 0, 0, 0, 0, 2, 1);
+        Capture original = new();
+        Capture selected = new();
+        new Ff7BattleBillboardRenderer([[quad]], [texture], _ => 0).Draw(original, 0, new(0, 0, 500), 320, 240, 256);
+        new Ff7BattleBillboardRenderer([[quad]], [modded], _ => 0).Draw(selected, 0, new(0, 0, 500), 320, 240, 256);
+        Assert.Equal(8, selected.Images[0].Width);
+        Assert.Equal(original.Vertices, selected.Vertices);
+    }
+
     private static PcTexture Indexed()
     {
         uint[] colors = [0xFF010203, 0x7F112233, .. new uint[14]];
@@ -108,6 +180,7 @@ public sealed class Ff7ModelTextureTests
     private sealed class Capture : ITriangleRenderer
     {
         public List<PixelImage> Images { get; } = [];
+        public List<TriangleVertex> Vertices { get; } = [];
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
@@ -115,7 +188,10 @@ public sealed class Ff7ModelTextureTests
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
-            Images.Add(Assert.IsType<PixelImage>(material.Texture));
+            Images.Add(material.Texture ?? throw new InvalidOperationException("Billboard has no texture."));
+            Vertices.Add(a);
+            Vertices.Add(b);
+            Vertices.Add(c);
         }
 
         public void End()

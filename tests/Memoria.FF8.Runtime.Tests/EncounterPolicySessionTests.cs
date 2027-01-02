@@ -137,6 +137,39 @@ public sealed class EncounterPolicySessionTests
         AssertReflectedInvocation(restored);
     }
 
+    [Theory]
+    [InlineData((byte)2, (byte)10, (byte)1, false, 0, true)]
+    [InlineData((byte)2, (byte)10, (byte)2, false, 1, false)]
+    [InlineData((byte)2, (byte)10, (byte)2, true, 0, true)]
+    [InlineData((byte)2, (byte)10, (byte)0, true, 0, false)]
+    [InlineData((byte)2, (byte)0, (byte)1, false, 0, false)]
+    [InlineData((byte)3, (byte)10, (byte)1, false, 0, false)]
+    public void ReflectedChargesCountOnlyDamagingReturns(byte type, byte power, byte charges, bool doubleActive, byte spent, bool broken)
+    {
+        BattleDefinition source = Create(doubleActive, reflect: true).ReadDefinition();
+        BattleNativeAction[] spells = source.NativeActions.Select(spell => spell with { AttackType = type, Power = power }).ToArray();
+        BattleSession battle = CreateHosted(source with
+        {
+            NativeDamageStages = new(null, null, null, null) { BarrierLimits = new(null, null, charges) },
+            NativeActions = spells,
+            ActionDefinitions = [source.ActionDefinitions.Single() with { NativeAction = spells[0] }],
+            Combatants = source.Combatants.Select(actor => actor.IsPlayer ? actor : actor with { CurrentHp = 500 }).ToArray()
+        }, BattleAtbMode.Normal);
+        for (int callback = 0; callback < 40 && !battle.Events.Any(entry => entry.Kind == "Reflect"); callback++)
+        {
+            StepHosted(battle);
+        }
+        Assert.Equal(doubleActive ? 2 : 1, battle.Events.Count(entry => entry.Kind == "Reflect"));
+        BattleCombatant owner = battle.Combatants.Single(actor => actor.Id == "party");
+        Assert.Equal(spent, owner.NativeBarrierHits.Reflect);
+        Assert.Equal(broken, (owner.NativeStatus1 & 0x80) == 0);
+        BattleSession restored = battle.ForkForContinuation();
+        Assert.Equal(owner.NativeBarrierHits, restored.Combatants.Single(actor => actor.Id == "party").NativeBarrierHits);
+        StepHosted(battle);
+        StepHosted(restored);
+        Assert.Equal(battle.Events, restored.Events);
+    }
+
     [Fact]
     public void EnemyReflectedFreeMagicPacketSurvivesTheSharedInventorySnapshotValidator()
     {

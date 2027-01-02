@@ -7,7 +7,9 @@ public enum ModFormat
     Tonberry,
     Demaster,
     Junction,
-    Memoria
+    Memoria,
+    SeventhHeaven,
+    MemoriaIX
 }
 
 public enum ModEffectiveStatus
@@ -35,6 +37,9 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     public NativeModDescriptor? Descriptor { get; init; }
     public bool IsSettingsGroup { get; init; }
     public bool HasLocalization { get; init; }
+    public bool HasFf7Localization { get; init; }
+    public string? Ff7SourceLanguage { get; init; }
+    public string? Ff7TargetLanguage { get; init; }
     public bool IsLanguageProvider { get; init; }
     public bool HasLighting { get; init; }
     public bool HasFieldScene3D { get; init; }
@@ -47,11 +52,18 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     public bool UiAppearanceOnly { get; init; }
     public bool GuardianFormContentOnly { get; init; }
     public bool NativeGameplayContentOnly { get; init; }
+    internal bool HasFf7Gameplay { get; init; }
+    internal bool HasAdditionalFf8Content { get; init; }
     public int Priority { get; init; }
     public ModCompatibilityState? Compatibility { get; init; }
     internal IReadOnlyList<CompatibilityRelease> PinnedCompatibilityReleases { get; init; } = [];
     internal string? JunctionArchiveSha256 { get; init; }
     internal IReadOnlyList<string> CompatibilityReceiptRoots { get; init; } = [];
+    public bool MatchesCatalogEntry(RemoteModEntry entry)
+    {
+        return Format.IsCatalogPackage() && Format.CatalogSource() == entry.SourceId && JunctionMetadata?.Id == entry.Id;
+    }
+
     public JunctionManifestMetadata? JunctionMetadata { get; init; }
     public IReadOnlyList<JunctionHextDocument> JunctionHextDocuments { get; init; } = [];
     public IReadOnlyList<JunctionHextConflict> JunctionHextConflicts { get; init; } = [];
@@ -78,6 +90,8 @@ internal enum ModFileReadOptions
 
 public sealed class ModFile
 {
+    internal string? JunctionMember { get; init; }
+    internal SeventhHeavenCondition? Ff7Condition { get; init; }
     private readonly Func<byte[]>? readBytes;
     private readonly Action<Stream>? copyTo;
     private readonly Func<ModFileSegment?>? resolveFileSegment;

@@ -81,6 +81,12 @@
   <data name="Core.Ff7Title" xml:space="preserve">
     <value>Memoria — FINAL FANTASY VII (экспериментально)</value>
   </data>
+  <data name="Core.Ff9Choice" xml:space="preserve">
+    <value>FINAL FANTASY IX · Экспериментально</value>
+  </data>
+  <data name="Core.Ff9Title" xml:space="preserve">
+    <value>Memoria — FINAL FANTASY IX (экспериментально)</value>
+  </data>
   <data name="Core.Ff8FilesRequired" xml:space="preserve">
     <value>Выберите файлы английской версии Steam (2013) с FF8_EN.exe и Data/lang-en или Steam Remastered с main.zzz, other.zzz и FFVIII_EFIGS.dll. Поддержка Remastered частичная.</value>
   </data>
@@ -231,7 +237,7 @@ FFmpeg — отдельная сторонняя зависимость под �
     <value>{0} не сообщил действительную версию FFmpeg. Установите совместимую нативную пару {1} под LGPL.</value>
   </data>
   <data name="Core.GameChoiceHelp" xml:space="preserve">
-    <value>Выберите игру для запуска. Обе установки сохраняются.</value>
+    <value>Выберите игру для запуска. Memoria запоминает папку каждой игры.</value>
   </data>
   <data name="Core.GameInstallation" xml:space="preserve">
     <value>Установка игры</value>
@@ -981,14 +987,8 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Ff7.Scope" xml:space="preserve">
     <value>Режим отладки поддерживает начальный маршрут и сохранения Memoria для перехода между мирами. Оригинальные сохранения и полное прохождение не поддерживаются. Запустите FFVII и выберите новую игру или продолжение на оригинальном титульном экране.</value>
   </data>
-  <data name="Ff7.SelectFf8First" xml:space="preserve">
-    <value>Перед запуском общего движка выберите выше FINAL FANTASY VIII и укажите его установку.</value>
-  </data>
   <data name="Ff7.SelectInstallation" xml:space="preserve">
     <value>Выберите папку установки FINAL FANTASY VII</value>
-  </data>
-  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
-    <value>Общему движку также нужна установка FINAL FANTASY VIII. Выберите её выше перед запуском FFVII.</value>
   </data>
   <data name="Ff7.StartDebug" xml:space="preserve">
     <value>Запустить FFVII в режиме отладки</value>
@@ -1000,7 +1000,37 @@ Memoria запишет текущую игру в отдельное сохра�
     <value>Настроенные ресурсы недоступны: {0}</value>
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
-    <value>Чтобы сменить мир, воспользуйтесь меню отладки в разрешённой точке сохранения.</value>
+    <value>В FINAL FANTASY VII можно играть отдельно. Чтобы переключаться между мирами через меню отладки в точке сохранения, также укажите папку установки FINAL FANTASY VIII.</value>
+  </data>
+  <data name="Ff9.BrowseTitle" xml:space="preserve">
+    <value>Выберите установленные ресурсы FINAL FANTASY IX</value>
+  </data>
+  <data name="Ff9.Continue" xml:space="preserve">
+    <value>Продолжить с быстрого сохранения FFIX</value>
+  </data>
+  <data name="Ff9.Experimental" xml:space="preserve">
+    <value>ЭКСПЕРИМЕНТАЛЬНЫЙ РЕЖИМ</value>
+  </data>
+  <data name="Ff9.MissingResource" xml:space="preserve">
+    <value>В выбранной папке нет файла {0}. Выберите корневую папку установленной FFIX.</value>
+  </data>
+  <data name="Ff9.NewGameLanguage" xml:space="preserve">
+    <value>Язык новой игры</value>
+  </data>
+  <data name="Ff9.Platform" xml:space="preserve">
+    <value>Для запуска FFIX требуется Windows x64.</value>
+  </data>
+  <data name="Ff9.Requirements" xml:space="preserve">
+    <value>Выберите папку версии Steam с оригинальным 64-разрядным модулем боевых эффектов.</value>
+  </data>
+  <data name="Ff9.SaveError" xml:space="preserve">
+    <value>Не удалось прочитать быстрое сохранение FFIX. Чтобы начать новую игру, снимите флажок «Продолжить».</value>
+  </data>
+  <data name="Ff9.SaveHelp" xml:space="preserve">
+    <value>Сохраняйтесь вне боя. При продолжении загрузится язык сохранения. Новая игра заменит быстрое сохранение только при следующей записи.</value>
+  </data>
+  <data name="Ff9.Scope" xml:space="preserve">
+    <value>Доступно начало игры. Дальнейшее прохождение может быть неполным.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Обслуживание, {0}</value>
@@ -1499,6 +1529,9 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Mods.BrowseCustomLocation" xml:space="preserve">
     <value>Выбрать другую папку для установки модов</value>
   </data>
+  <data name="Mods.CalculatingChecksum" xml:space="preserve">
+    <value>Вычисление контрольной суммы</value>
+  </data>
   <data name="Mods.Cancel" xml:space="preserve">
     <value>Отмена</value>
   </data>
@@ -1668,6 +1701,9 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Mods.ExpandDetails" xml:space="preserve">
     <value>Развернуть сведения</value>
   </data>
+  <data name="Mods.ExtractingPackage" xml:space="preserve">
+    <value>Распаковка пакета</value>
+  </data>
   <data name="Mods.Failed" xml:space="preserve">
     <value>Ошибка</value>
   </data>
@@ -1763,9 +1799,6 @@ Memoria запишет текущую игру в отдельное сохра�
   </data>
   <data name="Mods.LanguageHelp" xml:space="preserve">
     <value>Выберите оригинальное издание или перевод для выбранной установки.</value>
-  </data>
-  <data name="Mods.LanguageJunctionBase" xml:space="preserve">
-    <value>Для пакетов Junction сейчас требуются данные английского издания Classic.</value>
   </data>
   <data name="Mods.LanguageKiB" xml:space="preserve">
     <value>{0:N1} КиБ</value>

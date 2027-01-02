@@ -56,7 +56,7 @@ internal sealed partial class MaintenanceStorage
             {
                 if (launcher is not null)
                 {
-                    foreach (string property in new[] { "ModelSourceDirectory" })
+                    foreach (string property in new[] { "ModelSourceDirectory", "Ff9GameDirectory" })
                     {
                         ProtectJsonPath(launcher.RootElement, property);
                     }
@@ -187,7 +187,7 @@ internal sealed partial class MaintenanceStorage
             }
         }
         foreach (string path in new[] { updateSaves, ErrorIncident.PendingRoot(paths.Reports), settingsOverride, mediaOverride, extractionOverride,
-            Environment.GetEnvironmentVariable("MEMORIA_FF8_MODEL_SOURCE_DIR"), Environment.GetEnvironmentVariable("MEMORIA_FF8_HOST_DIAGNOSTICS_DIRECTORY") }.OfType<string>())
+            Environment.GetEnvironmentVariable("MEMORIA_FF8_MODEL_SOURCE_DIR"), Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"), Environment.GetEnvironmentVariable("MEMORIA_FF8_HOST_DIAGNOSTICS_DIRECTORY") }.OfType<string>())
         {
             if (NormalizeOptional(path) is string full && !PathComparer.Equals(full, Normalize(paths.Configuration)) && !PathComparer.Equals(full, Normalize(paths.LegacyState)))
             {

@@ -19,11 +19,18 @@ public sealed class Ff7WorldTerrainAdapter(Ff7WorldTextureResources textures, bo
             retained = CreateGeometry(mesh, bridge);
             geometry.Add(mesh, retained);
         }
-        WorldTerrainView camera = new(view.NativeView, nativeOrigin, view.Focal, false) { Ff7 = new(view.CenterY, curvatureThreshold, bridgeAxis, view.OffsetX, underwater) };
+        Ff7WorldTerrainView projection = new(view.CenterY, curvatureThreshold, bridgeAxis, view.OffsetX, underwater);
+        WorldTerrainView camera = new(view.NativeView, nativeOrigin, view.Focal, false) { Ff7 = projection };
         foreach (TerrainRun run in retained.Runs)
         {
             PcTexture texture = textures.Read(run.TextureIndex, textureFrame(run.TextureIndex));
-            renderer.DrawTerrain(retained.Mesh, camera, Material(texture), run.Start, run.Count);
+            TriangleMaterial material = Material(texture);
+            WorldTerrainView runView = camera;
+            if (material.Texture is { } image && (image.Width != texture.Width || image.Height != texture.Height))
+            {
+                runView = camera with { Ff7 = projection with { NativeTextureSize = new(texture.Width, texture.Height) } };
+            }
+            renderer.DrawTerrain(retained.Mesh, runView, material, run.Start, run.Count);
         }
     }
 

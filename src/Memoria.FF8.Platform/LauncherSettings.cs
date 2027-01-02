@@ -14,6 +14,12 @@ public sealed record LauncherSettings(string? LastGameDirectory = null, bool Ach
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Ff7ResourceLanguage { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ff9GameDirectory { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ff9ResourceLanguage { get; init; }
+
     public GameLanguageChoice? LanguageChoiceFor(string installationDirectory)
     {
         return LanguageChoice is { } choice && ApplicationInstallation.ModPathComparer.Equals(choice.InstallationDirectory ?? LastGameDirectory, installationDirectory) ? choice : null;

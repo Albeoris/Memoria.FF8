@@ -42,13 +42,16 @@ public sealed partial class Ff7Session
         {
             throw new InvalidDataException("The snowboard module lost its native field request owner.");
         }
-        if (advanceClock)
+        if (!snowboard.Finished)
         {
-            AdvanceNominalClockCallbacks();
+            if (advanceClock)
+            {
+                AdvanceNominalClockCallbacks();
+            }
+            snowboard.Advance(snowboardHeld, snowboardPressed);
+            snowboardPressed = 0;
+            Host.AdvanceNativeMusicClock();
         }
-        snowboard.Advance(snowboardHeld, snowboardPressed);
-        snowboardPressed = 0;
-        Host.AdvanceNativeMusicClock();
         if (!snowboard.Finished)
         {
             return;

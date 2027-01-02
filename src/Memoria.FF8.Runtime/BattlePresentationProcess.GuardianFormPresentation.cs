@@ -220,7 +220,7 @@ public sealed partial class BattlePresentationProcess
             NativeCamera = NativeCamera! with { ForceCamera = true };
             graphics = EnterNativeCinematic(graphics);
             NativeEffectMemory = RequireWaterMemory().AssignReturnedTask(graphics.OriginalEffect!);
-            graphics = RegisterNativeGuardianBoost(graphics, nativeActionPackets.ReadHeader(context.Header).Action);
+            graphics = RegisterNativeGuardianBoost(graphics, nativeActionPackets.ReadHeader(context.Header));
             NativeGraphics = graphics;
             if (presentation.SkipRequested)
             {

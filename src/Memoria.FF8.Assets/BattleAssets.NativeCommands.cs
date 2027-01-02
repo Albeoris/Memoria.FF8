@@ -12,6 +12,10 @@ public sealed partial class BattleAssets
 
     public BattleNativeCommandBinding ReadNativeCommand(byte command)
     {
+        if (EngineGuardianAbilities.FindStandaloneCommand(command) is { } skill)
+        {
+            return new(command, skill.Name, 0x50, 0);
+        }
         if (command >= battleKernel.BattleCommands.Count)
         {
             throw new InvalidDataException("Saved battle command is outside the original kernel command table.");

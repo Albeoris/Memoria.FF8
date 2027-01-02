@@ -69,7 +69,7 @@ public sealed partial class GameAssets
         string name = RequireFieldResourceName(fieldId);
         byte[] program = ReadFieldProgram(fieldId);
         byte[] messages = Read($"field/{name}", name + ".msd");
-        return new(fieldId, name, resources.ResourceLanguage, program, messages) { ScriptActors = ReadFieldScriptResources(name, program, messages)?.Actors ?? [] };
+        return new(fieldId, name, resources.TextLanguage(new($"field/{name}/{name}.msd"), resources.ResourceLanguage), program, messages) { ScriptActors = ReadFieldScriptResources(name, program, messages)?.Actors ?? [] };
     }
 
     private FieldScriptResources? ReadFieldScriptResources(string field, byte[] program, byte[] messages)

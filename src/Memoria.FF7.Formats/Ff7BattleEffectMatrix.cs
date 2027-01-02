@@ -1,15 +1,21 @@
 namespace Memoria.FF7.Formats;
 
-internal static class Ff7BattleEffectMatrix
+internal static partial class Ff7BattleEffectMatrix
 {
     public static Ff7BattleSearchScopeBasis RotateXyz(BattleRotationWords rotation)
+    {
+        var (x, y, z) = RotateXyzAxes(rotation);
+        return new(new(x.X, x.Y, x.Z), new(y.X, y.Y, y.Z), new(z.X, z.Y, z.Z));
+    }
+
+    public static (Ff7BattleParticlePoint Right, Ff7BattleParticlePoint Up, Ff7BattleParticlePoint Forward) RotateXyzAxes(BattleRotationWords rotation)
     {
         (float sx, float cx) = Trig(rotation.X);
         (float sy, float cy) = Trig(rotation.Y);
         (float sz, float cz) = Trig(rotation.Z);
         float sxsy = (float)((double)sx * sy);
         float cxsy = (float)((double)cx * sy);
-        return new(
+        return (
             new(Word((float)((double)cy * cz)), Word((float)((double)sxsy * cz + (double)cx * sz)), Word((float)(-(double)cxsy * cz + (double)sx * sz))),
             new(Word((float)(-(double)cy * sz)), Word((float)(-(double)sxsy * sz + (double)cx * cz)), Word((float)((double)cxsy * sz + (double)sx * cz))),
             new(Word(sy), Word((float)(-(double)sx * cy)), Word((float)((double)cx * cy))));
@@ -40,6 +46,12 @@ internal static class Ff7BattleEffectMatrix
 
     public static Ff7BattleBraverPoint Transform(Ff7BattleBraverPoint point, Ff7BattleSearchScopeBasis basis)
     {
+        Ff7BattleParticlePoint value = TransformAxis(new(point.X, point.Y, point.Z), basis);
+        return new(value.X, value.Y, value.Z);
+    }
+
+    internal static Ff7BattleParticlePoint TransformAxis(Ff7BattleParticlePoint point, Ff7BattleSearchScopeBasis basis)
+    {
         return new(
             (short)(((long)point.X * basis.Right.X + (long)point.Y * basis.Up.X + (long)point.Z * basis.Forward.X) / 4096),
             (short)(((long)point.X * basis.Right.Y + (long)point.Y * basis.Up.Y + (long)point.Z * basis.Forward.Y) / 4096),
@@ -58,8 +70,10 @@ internal static class Ff7BattleEffectMatrix
 
     private static (float Sine, float Cosine) Trig(short angle)
     {
-        double radians = angle * 0.087890625f * (Math.PI / 180);
-        return ((float)Math.Sin(radians), (float)Math.Cos(radians));
+        const double degreesToRadians = 3.14159265359 / 180;
+        double radians = angle * 0.087890625f * degreesToRadians;
+        // The PC rotation routines call cosine first, then reload the saved single-precision angle for sine.
+        return ((float)Math.Sin((float)radians), (float)Math.Cos(radians));
     }
 
     private static short Word(float value)

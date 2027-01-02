@@ -3,7 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Memoria.FF8;
 
-internal sealed class Ff7BattleSwirl : IDisposable
+internal sealed class Ff7BattleSwirl : SceneFeedback
 {
     private const int SetupTicks = 3;
     private const int AnimationTicks = 78;
@@ -12,11 +12,8 @@ internal sealed class Ff7BattleSwirl : IDisposable
     private const int FixedUnit = 4096;
     private const int TrailAlpha = 64;
 
-    private RenderTarget2D? previous;
-    private RenderTarget2D? next;
     private double elapsedTicks;
     private int tick;
-    private int renderedTicks;
     private int angle;
     private int zoom = 4160;
     private int zoomVelocity = 4;
@@ -40,44 +37,14 @@ internal sealed class Ff7BattleSwirl : IDisposable
         }
 
         int animationTick = tick - SetupTicks;
-        if (previous is null || renderedTicks < animationTick)
-        {
-            RenderTargetBinding[] output = device.GetRenderTargets();
-            Viewport viewport = device.Viewport;
-            Rectangle scissor = device.ScissorRectangle;
-            try
-            {
-                if (previous is null)
-                {
-                    previous = new(device, bounds.Width, bounds.Height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
-                    next = new(device, bounds.Width, bounds.Height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
-                    device.SetRenderTarget(previous);
-                    device.Clear(Color.Black);
-                    drawSource(previous.Bounds);
-                }
-
-                while (renderedTicks < animationTick)
-                {
-                    RenderFeedback(device, batch, ++renderedTicks);
-                    (previous, next) = (next, previous);
-                }
-            }
-            finally
-            {
-                device.SetRenderTargets(output);
-                device.Viewport = viewport;
-                device.ScissorRectangle = scissor;
-            }
-        }
+        Texture2D image = AdvanceImage(device, batch, bounds, animationTick, drawSource);
         batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.Opaque);
-        batch.Draw(previous!, bounds, Color.White);
+        batch.Draw(image, bounds, Color.White);
         batch.End();
     }
 
-    private void RenderFeedback(GraphicsDevice device, SpriteBatch batch, int animationTick)
+    protected override void RenderStep(GraphicsDevice device, SpriteBatch batch, Texture2D source, int animationTick)
     {
-        RenderTarget2D source = previous!;
-        device.SetRenderTarget(next);
         batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.Opaque);
         batch.Draw(source, source.Bounds, Color.White);
         batch.End();
@@ -97,11 +64,5 @@ internal sealed class Ff7BattleSwirl : IDisposable
         angle -= (3 * animationTick + 20) / 4;
         zoom += zoomVelocity;
         zoomVelocity += animationTick / 10 + 8;
-    }
-
-    public void Dispose()
-    {
-        previous?.Dispose();
-        next?.Dispose();
     }
 }

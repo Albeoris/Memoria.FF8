@@ -49,7 +49,7 @@ public sealed partial class Ff7BattleSession
 
     private bool SupportsMagicSequence(int slot, ushort ability)
     {
-        return GetGuestAttack(slot) is IFf7BattleGuestMagic magic ? magic.SupportsMagicSequence(ability) : slot < 3 && NativeBattleSpells(slot).Any(spell => spell.AttackId == ability);
+        return GetGuestAttack(slot) is IFf7BattleGuestMagic magic ? magic.SupportsMagicSequence(ability) : slot < 3 && MenuCommandId(slot, Ff7BattleCommand.Magic) == (byte)Ff7BattleCommand.Magic && NativeBattleSpells(slot).Any(spell => spell.AttackId == ability);
     }
 
     public bool GuestMagicCastIsFree(int slot)
@@ -87,7 +87,7 @@ public sealed partial class Ff7BattleSession
             return false;
         }
         Ff7BattleCommandOption? option = ReadAvailableCommand(slot, Ff7BattleCommand.Magic, ability);
-        if (option is null || option.UnsupportedReason is not null || targets.Where((mask, index) => !ValidGuestMagicSelection(option, mask, groups?[index] ?? false)).Any())
+        if (option is null || option.UnsupportedReason is not null || targets.Where((mask, index) => !ValidSequenceSelection(option, mask, groups?[index] ?? false)).Any())
         {
             return false;
         }
@@ -144,7 +144,7 @@ public sealed partial class Ff7BattleSession
         return true;
     }
 
-    private static bool ValidGuestMagicSelection(Ff7BattleCommandOption option, ushort targets, bool group)
+    private static bool ValidSequenceSelection(Ff7BattleCommandOption option, ushort targets, bool group)
     {
         if (targets == 0 || (targets & ~option.ValidTargets) != 0)
         {
@@ -160,7 +160,7 @@ public sealed partial class Ff7BattleSession
 
     private bool NativeMagicCanRepeat(Ff7BattleQueuedCommand command)
     {
-        if (command.GuestAttack || command.Priority < 2 || command.StatusCountdown || command.Reflected || command.MagicSelectionConfirmed)
+        if (command.GuestAttack || command.Priority < 2 || command.StatusCountdown || command.Reflected || command.MagicSelectionConfirmed || command.DoubleCommandId.HasValue)
         {
             return false;
         }
@@ -168,7 +168,7 @@ public sealed partial class Ff7BattleSession
         {
             return true;
         }
-        return command.CommandId == 0x20 && Ff7BattleDamageAction.FromAttack(Data.Attacks.Single(attack => attack.Slot == command.Argument && attack.Id == command.AttackId).Data).NativePhysicalCategory == false;
+        return command.CommandId == 0x20 && Ff7BattleDamageAction.FromAttack(ReadSceneAttack(command)).NativePhysicalCategory == false;
     }
 
     private bool DeferMagicSequenceCommand(Ff7BattleQueuedCommand command)
@@ -294,7 +294,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleCommandQueueState queue;
         if (sequence.NativeCommand is { } native)
         {
-            Ff7BattleAttack record = native.CommandId == 0x20 ? Data.Attacks.Single(attack => attack.Slot == native.Argument && attack.Id == native.AttackId).Data : command.ActorSlot < 3 ? NativeBattleSpells(command.ActorSlot).Single(spell => spell.AttackId == command.Argument).Attack : ReadKernelAttack(command.Argument);
+            Ff7BattleAttack record = native.CommandId == 0x20 ? ReadSceneAttack(native) : command.ActorSlot < 3 ? NativeBattleSpells(command.ActorSlot, command.ActiveVisitorMenu).Single(spell => spell.AttackId == command.Argument).Attack : ReadKernelAttack(command.Argument);
             if ((Actor(command.ActorSlot).Actor.Conditions & 0x400) == 0 && record.CastingCost > Actor(command.ActorSlot).Actor.MagicPoints || group && command.ActorSlot < 3 && (Actor(command.ActorSlot).AllUses?.GetValueOrDefault(checked((byte)command.Argument)) ?? 0) == 0)
             {
                 FinishTurn(command.ActorSlot);
@@ -356,19 +356,7 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
-            Ff7BattleQueueEntry?[] slots = state.Queue.Slots.Select(entry => entry is not null && MatchesMagicSequence(sequence, entry.Command) ? null : entry).ToArray();
-            Ff7BattleQueuedCommand?[] ready = new Ff7BattleQueuedCommand?[state.Queue.Ready.Length];
-            int write = state.Queue.ReadyRead;
-            for (int read = state.Queue.ReadyRead; read != state.Queue.ReadyWrite; read = (read + 1) % ready.Length)
-            {
-                Ff7BattleQueuedCommand command = state.Queue.Ready[read]!;
-                if (!MatchesMagicSequence(sequence, command))
-                {
-                    ready[write] = command;
-                    write = (write + 1) % ready.Length;
-                }
-            }
-            state = state with { Queue = state.Queue with { Slots = slots, Ready = ready, ReadyWrite = write } };
+            state = state with { Queue = Ff7BattleCommandQueue.CancelWhere(state.Queue, sequence, MatchesMagicSequence) };
             FinishTurn(sequence.ActorSlot);
         }
     }

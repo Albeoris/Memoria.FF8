@@ -18,6 +18,18 @@ public sealed record GameLanguageOffer(string Id, string DisplayTag, string Titl
     public GameLanguageRequirement? CompatibilityRequirement { get; init; }
     internal LanguageOfferMetadata? Metadata { get; init; }
 
+    public Task<string?> AcquireAsync(string directory, ModRuntime mods, IModLibraryService library, bool update, CancellationToken cancellationToken, IProgress<LanguageAcquisitionProgress> progress)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!CanSelect || Profile is not { } profile)
+        {
+            throw new InvalidOperationException(Requirement ?? "The language is unavailable.");
+        }
+        bool junction = profile.Edition is "Classic" or "Remastered";
+        ModPackageInstaller installer = ModLibraryProfile.CreateInstaller(mods.PrimaryModsDirectory, directory, profile.Edition, profile.ResourceLanguage, junction, mods.PreferencesDirectory);
+        return library.AcquireLanguageAsync(this, installer, cancellationToken, update, progress);
+    }
+
     public GameLanguageChoice ToChoice(string? packageId)
     {
         return new(DisplayTag, Id, Option, Profile ?? throw new InvalidOperationException("This language has no installed native base."), packageId);
@@ -29,7 +41,7 @@ public sealed record GameLanguageDownloadMember(string Name, string Version, lon
     public string? OfficialId { get; init; }
 }
 
-public enum GameLanguageRequirementKind { NativeBase, UnsupportedBase, EngineVersion, UnknownEngineVersion, UnreviewedMapping, JunctionBase, MissingOption, MissingDependencies }
+public enum GameLanguageRequirementKind { NativeBase, UnsupportedBase, EngineVersion, UnknownEngineVersion, UnreviewedMapping, MissingOption, MissingDependencies }
 
 public sealed record GameLanguageRequirement(GameLanguageRequirementKind Kind, IReadOnlyList<LanguageNativeVariant>? NativeVariants = null, string? MinimumEngineVersion = null);
 
@@ -45,13 +57,19 @@ public sealed class GameLanguageInventory
         Groups = groups;
     }
 
+    public static GameLanguageInventory Empty { get; } = new([]);
     public IReadOnlyList<GameLanguageGroup> Groups { get; }
 
     public static GameLanguageInventory Create(IReadOnlyList<GameLanguageProfile> profiles, GameLanguageProfile currentProfile, IEnumerable<ModPackage> installed, IEnumerable<RemoteModEntry> junction, IEnumerable<RemoteModEntry> languageIndex)
     {
-        RemoteModEntry[] releases = junction.Concat(languageIndex).Where(LanguagePackages.IsLanguage).DistinctBy(entry => (entry.SourceId, entry.Id)).ToArray();
+        bool ff7 = currentProfile.Edition == ModLibraryProfile.Ff7Edition;
+        RemoteModEntry[] releases = junction.Concat(languageIndex)
+            .Where(entry => LanguagePackages.IsLanguage(entry) && entry.LanguageOffers.Any(IsFf7Offer) == ff7)
+            .DistinctBy(entry => (entry.SourceId, entry.Id)).ToArray();
         ModPackage[] installedPackages = installed.ToArray();
-        ModPackage[] packages = installedPackages.Where(package => LanguagePackages.IsLanguage(package, releases) && !LanguagePackages.IsDependency(package)).ToArray();
+        ModPackage[] packages = installedPackages.Where(package => ff7
+            ? Ff7LanguageSelection.IsTranslation(package)
+            : !Ff7LanguageSelection.IsTranslation(package) && LanguagePackages.IsLanguage(package, releases) && !LanguagePackages.IsDependency(package)).ToArray();
         List<GameLanguageOffer> offers = [];
         foreach (GameLanguageProfile profile in profiles.OrderByDescending(profile => profile == currentProfile))
         {
@@ -64,7 +82,7 @@ public sealed class GameLanguageInventory
         {
             RemoteModEntry? release = releases.FirstOrDefault(entry => MatchesPackage(entry, package));
             IReadOnlyList<LanguageOfferMetadata> options = package.Format == ModFormat.Junction
-                ? LanguagePackages.JunctionOffers(release?.Version == package.JunctionMetadata?.Version ? release : null, package.JunctionMetadata)
+                ? LanguagePackages.JunctionOffers(release?.Version == package.JunctionMetadata?.Version ? release : null, package.JunctionMetadata, profiles)
                 : LanguagePackages.NativeOffers(package);
             foreach (LanguageOfferMetadata metadata in options)
             {
@@ -75,7 +93,7 @@ public sealed class GameLanguageInventory
         foreach (RemoteModEntry entry in releases)
         {
             ModPackage? package = packages.FirstOrDefault(package => MatchesPackage(entry, package));
-            IReadOnlyList<LanguageOfferMetadata> options = entry.SourceId == RemoteModCatalogAdapter.SourceId ? LanguagePackages.JunctionOffers(entry, package?.JunctionMetadata) : entry.LanguageOffers;
+            IReadOnlyList<LanguageOfferMetadata> options = entry.SourceId == RemoteModCatalogAdapter.SourceId ? LanguagePackages.JunctionOffers(entry, null, profiles) : entry.LanguageOffers;
             foreach (LanguageOfferMetadata metadata in options)
             {
                 string id = ProviderIdentity(package, entry);
@@ -94,6 +112,11 @@ public sealed class GameLanguageInventory
             return new GameLanguageGroup(group.Key, culture.EnglishName, selfName, Array.AsReadOnly(group.OrderByDescending(offer => offer.IsOriginal).ThenByDescending(offer => offer.IsInstalled).ThenBy(offer => offer.Title, StringComparer.OrdinalIgnoreCase).ToArray()));
         }).OrderBy(group => group.EnglishName, StringComparer.OrdinalIgnoreCase).ToArray();
         return new(Array.AsReadOnly(groups));
+    }
+
+    private static bool IsFf7Offer(LanguageOfferMetadata metadata)
+    {
+        return metadata.NativeVariants.Any(variant => variant.Edition == ModLibraryProfile.Ff7Edition);
     }
 
     public GameLanguageGroup? OfferForDisplayCulture(CultureInfo displayCulture, string effectiveDisplayTag)
@@ -158,12 +181,6 @@ public sealed class GameLanguageInventory
         {
             requirement = "The download has no verified mapping to a package language option.";
             compatibility = new(GameLanguageRequirementKind.UnreviewedMapping);
-        }
-        if (entry?.SourceId == RemoteModCatalogAdapter.SourceId && profile is not null && profile.ResourceLanguage != "en")
-        {
-            requirement = "Junction packages currently require Classic English game data.";
-            compatibility = new(GameLanguageRequirementKind.JunctionBase);
-            profile = null;
         }
         if (package?.JunctionMetadata is { } manifest && (metadata.Value is not null || metadata.Option is not null) && LanguagePackages.JunctionOption(manifest, metadata) is null)
         {

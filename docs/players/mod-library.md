@@ -6,7 +6,7 @@ Open **Mods** from the game menu. **Installed** shows a switch for each local mo
 
 Set **Mods > Install mods in** in the launcher to choose the destination for new installations and verified updates. The in-game manager reads the same setting. A destination change leaves installed mods available where they are. An accepted update can move the managed package to the chosen destination and carries its existing settings with it. If the destination is busy or a file already occupies it, the manager keeps the source and reports what blocked the move.
 
-The Junction catalog is available for browsing independently of installed mods. Opening Catalog refreshes an old or missing saved catalog in the background. Refresh failures preserve the last good list. Installed mods work without a connection or catalog cache. Edition labels supplied by Junction describe its original client; Memoria checks packages for its own supported Classic English target.
+The Junction catalog is available for browsing independently of installed mods. Opening Catalog refreshes an old or missing saved catalog in the background. Refresh failures preserve the last good list. Installed mods work without a connection or catalog cache. Junction packages are available on Classic and Remastered in every resource language. Memoria checks the resources supplied by each package against the selected game. Executable patches still require a matching reviewed profile.
 
 Select a catalog row to read the description and see its artwork when available. Choose **Install** to download, check and apply that specific release. A version warning pauses installation for your decision. The card shows progress while you continue browsing. In **Actions**, you can download and check a release for later, compare two catalog descriptions, or compare the checked package with the original game. Open **Installed** to enable or disable a package. **Update** and **Reinstall** are available for eligible managed packages.
 
@@ -31,7 +31,9 @@ Supported downloads are a full standalone IROJ, or a ZIP/7z containing one IROJ 
 
 The launcher refreshes the catalog at startup and before **Retry**. Retry checks the download against the refreshed release. If the download source is unchanged, it can reuse the verified archive.
 
-A Junction package can require or exclude other active mods by GUID and constrain their options. These rules are checked when applying the active configuration. If a rule blocks an installed mod, the mod stays installed and **Installed** explains the conflict. After you resolve the conflict, the mod can activate using its existing enablement setting.
+A Junction package can require a minimum version of another mod, exclude other active mods by GUID or constrain their options. These rules are checked when applying the active configuration. If a rule blocks an installed mod, the mod stays installed and **Installed** explains the conflict. After you resolve the conflict, the mod can activate using its existing enablement setting.
+
+Some Junction archives need a verified compatibility adapter. **Download and check** shows this requirement in the download details. The mod stays inactive until a matching adapter and its other requirements are available. Some adapters match one exact archive. Others cover several releases with the same reviewed patches. A changed native library or data file can make a particular feature unavailable. Memoria never runs the DLLs inside the package.
 
 Packages needing multiple component choices, catalog-level installation requirements, delta patching, unsupported extraction directives or a change between archive and directory installation shapes are blocked with an explanation. The manager does not automatically adopt manual mods. Unsupported or ambiguous packages remain available for investigation without touching installed files.
 

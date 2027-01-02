@@ -291,7 +291,7 @@ public sealed partial class Ff7AutoPlayPolicy : IDisposable
             State.Status = "Using the owned native button continuation to close its dialogue";
             return closeDialogue;
         }
-        if (Ff7AutoPlayNativeReadiness.HasAdvancingDialoguePresentation(dialogueVm, session.Host.Process) || Ff7AutoPlayNativeReadiness.HasOwnedDialogueWait(dialogueVm, session.Host.Process) && nativeReadiness.ShouldWait(session.FieldGeneration, $"dialogue:{session.Field.Name}", dialogueVm, session.Host.Process, session.Field.Scripts.Data.Span, session.Machine.ReadCurrentInputDemands()))
+        if (Ff7AutoPlayNativeReadiness.HasAdvancingDialoguePresentation(dialogueVm, session.Host.Process) || nativeReadiness.ShouldWaitForDialogueClose(session.FieldGeneration, dialogueVm, session.Host.Process, session.Field.Scripts.Data.Span))
         {
             CancelNativePlanning("native-dialogue-presentation");
             driver.BeginPlanningStep();
@@ -1251,11 +1251,7 @@ public sealed partial class Ff7AutoPlayPolicy : IDisposable
         session.NativeFieldDeparting -= ObserveNativeFieldDeparture;
         session.WorldBattleStarting -= SaveWorldBattleBoundary;
         session.WorldFieldDeparting -= ObserveWorldFieldDeparture;
-        if (observedWorld is not null)
-        {
-            observedWorld.NativeMeshDispatched -= ObserveWorldDispatch;
-            observedWorld.NativeHostOperationObserved -= ObserveWorldHostOperation;
-        }
+        StopObservingWorld();
     }
 
     private void SaveWorldBattleBoundary()

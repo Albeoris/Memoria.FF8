@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
@@ -76,6 +77,22 @@ internal sealed record CrossoverNativeMagicPresentationState(CrossoverNativeCast
     public BattleModelRoster? Roster { get; init; }
 }
 
+// Only a mixed cast uses foreign actor keys. Other battle snapshot formats own their own model references.
+internal sealed class CrossoverNativeMagicSnapshotConverter : JsonConverter<CrossoverNativeMagicPresentationState>
+{
+    private static readonly BattleModelOwnerConverter Owners = new() { RebindMissingIdentity = true };
+
+    public override CrossoverNativeMagicPresentationState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        return JsonSerializer.Deserialize<CrossoverNativeMagicPresentationState>(ref reader, new JsonSerializerOptions(options) { Converters = { Owners } }) ?? throw new JsonException("Missing mixed presentation.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, CrossoverNativeMagicPresentationState value, JsonSerializerOptions options)
+    {
+        JsonSerializer.Serialize(writer, value, new JsonSerializerOptions(options) { Converters = { Owners } });
+    }
+}
+
 internal sealed record CrossoverNativeMagicPresentationStep(CrossoverNativeMagicPresentationState State, bool Contact, ImmutableArray<NativeBattleModuleDraw> Sounds)
 {
     public bool OperationContact { get; init; }
@@ -139,6 +156,16 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
     private ImmutableArray<byte> ReadSequences() => standing?.Sequences ?? game.ReadNativeBattleCommandSequences();
     internal byte ReadPlayerCommandSequence(byte command) => NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, 0, ReadSequences());
 
+    internal static NativeBattleActionHeaderSlot CastHeader(BattleNativeAction action, BattleModelOwner owner, int contacts, ImmutableArray<byte> sequences)
+    {
+        BattleNativePresentationInvocation invocation = action.ReadPresentationInvocation();
+        byte sequence = invocation.SourceSequence ?? NativeBattleActionGraphics.ResolvePlayerSequence(invocation.Command, 0, invocation.Argument, sequences);
+        return new(owner, invocation.Command, sequence, -1, invocation.Argument, action.MagicId, default, null, contacts, 0)
+        {
+            PresentationData = action.SplitOnDefeat ? new(action.Element, action.StatusAttack, action.Statuses1, invocation.Command) { SplitOnDefeat = true, SummonEffect = action.SummonEffect } : null
+        };
+    }
+
     public CrossoverNativeMagicPresentationState Begin(NativeBattleGraphicsModel source, int hostTarget, NativeCrtRandomState random, NativeBattleContactHalf contact, BattleNativeAction action, NativeGlobalRandomState? globalRandom = null, NativeBattleArenaHost? arena = null, NativeBattleEffectPresentation? retained = null, ImmutableArray<CrossoverNativeMagicParticipant> participantBindings = default, CrossoverNativeMagicPresentationState? processState = null, NativeBattleEffectTextureState? sourceTextures = null, NativeBattleEffectMemory? sourceMemory = null, ImmutableArray<CrossoverNativeMagicTarget> targets = default, ImmutableArray<CrossoverNativeMagicTarget> contacts = default, NativeBattleCameraPose? hostCameraPose = null, BattleLimitFamily? sourceLimitFamily = null)
     {
         if (CrossoverBattleCamera.IsSummon(action) && hostCameraPose is null)
@@ -157,15 +184,13 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             throw new InvalidDataException("The original presentation target does not belong to its captured host binding.");
         }
         (BattleModelRoster roster, NativeBattleModelAliases aliases) = CreateBindings(sourceOwner, participants);
-        BattleNativePresentationInvocation invocation = action.ReadPresentationInvocation();
-        byte command = invocation.Command;
         NativeBattleGraphicsResource currentResource = retained?.SourceResource ?? ResolveActionResource?.Invoke(action, sourceLimitFamily) ?? resource;
         if (retained is not null)
         {
             source = retained.Source;
         }
-        byte sequence = invocation.SourceSequence ?? NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, action.ActionId, ReadSequences());
-        NativeBattleActionHeaderSlot header = new(sourceOwner, command, sequence, -1, invocation.Argument, action.MagicId, default, null, contacts.Length, 0);
+        NativeBattleActionHeaderSlot header = CastHeader(action, sourceOwner, contacts.Length, ReadSequences());
+        byte command = header.Command;
         uint service = NativeBattleActionGraphics.SelectService(header).Callback;
         NativeBattleEffectTextureState textures;
         if (sourceTextures is not null)
@@ -189,7 +214,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             (textures, _) = textures.EnqueueTim505E30(new(common.Name, common.Data));
             textures = textures.Drain505D20().State;
         }
-        CrossoverNativeCastState cast = CrossoverNativeCastPresentation.Begin(source, currentResource, ReadSequences(), command, action.ActionId, service, sequence);
+        CrossoverNativeCastState cast = CrossoverNativeCastPresentation.Begin(source, currentResource, ReadSequences(), command, header.Action, service, header.Sequence);
         return new(cast, processState?.Auxiliary ?? NativeBattleAuxiliaryState.Clear(), processState?.Modules ?? NativeBattleModuleState.Clear(), textures, source.BodyTextureSlots!, currentResource.TextureAnimations ?? throw new InvalidDataException("Native casting requires the source texture animation table."), random, hostTarget, contact) { InitialHostCamera = hostCameraPose, Ability = action.ActionId, Command = command, Action = action, SourceLimitFamily = sourceLimitFamily, GlobalRandom = globalRandom, Arena = retained?.Arena ?? arena, Effect = retained, ReinvokePending = retained is not null, ParticipantBindings = participants, Targets = targets, Contacts = contacts, Roster = roster, Aliases = aliases, InheritedSequenceGlobals = sourceMemory is null ? null : new(sourceMemory.SequenceSine, sourceMemory.SequenceCosine) };
     }
 
@@ -497,10 +522,9 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         void PrepareEffect(bool defer)
         {
             NativeBattleActionPacketsState packets = NativeBattleActionPacketsState.Create(roster, NativeBattleRetainedActionPackets.FromColdLoaderStorage(new byte[640], new byte[1176]), aliases);
-            BattleNativePresentationInvocation invocation = action.ReadPresentationInvocation();
-            byte command = invocation.Command;
-            byte sourceSequence = invocation.SourceSequence ?? NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, action.ActionId, ReadSequences());
-            (packets, _) = packets.Prepare(new(sourceOwner, command, sourceSequence, -1, invocation.Argument, action.MagicId, null));
+            NativeBattleActionHeaderSlot castHeader = CastHeader(action, sourceOwner, source.BoundContacts.Length, ReadSequences());
+            byte command = castHeader.Command;
+            (packets, _) = packets.Prepare(new(sourceOwner, command, castHeader.Sequence, -1, castHeader.Action, castHeader.Effect, null) { PresentationData = castHeader.PresentationData });
             foreach (CrossoverNativeMagicTarget target in source.BoundContacts)
             {
                 NativeBattleContactHalf? secondary = action.PresentationSecondarySource ? new(sourceOwner, 0, 1, 0, 0, 0, 0) : null;
@@ -606,12 +630,39 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         return source with { Textures = NativeBattleEffectComponentStorage.Capture(source.Textures) };
     }
 
-    public static CrossoverNativeMagicPresentationState Restore(CrossoverNativeMagicPresentationState source)
+    public static CrossoverNativeMagicPresentationState Restore(CrossoverNativeMagicPresentationState source, Func<int, BattleModelOwner> readOwner)
     {
         if (source.Effect is not null || source.Cast.Phase == 6)
         {
             throw new NotSupportedException("This live guest effect uses a previous execution continuation contract. Resume a field or world save instead.");
         }
-        return source with { Textures = NativeBattleEffectComponentStorage.Restore(source.Textures) };
+        BattleModelOwner Bind(int slot, BattleModelOwner? saved)
+        {
+            BattleModelOwner owner = readOwner(slot);
+            if (saved is not null && saved != owner)
+            {
+                throw new InvalidDataException("The saved cast model no longer belongs to its mixed battle slot.");
+            }
+            return owner;
+        }
+
+        NativeBattleContactHalf BindContact(int slot, NativeBattleContactHalf contact)
+        {
+            return contact with { Recipient = Bind(slot, contact.Recipient) };
+        }
+
+        CrossoverNativeMagicTarget BindTarget(CrossoverNativeMagicTarget target)
+        {
+            return target with { Contact = BindContact(target.HostSlot, target.Contact) };
+        }
+
+        return source with
+        {
+            Textures = NativeBattleEffectComponentStorage.Restore(source.Textures),
+            Contact = BindContact(source.HostTarget, source.Contact),
+            Targets = source.Targets.Select(BindTarget).ToImmutableArray(),
+            Contacts = source.Contacts.Select(BindTarget).ToImmutableArray(),
+            ParticipantBindings = source.ParticipantBindings.Select(participant => participant with { Owner = Bind(participant.HostSlot, participant.Owner) }).ToImmutableArray()
+        };
     }
 }

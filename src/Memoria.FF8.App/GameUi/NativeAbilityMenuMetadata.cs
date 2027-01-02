@@ -20,6 +20,11 @@ public static class NativeAbilityMenuMetadata
         return name + " / " + summon;
     }
 
+    public static UiImageSource? Icon(int ability, NativeGuardianForceAbilityExtension? extension)
+    {
+        return extension is null ? Icon(ability) : new UiImageSource(UiImageKind.Icon, 216 + (int)extension.Kind);
+    }
+
     public static UiImageSource? Icon(int ability)
     {
         // Native4A62E0 uses the same seven category boundaries emitted by Native4ACB70.
@@ -30,6 +35,7 @@ public static class NativeAbilityMenuMetadata
             >= 39 and < 58 => new UiImageSource(UiImageKind.Icon, 218),
             >= 58 and < 78 => new UiImageSource(UiImageKind.Icon, 219),
             >= 78 and < 83 => new UiImageSource(UiImageKind.Icon, 220),
+            >= 257 and <= 260 => new UiImageSource(UiImageKind.Icon, 221),
             >= 83 and < 92 => new UiImageSource(UiImageKind.Icon, 221),
             >= 92 and < 116 => new UiImageSource(UiImageKind.Icon, 222),
             _ => null

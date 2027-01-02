@@ -24,7 +24,7 @@ internal sealed partial class CrossoverGuestHostActions
     private object? menuState;
     private readonly Dictionary<CapabilityKey, string?> abilityCapabilities = [];
 
-    internal readonly record struct CapabilityKey(ushort Ability, int Target, ushort Targets, ushort SceneParticipants, bool Geometry, ushort PresentTargets, ulong Statuses0To3, ulong Statuses4To7, ulong Statuses8To9);
+    internal readonly record struct CapabilityKey(ushort Ability, int Target, ushort Targets, ushort SceneParticipants, bool Geometry, ushort PresentTargets, ulong Statuses0To3, ulong Statuses4To7, ulong Statuses8To9, GuardianEffect? SummonEffect = null);
 
     public void BindLimitProgress(GameplaySaveLimitProgress progress)
     {
@@ -41,12 +41,18 @@ internal sealed partial class CrossoverGuestHostActions
 
     internal IReadOnlyList<BattleNativeCommandBinding> ReadEquippedBattleCommands()
     {
-        return kit.Commands.Where(command => command != 0).Distinct().Select(assets.ReadNativeCommand).ToArray();
+        return kit.Commands.Where(command => command != 0).Distinct().Select(assets.ReadNativeCommand)
+            .Select(binding => binding.Command == 2 && BloodMagicEquipped ? binding with { Name = encounter.Working.MenuDefinitions.Extensions.Single(extension => extension.Id == EngineGuardianAbilities.BloodMagic).Name! } : binding).ToArray();
     }
 
     private IReadOnlyList<CrossoverGuestAbility> ReadOriginAbilities()
     {
         IReadOnlyList<CrossoverGuestAbility> choices = ProcessAbilities(ReadIntegratedAbilities(ReadNativeAbilities()));
+        if (GuardianCharge is { Queued: true } charge)
+        {
+            GuardianAttackSelection selection = new(charge.AttackIndex, charge.Howl);
+            choices = choices.Select(choice => choice.Key == charge.Ability && choice.GuardianSummon is { } summon ? choice with { NativeAction = selection.Resolve(summon) } : choice).ToArray();
+        }
         if (SelectedContinuationAbility is { } continuation)
         {
             choices = choices.Append(continuation).ToArray();
@@ -172,12 +178,14 @@ internal sealed partial class CrossoverGuestHostActions
         return reason;
     }
 
-    private static NativeBattleContactHalf PreparedPresentationContact(BattleNativeAction original, Ff7BattleGuestPreparedContact receipt, BattleModelOwner owner)
+    internal static NativeBattleContactHalf PreparedPresentationContact(BattleNativeAction original, Ff7BattleGuestPreparedContact receipt, BattleModelOwner owner)
     {
         byte flags = PreparedContactFlags(original, receipt);
         byte healing = receipt.Receipt.Damage.Damage < 0 ? (byte)1 : (byte)0;
         NativeBattleContactPresentation presentation = NativeBattleContactPresentations.Complete(original.DamagePresentation, flags, healing, original.AttackType, false);
-        return NativeBattleContactHalf.FromScratch(owner, presentation.Sequence, presentation.Flags2, presentation.HitFlags3, (ushort)(receipt.Receipt.Target.Statuses & 1), Math.Abs(receipt.Receipt.Damage.Damage), 0);
+        bool split = original.SplitOnDefeat && owner.Side == BattleSide.Enemies && receipt.TargetBefore.Hp != 0 &&
+            receipt.Receipt is { Damage: { Missed: false, Damage: > 0 }, Target.Hp: 0 };
+        return NativeBattleContactHalf.FromScratch(owner, presentation.Sequence, presentation.Flags2, presentation.HitFlags3, (ushort)(receipt.Receipt.Target.Statuses & 1), Math.Abs(receipt.Receipt.Damage.Damage), 0) with { SplitOnImpact = split };
     }
 
     private void RecordPreparedRejection(BattleNativeAction original, Ff7BattleGuestInvocation invocation, bool item, string? reason)
@@ -185,7 +193,7 @@ internal sealed partial class CrossoverGuestHostActions
         if (reason is not null)
         {
             ushort key = item ? CrossoverGuestAbilityCatalog.Key(4, original.ActionId) : invocation.GuestAbility;
-            abilityCapabilities[AbilityCapabilityKey(key, invocation.TargetSlot, AbilityTargetMask(original, invocation.TargetSlot))] = reason;
+            abilityCapabilities[AbilityCapabilityKey(key, invocation.TargetSlot, AbilityTargetMask(original, invocation.TargetSlot), original.SummonEffect)] = reason;
             capabilityVersion++;
         }
     }
@@ -259,7 +267,7 @@ internal sealed partial class CrossoverGuestHostActions
     {
         if (IsGuardianForceAbility(choice.Key))
         {
-            choice = choice with { Stock = encounter.GuardianProgress.GuardianHp(encounter.Working, GuardianId(choice.Key)), RuleUnsupportedReason = GuardianUnavailableReason(choice.Key) ?? choice.RuleUnsupportedReason };
+            choice = choice with { Stock = encounter.GuardianProgress.GuardianHp(encounter.Working, GuardianId(choice.Key)), RuleUnsupportedReason = GuardianUnavailableReason(choice.Key, choice.GuardianSummon) ?? choice.RuleUnsupportedReason };
         }
         if (IsProcessInvocation(choice.Key))
         {
@@ -274,7 +282,8 @@ internal sealed partial class CrossoverGuestHostActions
         {
             bool available = host.Actors.Any(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && OperationAvailable(choice.Key, actor.Actor.Slot));
             string? operationReason = choice.RuleUnsupportedReason ?? (available ? null : "No compatible enemy is available.");
-            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = !IsMonsterOperation(choice.Key), CanInspectPetrifiedTarget = !IsMonsterOperation(choice.Key), MagicStockCapacity = choice.MagicStockCapacity };
+            bool magic = !IsMonsterOperation(choice.Key) && !IsTaunt(choice.Key);
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = magic, CanInspectPetrifiedTarget = magic, MagicStockCapacity = choice.MagicStockCapacity };
         }
         if (choice.Command == 5 && choice.NativeAction is null && LimitReady)
         {
@@ -478,7 +487,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private string? AbilityUnsupportedReason(CrossoverGuestAbility choice, int target, bool prioritize = false)
     {
-        if (IsGuardianForceAbility(choice.Key) && GuardianUnavailableReason(choice.Key) is { } guardian)
+        if (IsGuardianForceAbility(choice.Key) && GuardianUnavailableReason(choice.Key, choice.GuardianSummon) is { } guardian)
         {
             return guardian;
         }
@@ -494,6 +503,37 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return "This ability requires its native command selection process.";
         }
+        if (choice.GuardianSummon is { Attacks.Length: > 1 } summon && GuardianCharge is not { Queued: true })
+        {
+            foreach (BattleNativeAction attack in summon.Attacks)
+            {
+                if (attack.TargetFlags is not byte flags)
+                {
+                    return "A Guardian Force effect has no target selection.";
+                }
+                foreach (Ff7BattleActorState actor in host.Actors)
+                {
+                    if (TargetSelectionUnsupportedReason(flags, actor, AllowsPetrifiedTarget(attack)) is not null)
+                    {
+                        continue;
+                    }
+                    if (AttackUnsupportedReason(choice.Key, attack, actor.Actor.Slot, prioritize) is { } reason)
+                    {
+                        return reason;
+                    }
+                    if (!GuardianEffectRules.ChoosesRandomTarget(attack))
+                    {
+                        break;
+                    }
+                }
+            }
+            return null;
+        }
+        return AttackUnsupportedReason(choice.Key, original, target, prioritize);
+    }
+
+    private string? AttackUnsupportedReason(ushort key, BattleNativeAction original, int target, bool prioritize)
+    {
         BattleNativeAction mechanics = ProcessActive ? original with { Statuses1 = original.Statuses1 & ~0x2000000u } : original;
         if ((CrossoverBattleAbilityRules.UnsupportedReason(mechanics) ?? TargetingUnsupportedReason(original)) is { } unsupported)
         {
@@ -507,11 +547,15 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return "This target has no supported level-rebinding profile.";
         }
-        if (UsesWeaponAttack(choice.Key))
+        if (UsesWeaponAttack(key))
         {
+            if (ConsumesDarkness(key) && (target < 4 || ReadOrdinaryInvocationFailure(key) is not null))
+            {
+                return target < 4 ? "Sight Unseeing targets an enemy." : "Sight Unseeing requires Blind.";
+            }
             return PlayerAttackUnsupportedReason ?? (attack.Supports(host.GuestAbilityTarget(target)) ? null : "The equipped weapon cannot reach this target.");
         }
-        return SourceStatusTargetUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, choice.Key, target, prioritize);
+        return SourceStatusTargetUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, key, target, prioritize);
     }
 
     private bool UsesOrdinaryPresentationBridge(BattleNativeAction action)
@@ -530,7 +574,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return "The original actor presentation is not ready.";
         }
-        var key = AbilityCapabilityKey(ability, target, targets);
+        var key = AbilityCapabilityKey(ability, target, targets, original.SummonEffect);
         if (!abilityCapabilities.TryGetValue(key, out string? reason))
         {
             if (capabilityPreparation is not null && (!ProcessActive || processUi))
@@ -567,7 +611,7 @@ internal sealed partial class CrossoverGuestHostActions
         return mask;
     }
 
-    private CapabilityKey AbilityCapabilityKey(ushort ability, int target, ushort targets)
+    private CapabilityKey AbilityCapabilityKey(ushort ability, int target, ushort targets, GuardianEffect? effect = null)
     {
         Span<ushort> statuses = stackalloc ushort[12];
         statuses.Clear();
@@ -590,7 +634,7 @@ internal sealed partial class CrossoverGuestHostActions
             }
         }
         ReadOnlySpan<ulong> packed = MemoryMarshal.Cast<ushort, ulong>(statuses);
-        return new(ability, target, targets, participants, readForeignGeometry is not null, presentTargets, packed[0], packed[1], packed[2]);
+        return new(ability, target, targets, participants, readForeignGeometry is not null, presentTargets, packed[0], packed[1], packed[2], effect);
     }
 
     private string? ProbeAbility(BattleNativeAction original, int target, NativeBattleContactHalf? preparedContact = null)

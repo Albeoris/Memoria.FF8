@@ -87,7 +87,7 @@ public sealed partial class FfnxTextureResolver
     {
         string owner = context.Key.Owner.Path;
         string part = context.Key.Subresource;
-        if (part == "atlas" && context.Source.Language is null or "en")
+        if (part == "atlas")
         {
             if (System.Text.RegularExpressions.Regex.IsMatch(owner, @"^menu/mag[0-9]{2}\.tex$"))
             {
@@ -111,12 +111,12 @@ public sealed partial class FfnxTextureResolver
             {
                 return ResolveMenuIcons(context);
             }
-            if (owner is "menu/iconfl00.tex" or "menu/iconfl01.tex" or "menu/iconfl02.tex" or "menu/iconfl03.tex" && FindMenuArtwork(owner[5..^4], context.Key.Palette) is { } iconPage)
+            if (owner is "menu/iconfl00.tex" or "menu/iconfl01.tex" or "menu/iconfl02.tex" or "menu/iconfl03.tex" && FindMenuArtwork(context, owner[5..^4], context.Key.Palette) is { } iconPage)
             {
                 return new(DecodeMenuIconPage(iconPage), $"{iconPage.PackageId}/{iconPage.RelativePath}@{iconPage.Revision}", context.LogicalWidth, context.LogicalHeight);
             }
         }
-        if (owner.StartsWith("menu/mc", StringComparison.Ordinal) && owner.EndsWith(".tex", StringComparison.Ordinal) && owner.Length == 13 && Number(owner[7..9], out int menu) && menu < 10 && part == "atlas" && context.Source.Language is null or "en")
+        if (owner.StartsWith("menu/mc", StringComparison.Ordinal) && owner.EndsWith(".tex", StringComparison.Ordinal) && owner.Length == 13 && Number(owner[7..9], out int menu) && menu < 10 && part == "atlas")
         {
             return ReadRegion(context, $"data/eng/menu/mc{menu:00}", 0, 0, 0, 256, 256, 256, 256);
         }
@@ -137,7 +137,7 @@ public sealed partial class FfnxTextureResolver
         int scale = 0;
         for (int page = 0; page < 4; page++)
         {
-            ModFile? file = FindMenuArtwork($"iconfl{page:00}", context.Key.Palette);
+            ModFile? file = FindMenuArtwork(context, $"iconfl{page:00}", context.Key.Palette);
             if (file is null)
             {
                 continue;
@@ -189,7 +189,7 @@ public sealed partial class FfnxTextureResolver
 
     private TextureReplacement? ResolveMenuPortrait(TextureBuildContext context, string name)
     {
-        ModFile? file = FindMenuArtwork(name, 0);
+        ModFile? file = FindMenuArtwork(context, name, 0);
         if (file is null)
         {
             return null;
@@ -203,5 +203,9 @@ public sealed partial class FfnxTextureResolver
         return new(image, $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, decoded.MipLevels);
     }
 
-    private ModFile? FindMenuArtwork(string name, int palette) => new[] { ".dds", ".png" }.SelectMany(extension => new[] { "mods/textures/eng/data/eng/menu/hires/", "mods/textures/data/eng/menu/hires/", "menu/hires/" }.SelectMany(root => catalog.FindAll(ModFormat.Junction, $"{root}{name}_{palette:00}{extension}"))).FirstOrDefault();
+    private ModFile? FindMenuArtwork(TextureBuildContext context, string name, int palette)
+    {
+        IEnumerable<string> roots = LanguageRoots(context.Source.Language).Select(root => root + "data/eng/menu/hires/").Append("menu/hires/");
+        return TextureExtensions.SelectMany(extension => roots.SelectMany(root => catalog.FindAll(ModFormat.Junction, $"{root}{name}_{palette:00}{extension}"))).FirstOrDefault();
+    }
 }

@@ -39,14 +39,16 @@ public sealed partial class MenuController
         }
     }
 
+    internal bool UsesFf7WindowStyle => Ff7Settings || IsFf7PartyPage;
+
     public UiTheme CreateTheme()
     {
-        if (PresentationProvider is not (ClassicMenuPresentation or VectorMenuPresentation) || _readPreferences is null && !IsFixtureContext && !IsDemo && !UsesFf7CharacterSheetTheme)
+        if (PresentationProvider is not (ClassicMenuPresentation or VectorMenuPresentation) || _readPreferences is null && !IsFixtureContext && !IsDemo && !UsesFf7WindowStyle)
         {
             return PresentationProvider.CreateTheme(TextScale);
         }
         UiPreferences preferences = FontPreferences;
-        UiAppearanceStyle? appearance = UsesFf7CharacterSheetTheme && preferences.AppearanceDraft is null && preferences.SelectedAppearancePresetId == UiPreferences.GraphiteId ? UiAppearanceStyle.Midnight : null;
+        UiAppearanceStyle? appearance = UsesFf7WindowStyle ? MenuTheme.Ff7Appearance(preferences) : null;
         return menuTheme.Resolve(preferences, Presentation, 16 * TextScale, appearance: appearance);
     }
     internal UiThickness ClassicRootPadding => new(ScreenId == "magazine" ? 0 : IsOriginalMenuPage ? 18 : 20);
@@ -58,7 +60,7 @@ public sealed partial class MenuController
     {
         if (ScreenId == "main")
         {
-            return BuildVectorMain();
+            return IsFf7PartyPage ? BuildFf7Main() : BuildVectorMain();
         }
         if (ScreenId == "magic-target")
         {
@@ -181,17 +183,11 @@ public sealed partial class MenuController
         Place(name, VectorLabel(member.Name, nameSize), 0);
         Place(name, VectorLabel(FormatSystemText("ui.vectorpartycard.caption.lv", "Lv  {0}", Number(member.Level)), levelSize, true), 1);
         Place(content, name, 0, 1);
-        string? magicPoints = !compact && Ff7Settings ? member.MagicPointsReadout : null;
-        float magicRow = magicPoints is null ? 0 : 20 * TextScale;
-        var hp = VectorRows(magicPoints is null ? [0, progressRow] : [0, progressRow, magicRow], [1], progressGap);
+        var hp = VectorRows([0, progressRow], [1], progressGap);
         Place(hp, VectorLabel(FormatSystemText("ui.vectorpartycard.caption.hp.template", "{0}{1}", (compact ? "" : SystemText("ui.vectorpartycard.caption.hp", "HP   ")), Hp(member)), hpSize, color: HitPointColor(member)), 0);
         if (member.CurrentHp is int currentHp && member.MaximumHp is int maximumHp && maximumHp > 0)
         {
             Place(hp, new UiProgressBar { Min = 0, Max = maximumHp, Value = currentHp, Height = compact ? 4 : 7, VerticalAlignment = UiAlignment.Start }, 1);
-        }
-        if (magicPoints is not null)
-        {
-            Place(hp, VectorLabel(magicPoints, 16, true), 2);
         }
         if (compact)
         {
@@ -204,7 +200,7 @@ public sealed partial class MenuController
         else
         {
             hp.VerticalAlignment = UiAlignment.End;
-            hp.Height = (fourMembers ? 34 : 42) + magicRow;
+            hp.Height = fourMembers ? 34 : 42;
             Place(content, hp, 0, 2);
         }
         return VectorPanel(null, content, compact ? 3 : fourMembers ? 4 : 10);

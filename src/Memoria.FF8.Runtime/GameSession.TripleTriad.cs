@@ -52,7 +52,7 @@ public sealed partial class GameSession
 
     public static bool CanUseCardMod(NativeCharacterVitals? vitals)
     {
-        return vitals is not null && Enumerable.Range(0, 16).Any(id => (vitals.GuardianForces[id].Flags & 1) != 0 && vitals.GuardianForceAbilities(id).Any(ability => ability.Learned && ability.Ability == 115));
+        return vitals is not null && Enumerable.Range(0, vitals.GuardianForces.Length).Any(id => vitals.IsGuardianAvailable(id) && vitals.GuardianForceAbilities(id).Any(ability => ability.Learned && ability.Ability == 115));
     }
 
     public bool VisitCardMenu()

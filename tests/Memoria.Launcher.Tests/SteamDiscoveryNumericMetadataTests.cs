@@ -53,7 +53,7 @@ public sealed class SteamDiscoveryNumericMetadataTests : IDisposable
 
         List<string> reports = [];
         Assert.Equal(ff8, Assert.Single(GameInstallationDiscovery.FindSteamInstallations([root], reports.Add, TestContext.Current.CancellationToken)).Directory);
-        Assert.Equal(ff7, Assert.Single(GameInstallationDiscovery.FindSteamInstallations([root], reports.Add, TestContext.Current.CancellationToken, ff7: true)).Directory);
+        Assert.Equal(ff7, Assert.Single(GameInstallationDiscovery.FindSteamInstallations([root], reports.Add, TestContext.Current.CancellationToken, LauncherGame.Ff7)).Directory);
         Assert.Empty(reports);
     }
 

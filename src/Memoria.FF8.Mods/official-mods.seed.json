@@ -175,7 +175,7 @@
     "runtimePackageId": "Memoria/FF7EnemyIntegration",
     "settingsKey": "FF7EnemyIntegration",
     "name": "FFVII Enemy Integration",
-    "description": "Make FFVII enemy extensions available to the campaign.",
+    "description": "Provide FFVII enemy extensions and armor-based Junction rules for FFVIII guests.",
     "category": "FFVII",
     "format": "memoria-native",
     "delivery": "engine",

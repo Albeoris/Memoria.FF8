@@ -49,10 +49,10 @@ public sealed partial class BattlePresentationProcess
             ImmutableArray<NativeBattleVictoryModelSection> mappings = this.resources.NativeGraphics!.Rules.VictoryModelSections ?? throw new NotSupportedException("Native503040 requires its six original B8B7E0 model/section pairs.");
             NativeBattleGraphicsResource previous = NativeGraphicsPoseResource(graphics, index);
             byte? styleModel = previous.CombatStyleModelId ?? model.ModelId4;
-            NativeBattleVictoryModelSection? selected = mappings.FirstOrDefault(candidate => candidate.Model == styleModel);
+            NativeBattleVictoryModelSection? selected = NativeBattleVictoryResources.Section(mappings, styleModel);
             if (selected is null)
             {
-                graphics = SelectNativeHeaderSequence(graphics, index, 18);
+                graphics = SelectNativeHeaderSequence(graphics, index, NativeBattleVictoryResources.ResidentSequence);
                 continue;
             }
             model = RetainNativeDecodedPoseBeforeResourceChange(model, previous);
@@ -61,7 +61,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleVictoryResourceBinding binding = NativeBattleVictoryResources.Bind5022C0(staging, NativeModelCpuResources ?? throw new NotSupportedException("Native503040 requires its current physical CPU resource owners."), model, row, directory, previous.LinkedPoseSource is not null && previous.LinkedGeometryUsesBodySkeleton != true);
             NativeFileStaging = binding.Staging;
             row = binding.NextRow;
-            graphics = SelectNativeHeaderSequence(graphics with { ActorModels = graphics.ActorModels.Set(index, binding.Model with { ActiveAnimationBank = "victory-" + selected.Section }) }, index, 1);
+            graphics = SelectNativeHeaderSequence(graphics with { ActorModels = graphics.ActorModels.Set(index, binding.Model with { ActiveAnimationBank = NativeBattleVictoryResources.Bank(selected.Section) }) }, index, NativeBattleVictoryResources.AlternateSequence);
         }
         graphics = StartNativeVictoryCamera5064F0(graphics);
         return (graphics, step.Phase, true);

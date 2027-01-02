@@ -25,7 +25,11 @@ public enum TriangleBlend
     HalfAdd,
     Subtract,
     QuarterAdd,
-    SourceAlphaBoth
+    SourceAlphaBoth,
+    Screen,
+    AlphaSubtract,
+    PremultipliedAlpha,
+    OneSourceAlpha
 }
 public enum TriangleDepthComparison
 {
@@ -44,7 +48,9 @@ public enum TriangleSampler
     LinearWrap,
     CutoutLinearClamp,
     AlphaWeightedLinearClamp,
-    LinearLegacyClamp
+    LinearLegacyClamp,
+    BilinearClamp,
+    BilinearWrap
 }
 public enum TriangleDepthMapping
 {
@@ -62,12 +68,34 @@ public enum SceneAlphaCoverage
     Blend
 }
 
+/// <summary>Detail over the base UVs. The near-field weight is saturate(Range / cameraZ).
+/// Luminance detail instead modulates the base brightness at any distance.</summary>
+public sealed record TriangleDetail(PixelImage Texture, Vector2 Scale, Vector2 Offset, float Range, float Strength, float Brightness)
+{
+    public TriangleSampler Sampler { get; init; } = TriangleSampler.LinearWrap;
+    public bool Luminance { get; init; }
+    /// <summary>Use the perspective-correct interpolation of (1 - vertex depth) instead of reciprocal W.</summary>
+    public bool ProjectedDepth { get; init; }
+}
+
+/// <summary>Fog density rises linearly below a horizontal plane. The camera height is relative to that plane.
+/// VerticalAxis projects a camera-space ray onto world height, including camera roll. A positive radial range adds a second fade.</summary>
+public sealed record TriangleFogProfile(float FocalLength, Vector3 VerticalAxis, float CameraHeight, float HeightDensity, Vector2 RadialRange = default);
+
 public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlend Blend = TriangleBlend.Replace, TriangleDepthComparison DepthComparison = TriangleDepthComparison.LessEqual, bool DepthWrite = true, float MinimumAlpha = 1f / 255, TriangleSampler Sampler = TriangleSampler.PointWrap)
 {
+    /// <summary>A device-local copy of a previous draw, mutually exclusive with Texture.</summary>
+    public IFramebufferTexture? Framebuffer { get; init; }
+    public TriangleDetail? Detail { get; init; }
     public bool DynamicTexture { get; init; }
     public bool TextureSelectsAlpha { get; init; } = true;
     public float MaximumAlpha { get; init; } = 1;
     public float AlphaMultiplier { get; init; } = 1;
+    public bool PremultiplyAlpha { get; init; }
+    /// <summary>Add vertex RGB relative to neutral gray instead of multiplying the texture.</summary>
+    public bool SignedAdd { get; init; }
+    /// <summary>Discard a fragment when every RGB channel weighted by its alpha is below this threshold.</summary>
+    public float MinimumCoveredColor { get; init; }
     public float ActorOpacity { get; init; } = 1;
     public bool ActorOpacityReplacesAlpha { get; init; }
     public bool ColorWrite { get; init; } = true;
@@ -80,6 +108,7 @@ public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlen
     public TriangleDepthMapping DepthMapping { get; init; }
     public float DepthScale { get; init; } = 1f / 65536;
     public Vector3 FogColor { get; init; }
+    public TriangleFogProfile? FogProfile { get; init; }
     public float FogStart { get; init; }
     public float FogEnd { get; init; }
     public float MinimumReciprocalW { get; init; }
@@ -122,6 +151,27 @@ public interface INativeBattlePcFramebufferCaptureSource
 public interface IBattlePcFramebufferTailRenderer
 {
     INativeBattlePcFramebufferCaptureSource? TryDrawBattlePcFramebufferTail(INativeBattlePcFramebufferCaptureSource? previous, NativeBattlePcFramebufferCaptureProfile profile, NativeBattlePcRenderViewport viewport, ReadOnlySpan<TriangleVertex> vertices, TriangleBlend blend, uint diffuseArgb);
+}
+
+/// <summary>A retained screen texture. The caller owns its lifetime through the last submission that samples it.</summary>
+public interface IFramebufferTexture : IDisposable
+{
+    int Width { get; }
+    int Height { get; }
+}
+
+public enum FramebufferFormat
+{
+    Rgba32,
+    Rgb24,
+    Rgb565
+}
+
+/// <summary>Samples pixel centres on the rendering device without a round trip through system memory.</summary>
+public interface IFramebufferTextureRenderer
+{
+    IFramebufferTexture CreateFramebufferTexture(int width, int height);
+    void CaptureTexture(PixelBounds source, IFramebufferTexture destination, FramebufferFormat format = FramebufferFormat.Rgba32, bool flipY = false);
 }
 
 /// <summary>Optional readback of the active scene after pending triangles have been submitted.</summary>

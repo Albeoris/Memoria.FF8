@@ -5,6 +5,12 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? MagicSequenceId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? DoubleCommandId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ActiveVisitorMenu { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? MessageOffset { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7QuadraMagicCast? QuadraMagic { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7EquipmentReactionTrigger? EquipmentReaction { get; init; }
@@ -12,6 +18,10 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     public int? ManipulationController { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool AddedCut { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LuckySevens { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool IsAutomaticAction => IsMateriaAction || LuckySevens;
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool IsMateriaAction => EquipmentReaction is not null || AddedCut || MimeSource is not null && Priority < 2;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -19,6 +29,12 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     public int MagicDamageScalePercent { get; init; } = 100;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool MagicSelectionConfirmed { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TargetlessEffect { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public byte? ToyEffect { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool CanStartEffect => TargetMask != 0 || TargetlessEffect;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GuestPresentationConfirmed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -43,12 +59,12 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
         ArgumentNullException.ThrowIfNull(command);
         ushort argument = command.CommandId == 0x20 ? checked((ushort)command.SceneAttackSlot) : command.AttackId;
         ushort? attackId = command.CommandId == 0x20 ? command.AttackId : null;
-        return new(command.Priority, command.ActorSlot, command.CommandId, argument, command.TargetMask, attackId, command.Message, command.Callback);
+        return new(command.Priority, command.ActorSlot, command.CommandId, argument, command.TargetMask, attackId, command.Message, command.Callback) { MessageOffset = command.MessageOffset };
     }
 }
 
 public sealed record Ff7BattleQueueEntry(int PhysicalSlot, byte Sequence, Ff7BattleQueuedCommand Command);
-public sealed record Ff7BattleQueueSelection(Ff7BattleCommandQueueState State, Ff7BattleQueueEntry? Entry);
+public readonly record struct Ff7BattleQueueSelection(Ff7BattleCommandQueueState State, Ff7BattleQueueEntry? Entry);
 
 public sealed record Ff7BattleCommandQueueState(Ff7BattleQueueEntry?[] Slots, byte[] ReadSequences, byte[] WriteSequences, Ff7BattleQueuedCommand?[] Ready, int ReadyRead = 0, int ReadyWrite = 0, byte LastEnqueuedPriority = 0)
 {
@@ -64,7 +80,8 @@ public sealed record Ff7BattleCommandQueueState(Ff7BattleQueueEntry?[] Slots, by
             throw new InvalidDataException("FFVII battle command queue state has invalid bounds.");
         }
 
-        HashSet<(byte Priority, byte Sequence)> sequences = new();
+        Span<ulong> sequences = stackalloc ulong[Ff7BattleCommandQueue.PriorityCount];
+        sequences.Clear();
         for (int priority = 0; priority < ReadSequences.Length; priority++)
         {
             if (unchecked((byte)(WriteSequences[priority] - ReadSequences[priority])) > Slots.Length)
@@ -82,10 +99,11 @@ public sealed record Ff7BattleCommandQueueState(Ff7BattleQueueEntry?[] Slots, by
             byte priority = entry.Command.Priority;
             int distance = unchecked((byte)(entry.Sequence - ReadSequences[priority]));
             int window = unchecked((byte)(WriteSequences[priority] - ReadSequences[priority]));
-            if (entry.PhysicalSlot != slot || distance >= window || !sequences.Add((priority, entry.Sequence)))
+            if (entry.PhysicalSlot != slot || distance >= window || (sequences[priority] & (1UL << distance)) != 0)
             {
                 throw new InvalidDataException("FFVII battle command queue entry is outside its native sequence window.");
             }
+            sequences[priority] |= 1UL << distance;
         }
         int readyCount = (ReadyWrite - ReadyRead + Ready.Length) % Ready.Length;
         for (int offset = 0; offset < Ready.Length; offset++)
@@ -124,7 +142,8 @@ public static class Ff7BattleCommandQueue
 
     public static Ff7BattleCommandQueueState StageReady(Ff7BattleCommandQueueState state, int actorSlot, byte commandId, ushort argument = 0, ushort targetMask = 0, bool groupTarget = false, bool guestAttack = false, ushort guestAbility = 0, bool compelledAttack = false, long? magicSequenceId = null, int magicDamageScalePercent = 100)
     {
-        Ff7BattleQueuedCommand command = new(ReadyPriority(commandId), actorSlot, commandId, argument, targetMask, GroupTarget: groupTarget) { GuestAttack = guestAttack, GuestAbility = guestAbility, CompelledAttack = compelledAttack, MagicSequenceId = magicSequenceId, MagicDamageScalePercent = magicDamageScalePercent };
+        ushort? attackId = commandId == (byte)Ff7BattleCommand.EnemySkill ? checked((ushort)(0x48 + argument)) : null;
+        Ff7BattleQueuedCommand command = new(ReadyPriority(commandId), actorSlot, commandId, argument, targetMask, attackId, GroupTarget: groupTarget) { GuestAttack = guestAttack, GuestAbility = guestAbility, CompelledAttack = compelledAttack, MagicSequenceId = magicSequenceId, MagicDamageScalePercent = magicDamageScalePercent };
         return StageReady(state, command);
     }
 
@@ -175,16 +194,60 @@ public static class Ff7BattleCommandQueue
             }
             read ??= (byte[])state.ReadSequences.Clone();
             read[priority] = unchecked((byte)(sequence + 1));
-            int slot = Array.FindIndex(state.Slots, entry => entry?.Command.Priority == priority && entry.Sequence == sequence);
-            if (slot >= 0)
+            for (int slot = 0; slot < state.Slots.Length; slot++)
             {
+                if (state.Slots[slot] is not { } entry || entry.Command.Priority != priority || entry.Sequence != sequence)
+                {
+                    continue;
+                }
                 Ff7BattleQueueEntry?[] slots = (Ff7BattleQueueEntry?[])state.Slots.Clone();
-                Ff7BattleQueueEntry entry = slots[slot]!;
                 slots[slot] = null;
                 return new(state with { ReadSequences = read, Slots = slots }, entry);
             }
         }
         return new(read is null ? state : state with { ReadSequences = read }, null);
+    }
+
+    internal static Ff7BattleCommandQueueState CancelActor(Ff7BattleCommandQueueState state, int slot, bool guestProcessOnly = false)
+    {
+        return CancelWhere(state, (slot, guestProcessOnly), static (owner, command) => command.ActorSlot == owner.slot && (!owner.guestProcessOnly || command.GuestAttack && !command.StatusCountdown));
+    }
+
+    internal static Ff7BattleCommandQueueState CancelWhere<T>(Ff7BattleCommandQueueState state, T owner, Func<T, Ff7BattleQueuedCommand, bool> matches)
+    {
+        // Queued commands retain their sequence numbers. The readiness ring must stay contiguous.
+        Ff7BattleQueueEntry?[]? slots = null;
+        for (int index = 0; index < state.Slots.Length; index++)
+        {
+            if (state.Slots[index] is { } entry && matches(owner, entry.Command))
+            {
+                slots ??= (Ff7BattleQueueEntry?[])state.Slots.Clone();
+                slots[index] = null;
+            }
+        }
+        Ff7BattleQueuedCommand?[]? ready = null;
+        int write = state.ReadyRead;
+        for (int read = state.ReadyRead; read != state.ReadyWrite; read = (read + 1) % ReadyRingLength)
+        {
+            Ff7BattleQueuedCommand command = state.Ready[read]!;
+            if (matches(owner, command))
+            {
+                ready ??= (Ff7BattleQueuedCommand?[])state.Ready.Clone();
+            }
+            else
+            {
+                if (ready is not null)
+                {
+                    ready[write] = command;
+                }
+                write = (write + 1) % ReadyRingLength;
+            }
+            if (ready is not null)
+            {
+                ready[read] = null;
+            }
+        }
+        return slots is null && ready is null ? state : state with { Slots = slots ?? state.Slots, Ready = ready ?? state.Ready, ReadyWrite = write };
     }
 
     public static uint ActorConditionsAfterEnqueue(Ff7BattleQueuedCommand command, uint actorConditions)
@@ -205,9 +268,17 @@ public static class Ff7BattleCommandQueue
         {
             throw new InvalidDataException("FFVII battle command has invalid native fields.");
         }
-        if (command.EquipmentReaction is { } trigger && (!Enum.IsDefined(trigger) || command.Priority != (trigger == Ff7EquipmentReactionTrigger.OnDeath ? 0 : 1) || command is not { ActorSlot: >= 0 and < 3, GuestAttack: false, GroupTarget: false, StatusCountdown: false, MagicSequenceId: null, Message: null, Callback: null } || command.CommandId is not (1 or 2 or 3 or 5 or 6 or 7 or 8 or 9 or 0x0A or 0x0B or 0x0C or 0x11)))
+        if (command.DoubleCommandId is long pair && (pair <= 0 || command.Priority != ReadyPriority(command.CommandId) || command is not { ActorSlot: >= 0 and < 3, CommandId: 2 or 3 or 4, GuestAttack: false, StatusCountdown: false, CompelledAttack: false, MagicSequenceId: null, MimeSource: null, Message: null, Callback: null } || command.GroupTarget && command.CommandId != (byte)Ff7BattleCommand.Magic))
+        {
+            throw new InvalidDataException("A FFVII double command requires a resident magic, summon or item selection.");
+        }
+        if (command.EquipmentReaction is { } trigger && (!Enum.IsDefined(trigger) || command.Priority != (trigger == Ff7EquipmentReactionTrigger.OnDeath ? 0 : 1) || command is not { ActorSlot: >= 0 and < 3, GuestAttack: false, StatusCountdown: false, MagicSequenceId: null, Message: null, Callback: null } || command.GroupTarget && (command.CommandId != 2 || trigger == Ff7EquipmentReactionTrigger.OnHit) || command.CommandId is not (1 or 2 or 3 or 5 or 6 or 7 or 8 or 9 or 0x0A or 0x0B or 0x0C or 0x11)))
         {
             throw new InvalidDataException("A FFVII equipment reaction requires a native actor and its automatic command class.");
+        }
+        if (command.LuckySevens && command is not { ActorSlot: >= 0 and < 3, Priority: 1, CommandId: 1, Argument: 0, GuestAttack: false, EquipmentReaction: null, MagicSequenceId: null, StatusCountdown: false, GroupTarget: false, MimeSource: null, GuestReaction: null, Callback: null })
+        {
+            throw new InvalidDataException("A Lucky Sevens strike requires an automatic resident attack.");
         }
         if (command.AddedCut && command is not { ActorSlot: >= 0 and < 3, Priority: 3, CommandId: 1, Argument: 0, GuestAttack: false, EquipmentReaction: null, MagicSequenceId: null, StatusCountdown: false, GroupTarget: false })
         {
@@ -241,7 +312,7 @@ public static class Ff7BattleCommandQueue
         {
             throw new InvalidDataException("A controlled command requires its resident controller and physical enemy actor.");
         }
-        if (command.CommandId == (byte)Ff7BattleCommand.EnemySkill && (command.ActorSlot < 4 || command.Argument >= 0x18 || command.AttackId != 0x48 + command.Argument))
+        if (command.CommandId == (byte)Ff7BattleCommand.EnemySkill && (command.ActorSlot is < 0 or 3 || command.ActorSlot < 3 && command.Priority != ReadyPriority(command.CommandId) && command.MimeSource is null || command.Argument >= 0x18 || command.AttackId != 0x48 + command.Argument))
         {
             throw new InvalidDataException("An enemy skill requires its matching global attack and native bank argument.");
         }

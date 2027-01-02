@@ -18,6 +18,31 @@ public sealed class NativeBattleBodyBoneMatricesTests
         const int iterations = 32;
         NativeBattlePoseSource source = Source(count);
         NativeBattleDecodedPose pose = Model(count).SequenceState!.DecodedPose! with { HasScale = scaled };
+        NativeBattleDecodedPose[] samples = Enumerable.Range(0, iterations).Select(_ => pose with { }).ToArray();
+        ImmutableArray<NativeBattleActionMatrix> first = NativeBattlePoseMatrices.StageBoneMatrices(source, pose);
+        ImmutableArray<NativeBattleActionMatrix> latest = default;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        foreach (NativeBattleDecodedPose sample in samples)
+        {
+            latest = NativeBattlePoseMatrices.StageBoneMatrices(source, sample);
+        }
+        long bytes = (GC.GetAllocatedBytesForCurrentThread() - start) / iterations;
+        TestContext.Current.TestOutputHelper?.WriteLine($"Allocated {bytes} bytes per {count}-bone publication with scaling {scaled}.");
+        // Per bone, allow the final rotation and action matrix, their array slot and the private matrix row.
+        Assert.InRange(bytes, 0, 128L * count + 256);
+        EqualMatrices(first, latest);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "GameplayRegression")]
+    public void Revisited_local_rig_uses_immutable_matrices_without_allocating(bool scaled)
+    {
+        const int count = 64;
+        const int iterations = 32;
+        NativeBattlePoseSource source = Source(count);
+        NativeBattleDecodedPose pose = Model(count).SequenceState!.DecodedPose! with { HasScale = scaled };
         ImmutableArray<NativeBattleActionMatrix> first = NativeBattlePoseMatrices.StageBoneMatrices(source, pose);
         ImmutableArray<NativeBattleActionMatrix> latest = default;
         long start = GC.GetAllocatedBytesForCurrentThread();
@@ -25,10 +50,8 @@ public sealed class NativeBattleBodyBoneMatricesTests
         {
             latest = NativeBattlePoseMatrices.StageBoneMatrices(source, pose);
         }
-        long bytes = (GC.GetAllocatedBytesForCurrentThread() - start) / iterations;
-        TestContext.Current.TestOutputHelper?.WriteLine($"Allocated {bytes} bytes per {count}-bone publication with scaling {scaled}.");
-        // Per bone, allow the final rotation and action matrix, their array slot and the private matrix row.
-        Assert.InRange(bytes, 0, 128L * count + 256);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, bytes);
         EqualMatrices(first, latest);
     }
 

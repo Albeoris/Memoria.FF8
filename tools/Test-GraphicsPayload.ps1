@@ -86,10 +86,13 @@ try
     Assert-Payload $fixture 'Vulkan' $fixtureManifest 'Embedded artifact hash mismatch rejected' 'Embedded shader profile or artifact hash does not match Vulkan'
     Reset-Fixture
 
-    $manifest = Get-Content -LiteralPath $fixtureManifest -Raw | ConvertFrom-Json
-    ($manifest.effects | Where-Object { $_.source -eq 'src/Memoria.FF8.TitleScene/Shaders/MeteorScene.fx' -and $_.profile -eq 'Vulkan' }).outputSha256 = '0' * 64
-    Write-Manifest $manifest
-    Assert-Payload $fixture 'Vulkan' $fixtureManifest 'Embedded meteor artifact hash mismatch rejected' 'Embedded shader profile or artifact hash does not match Vulkan'
+    foreach ($effect in @('MeteorScene', 'MistScene'))
+    {
+        $manifest = Get-Content -LiteralPath $ShaderManifest -Raw | ConvertFrom-Json
+        ($manifest.effects | Where-Object { $_.source -eq "src/Memoria.FF8.TitleScene/Shaders/$effect.fx" -and $_.profile -eq 'Vulkan' }).outputSha256 = '0' * 64
+        Write-Manifest $manifest
+        Assert-Payload $fixture 'Vulkan' $fixtureManifest "Embedded $effect artifact hash mismatch rejected" 'Embedded shader profile or artifact hash does not match Vulkan'
+    }
 }
 finally
 {

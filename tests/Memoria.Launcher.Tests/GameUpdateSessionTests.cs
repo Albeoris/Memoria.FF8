@@ -125,15 +125,17 @@ public sealed class GameUpdateSessionTests : IDisposable
         Assert.Empty(System.IO.Directory.GetFiles(Path.Combine(session.ControlDirectory, "requests")));
     }
 
-    [Fact]
-    public void UpdateResumeRoundTripsGameAndStandaloneSave()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UpdateResumeRoundTripsGameAndStandaloneSave(bool ff7Debug)
     {
         UpdateInstaller.Prepare(root);
         string game = Path.Combine(root, "game");
         System.IO.Directory.CreateDirectory(game);
         string save = Path.Combine(root, "automatic-save.json");
         File.WriteAllText(save, "standalone save");
-        UpdateResume expected = new(game, save, true);
+        UpdateResume expected = new(game, save, true, ff7Debug);
         expected.Write(root);
         Assert.Equal(expected, UpdateResume.Read(root));
         Assert.True(UpdateResume.Read(root).AchievementsLocalOnly);

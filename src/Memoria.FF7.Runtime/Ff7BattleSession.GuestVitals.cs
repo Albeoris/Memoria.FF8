@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
+using Memoria.Battle.Profiles;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
@@ -11,6 +12,8 @@ public sealed record Ff7BattleGuestProjection(ushort MaximumHp, ushort Level, by
     public byte? Evasion { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<int>? OriginElementDefenses { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff8ElementRule? OriginElementRule { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<byte>? OriginStatusResistances { get; init; }
 
@@ -25,7 +28,7 @@ public sealed record Ff7BattleGuestProjection(ushort MaximumHp, ushort Level, by
     internal static Ff7BattleGuestProjection From(Ff7BattleGuestVitalsBinding source) => new(source.MaximumHp, source.Level, source.Luck, source.Defense, source.MagicDefense);
 
     public bool Equals(Ff7BattleGuestProjection? other)
-        => ReferenceEquals(this, other) || other is not null && MaximumHp == other.MaximumHp && Level == other.Level && Luck == other.Luck && Defense == other.Defense && MagicDefense == other.MagicDefense && Dexterity == other.Dexterity && Evasion == other.Evasion && SameValues(OriginElementDefenses, other.OriginElementDefenses) && SameValues(OriginStatusResistances, other.OriginStatusResistances);
+        => ReferenceEquals(this, other) || other is not null && MaximumHp == other.MaximumHp && Level == other.Level && Luck == other.Luck && Defense == other.Defense && MagicDefense == other.MagicDefense && Dexterity == other.Dexterity && Evasion == other.Evasion && OriginElementRule == other.OriginElementRule && SameValues(OriginElementDefenses, other.OriginElementDefenses) && SameValues(OriginStatusResistances, other.OriginStatusResistances);
 
     public override int GetHashCode()
     {
@@ -37,6 +40,7 @@ public sealed record Ff7BattleGuestProjection(ushort MaximumHp, ushort Level, by
         hash.Add(MagicDefense);
         hash.Add(Dexterity);
         hash.Add(Evasion);
+        hash.Add(OriginElementRule);
         AddValues(ref hash, OriginElementDefenses);
         AddValues(ref hash, OriginStatusResistances);
         return hash.ToHashCode();
@@ -60,6 +64,14 @@ public sealed record Ff7BattleGuestVitalsBinding(Guid EncounterId, string Source
     public ushort OriginStatuses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public uint OriginBattleStatuses { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ChronoGuard { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeathGuard { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutoRegen { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutoRevive { get; init; }
     /// <summary>The admitted weapon for maximum HP. Older encounters used the physical record's base weapon.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? MaximumHpWeapon { get; init; }
@@ -84,6 +96,9 @@ public readonly record struct Ff7BattleGuestSlotState(Ff7BattleGuestVitalsBindin
 
 public sealed partial class Ff7BattleSession
 {
+    private Ff7NativeGrowth? characterGrowth;
+    public Ff7NativeGrowth CharacterGrowth => characterGrowth ??= new(KernelGrowthTables.Read(kernel[2].Data.Span));
+
     public Ff7BattleGuestVitalsBinding? GuestVitals => state.GuestVitals;
     public Ff7BattleGuestProjection? GuestProjection => GuestVitals is { } binding ? GetGuestProjection(binding.HostSlot) : null;
     public IReadOnlyList<Ff7BattleGuestVitalsBinding> GuestVitalsBindings => state.GetGuestSlotStates().Select(guest => guest.Binding).ToArray();
@@ -101,6 +116,10 @@ public sealed partial class Ff7BattleSession
         }
         else if (GetGuestSlotState(slot) is { } guest)
         {
+            if (guest is { Binding.AutoRevive: true, DeathsObserved: 0 })
+            {
+                state.Actors[ActorIndex(slot)] = current with { PendingGuestAutoRevive = true };
+            }
             SetGuestSlotState(guest with { DeathsObserved = unchecked((ushort)(guest.DeathsObserved + 1)) });
         }
     }
@@ -205,6 +224,13 @@ public sealed partial class Ff7BattleSession
         Ff7BattleParameterOperation? parameter = (binding.OriginBattleStatuses & Ff7GuestBattleStatuses.OriginDefenseReduction) != 0 ? new(Ff7GuestBattleStatuses.OriginDefenseReduction, 32, 100, 100) : null;
         Replace(actor with { Actor = projected, LimitGauge = 0, AllUses = null, Timers = Ff7NativeBattleStatusClock.Apply(default, 0, statuses), ParameterStatus = parameter, ParameterStatusInitialized = true, OriginSavedStatuses = (ushort)(binding.OriginStatuses & Ff7OriginSavedStatusRules.Supported) });
         SetGuestSlotState(new(binding));
+        if (binding.ChronoGuard || binding.DeathGuard || binding.AutoRegen)
+        {
+            foreach (Ff7BattleActorState participant in state.Actors)
+            {
+                state.Actors[ActorIndex(participant.Actor.Slot)] = ApplyGuestPassiveStatuses(participant);
+            }
+        }
         if ((statuses & Ff7NativeBattleActionResolver.Death) != 0)
         {
             Replace(Actor(binding.HostSlot));
@@ -260,14 +286,21 @@ public sealed partial class Ff7BattleSession
             : stats;
     }
 
-    private bool SupportsResidentCommandOnGuest(Ff7BattleCommand command, ushort argument)
+    private bool SupportsResidentCommandOnGuest(Ff7BattleCommand command, ushort argument, Ff7BattleAttack? resolved = null)
     {
-        if (command == Ff7BattleCommand.Magic && argument < 0x36)
+        if (command == Ff7BattleCommand.Magic && (argument < 0x36 || resolved != null) || command == Ff7BattleCommand.EnemySkill && argument < 24 || command == Ff7BattleCommand.Limit && (uint)(argument - 0x80) < limits.Count)
         {
-            Ff7BattleAttack record = ReadKernelAttack(argument);
-            // Repeat attacks consume the raw effect marker before applying ordinary damage contacts.
-            bool ordinaryContacts = record is { AdditionalEffect: byte.MaxValue } or { AdditionalEffect: 0, AdditionalEffectModifier: > 0 };
-            return ordinaryContacts && Ff7NativeBattleActionResolver.SupportsResidentAttack(record) && (Ff7NativeBattleStatuses.ReadRecordMask(record) & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) == 0;
+            Ff7BattleAttack record = command switch
+            {
+                Ff7BattleCommand.Limit => limits[argument - 0x80],
+                Ff7BattleCommand.Magic when resolved != null => resolved,
+                _ => ReadKernelAttack(command == Ff7BattleCommand.EnemySkill ? 0x48 + argument : argument)
+            };
+            if (record.AdditionalEffect == 0x0F && resolved is not null)
+            {
+                record = resolved;
+            }
+            return Ff7NativeBattleActionResolver.SupportsResidentAttack(record) && (Ff7NativeBattleStatuses.ReadRecordMask(record) & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) == 0;
         }
         return command == Ff7BattleCommand.Item && ReadBattleItem(argument) is not null;
     }
@@ -278,18 +311,15 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        bool residentCommand = command.ActorSlot < 3 && SupportsResidentCommandOnGuest((Ff7BattleCommand)command.CommandId, command.Argument);
-        bool enemy = command.ActorSlot >= 4 && (command.CommandId is 0x20 or 2 or (byte)Ff7BattleCommand.EnemySkill) || command.CommandId == 0x23;
+        bool residentCommand = command.ActorSlot < 3 && SupportsResidentCommandOnGuest((Ff7BattleCommand)command.CommandId, command.Argument, record);
+        bool enemy = command.ActorSlot >= 4 || command.CommandId == 0x23;
         bool countdown = command.StatusCountdown && command.ActorSlot == targetSlot;
         bool nativePhysical = command.ActorSlot is >= 0 and < 3 && command.CommandId == (byte)Ff7BattleCommand.Attack && !command.GuestAttack && record is null;
-        if (!(enemy || residentCommand || countdown || nativePhysical || command.Reflected) || !SupportsGuestIncomingRecord(record))
+        if (!(enemy || residentCommand || countdown || nativePhysical || command.Reflected) || !Ff7NativeBattleActionResolver.SupportsGuestContact(record))
         {
             throw new NotSupportedException($"Native command 0x{command.CommandId:X2}/0x{command.Argument:X4} from slot {command.ActorSlot} has no admitted effect on guest slot {targetSlot}.");
         }
     }
-
-    private static bool SupportsGuestIncomingRecord(Ff7BattleAttack? record)
-        => record is null or { AdditionalEffect: byte.MaxValue or 0x06 or 0x07 or 0x19 };
 
     internal static void ValidateGuestVitalsSnapshot(Ff7BattleSnapshot snapshot)
     {
@@ -349,7 +379,10 @@ public sealed partial class Ff7BattleSession
         Ff7BattleActorState actor = snapshot.Actors.SingleOrDefault(candidate => candidate.Actor.Slot == binding.HostSlot && candidate.Identity == binding.StoryCharacter)
             ?? throw new InvalidDataException("Saved guest vitals do not identify the occupied story slot.");
         Ff7BattleAiActor native = actor.Actor;
-        if (native.HitPoints > projection.MaximumHp || native.MaxHitPoints != projection.MaximumHp || native.Defense != projection.Defense || native.MagicDefense != projection.MagicDefense || native.MagicPoints != 0 || native.MaxMagicPoints != 0 || (native.Statuses & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) != 0 || (native.HitPoints == 0) != ((native.Statuses & 1) != 0) || actor.LimitGauge != 0 || actor.AllUses is not null)
+        bool invalidStatuses = actor.RemovedFromParty
+            ? native.Statuses != 0
+            : (native.Statuses & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) != 0 || (native.HitPoints == 0) != ((native.Statuses & 1) != 0);
+        if (native.HitPoints > projection.MaximumHp || native.MaxHitPoints != projection.MaximumHp || native.Defense != projection.Defense || native.MagicDefense != projection.MagicDefense || native.MagicPoints != 0 || native.MaxMagicPoints != 0 || invalidStatuses || actor.LimitGauge != 0 || actor.AllUses is not null)
         {
             throw new InvalidDataException("Saved guest vitals contain an unsupported host projection.");
         }

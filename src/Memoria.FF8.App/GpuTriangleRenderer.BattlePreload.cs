@@ -16,6 +16,7 @@ public sealed partial class GpuTriangleRenderer
     private Texture2D? battlePreloadTexture;
     private Bc7TextureLevel? battlePreloadBlocks;
     private int battlePreloadRows;
+    private int battlePreloadLevel;
 
     internal bool HasBattleTexturePreload => battlePreloadIndex < battlePreloadImages.Count;
     internal bool HasBattleStageTexturePreload => battlePreloadIndex < battlePreloadStageImageCount;
@@ -88,22 +89,10 @@ public sealed partial class GpuTriangleRenderer
                 if (battlePreloadTexture is null)
                 {
                     MakeTextureCacheRoom(bytes, prepared is null ? 0 : bytes);
-                    battlePreloadTexture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
+                    battlePreloadTexture = CreateRgbaTexture(image);
                 }
-                int rows = Math.Min(image.Height - battlePreloadRows, Math.Max(1, BattlePreloadUploadBytes / (image.Width * 4)));
-                if (prepared is null)
-                {
-                    UploadTextureRegions(battlePreloadTexture, image, [new TexturePixelRegion(0, battlePreloadRows, image.Width, rows)]);
-                }
-                else
-                {
-                    using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
-                    int count = image.Width * rows;
-                    battlePreloadTexture.SetData(0, new Rectangle(0, battlePreloadRows, image.Width, rows), prepared.Pixels, battlePreloadRows * image.Width, count);
-                    RecordTextureUpload((long)count * 4);
-                }
-                battlePreloadRows += rows;
-                if (battlePreloadRows == image.Height)
+                PreloadTextureRows(battlePreloadTexture, image, BattlePreloadUploadBytes, ref battlePreloadLevel, ref battlePreloadRows, prepared?.Pixels);
+                if (battlePreloadLevel == battlePreloadTexture.LevelCount)
                 {
                     MakeTextureCacheRoom(bytes, prepared is null ? 0 : bytes);
                     RememberTexture(image, battlePreloadTexture, bytes, prepared?.Source, blockCompressed: false);
@@ -150,5 +139,6 @@ public sealed partial class GpuTriangleRenderer
         battlePreloadTexture = null;
         battlePreloadBlocks = null;
         battlePreloadRows = 0;
+        battlePreloadLevel = 0;
     }
 }

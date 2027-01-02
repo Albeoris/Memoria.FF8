@@ -87,7 +87,7 @@ public sealed partial record NativeCharacterVitals
                 {
                     NativeByte90 = 0,
                     DeathCount = 0,
-                    GuardianForceCompatibility = Enumerable.Repeat((ushort)500, 16).ToArray()
+                    GuardianForceCompatibility = Enumerable.Range(0, GuardianForces.Length).Select(id => checked((ushort)(GetGuardianDefinition(id)?.Compatibility ?? 500))).ToArray()
                 };
             }
             next = next with { Records = records, MagicSystem = MagicSystem.WithRecordCount(records.Length) };

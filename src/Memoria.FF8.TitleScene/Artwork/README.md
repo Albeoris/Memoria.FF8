@@ -1,4 +1,14 @@
-# Silver title artwork
+# Title artwork
+
+## FFIX
+
+The three PNGs are project illustrations supplied or generated for this title screen. They are distributed with the project under its [license](../../../LICENSE). They contain no extracted game textures.
+
+* `Alexandria.png` is the approved composition. Only the 504 × 488 region starting at (1168, 48) is uploaded. The sky shader blends the skyline into its own clouds. The illustrated text, cursor, ship and crystal in that image never enter the render target.
+* `PrimaVista.png` contains the hull and cabin roofs with transparent margins. The mast feet are registered to the roof finials in the image. Keep the margins when replacing the artwork or update the anchors in `PrimaVistaRenderer`.
+* `Crystal.png` is the transparent front elevation. `CrystalMesh` uses source texel coordinates and adds relief in the third dimension. Update the cut, vein and glint locations together if the silhouette changes.
+
+## FFVIII silver title artwork
 
 `SilverCrest.contours.json` is vector geometry traced from the user-supplied clean silver crest (reference image 3, 1254 × 1254 RGBA). It contains contour point lists, holes, and silver tone values. It contains no encoded pixels, textures, or bitmap data. Its source SHA-256 is recorded in the JSON.
 

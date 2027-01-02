@@ -119,6 +119,7 @@ internal static class NativeBattleTheftTests
         Ff7BattleSession admitted = fixture.Restore(fixture.Start);
         admitted.ApplyPlayerTheftResult(0, target, new(Ff7PlayerTheftOutcome.Stolen, 14));
         Ff7BattleSnapshot queued = admitted.Capture();
+        Check(admitted.VisitorSuccessfulThefts == 0, "A resident theft must not advance the visiting party's theft counter.");
         Check(Pending(queued.Economy!, 0) == 1 && queued.Inventory.All(item => item.ItemId != 14), "A player theft must queue acquisition instead of immediately crediting inventory.");
         Check(queued.Actors.Single(actor => actor.Actor.Slot == target).PlayerTheftConsumed && !queued.Actors.Single(actor => actor.Actor.Slot == enemies[1]).PlayerTheftConsumed, "Two enemies sharing a scene prototype must remain independently stealable.");
         Check(HasMessage(queued, fixture.Messages.FormatItemMessage(Ff7BattleSystemMessages.PlayerStealSucceeded, 14)), "Player theft did not publish the original success announcement.");

@@ -53,7 +53,7 @@ internal sealed partial class Ff7Scene
             {
                 try
                 {
-                    using Ff7Session validated = Ff7Session.Restore(installation, checkpoint);
+                    using Ff7Session validated = RestoreWithVisitors(reportCheckpoint, checkpoint);
                     using MemoryStream stream = new();
                     CombinedSessionCodec.Write(stream, reportCheckpoint);
                     save = new ReportSave(stream.ToArray(), "pre-fault combined continuation", reportCheckpointUtc, "Independent codec and original-resource cold restore validated without advancing scripts. This checkpoint precedes the reported fault.", ".ffsave");

@@ -28,6 +28,7 @@ The imported source preserves these changes relative to that revision:
 - `Albeoris.Games.FF8.Jsm/Albeoris.Games.FF8.Jsm.csproj`: targets .NET 10 and exposes internals to its upstream test assembly.
 - `Albeoris.Games.FF8.Jsm/Sources/`: annotate optional control branches, execution state, factory results and formatter inputs for nullable reference checking; require an active execution context when accessing the current field object.
 - `Albeoris.Games.SteamLibrary/`: validate numeric KeyValues without throwing on optional metadata. Discovery retains application IDs when their sizes are unreadable and skips invalid depot metadata. Unreadable required manifest numbers report a field-level data error.
+- `SteamLibraryAccessor.FindApplicationById` checks indexed libraries first, then looks for the requested manifest in the remaining registered libraries. A match requires the correct application ID and an existing installation directory.
 
 `Directory.Build.props` and `Directory.Build.targets` are Memoria integration files: they use .NET 10 only, retain upstream warning policy and disable package generation. All package versions come from the product's `Directory.Packages.props`.
 

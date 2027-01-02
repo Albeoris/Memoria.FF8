@@ -4,6 +4,13 @@ namespace Memoria.FF8.Runtime;
 public sealed record PendingEntityName(int Subject, string DefaultName, string Source)
 {
     public string? Draft { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? GuardianKey => Source?.StartsWith("guardian:", StringComparison.Ordinal) == true ? Source[9..] : null;
+
+    internal bool HasValidSubject => GuardianKey is { } key
+        ? SavedStockIdentity.IsNamespaced(key) && GameNames.TryGuardianForceId(Subject, out int id) && id >= 16
+        : GameNames.IsValidSubject(Subject);
 }
 
 public sealed partial class GameSession
@@ -29,6 +36,20 @@ public sealed partial class GameSession
         }
         PendingEntityName[] pending = [.. State.PendingEntityNames ?? [], .. added];
         Change(State with { PendingEntityNames = pending.Length == 0 ? null : pending }, advancePlaytime: false);
+    }
+
+    public void NameAdditionalGuardian(PendingEntityName expected, string text)
+    {
+        if (State.PendingEntityNames is not { Length: > 0 } pending || pending[0] != expected || expected.GuardianKey is not { } key ||
+            !GameNames.TryGuardianForceId(expected.Subject, out int id) || State.CharacterVitals is not { } vitals ||
+            vitals.GetGuardianDefinition(id)?.Id != key || !vitals.IsGuardianAvailable(id) || !vitals.GuardianForces[id].AwaitingName)
+        {
+            throw new InvalidOperationException("The selected guardian is no longer waiting for a name.");
+        }
+        NativeCharacterVitals updated = vitals.DeepCopy();
+        updated.GuardianForces[id] = updated.GuardianForces[id] with { CustomName = GameNames.Normalize(text), AwaitingName = false };
+        GameState named = ReplaceGuardianRoster(State, updated);
+        Change(named with { PendingEntityNames = pending.Length == 1 ? null : pending[1..] }, advancePlaytime: false);
     }
 
     public void CompleteEntityName(PendingEntityName expected)
@@ -67,9 +88,17 @@ public sealed partial class GameSession
         }
         foreach (PendingEntityName request in pending)
         {
-            if (request is null || !GameNames.IsValidSubject(request.Subject) || !GameNames.IsValidDraft(request.DefaultName) || request.Draft is not null && !GameNames.IsValidDraft(request.Draft) || string.IsNullOrWhiteSpace(request.Source) || !(request.Source.StartsWith("item:", StringComparison.Ordinal) || request.Source.StartsWith("battle:", StringComparison.Ordinal)))
+            if (request is null || !request.HasValidSubject || !GameNames.IsValidDraft(request.DefaultName) || request.Draft is not null && !GameNames.IsValidDraft(request.Draft) || string.IsNullOrWhiteSpace(request.Source))
             {
                 throw new InvalidDataException("A saved entity name request lacks its valid subject, name or source.");
+            }
+            if (request.GuardianKey is { } key)
+            {
+                if (state.CharacterVitals is not { } vitals || !vitals.GuardianDefinitions.Any(entry => entry.Id == key && entry.NativeId is null) && !vitals.InactiveGuardians.Any(entry => entry.Id == key))
+                {
+                    throw new InvalidDataException("A pending additional guardian name needs its saved definition.");
+                }
+                continue;
             }
             if (request.Subject is >= 16 and <= 31 && (state.CharacterVitals is null || (state.CharacterVitals.GuardianForces[request.Subject - 16].Flags & 1) == 0))
             {
@@ -83,7 +112,7 @@ public sealed partial class GameSession
                     throw new InvalidDataException("An item name request requires its exact item BYTE and an original item naming subject.");
                 }
             }
-            else if (request.Subject is < 16 or > 31 || !state.AppliedBattleResultIds.Contains(request.Source[7..], StringComparer.Ordinal))
+            else if (!request.Source.StartsWith("battle:", StringComparison.Ordinal) || request.Subject is < 16 or > 31 || !state.AppliedBattleResultIds.Contains(request.Source[7..], StringComparer.Ordinal))
             {
                 throw new InvalidDataException("A battle name request requires its acquired GF subject and committed result receipt.");
             }

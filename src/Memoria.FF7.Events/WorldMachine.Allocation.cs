@@ -2,12 +2,14 @@ namespace Memoria.FF7.Events;
 
 public sealed partial class WorldMachine
 {
-    private int? ActiveFreeModelIndex()
+    private int? ActiveFreeModelIndex() => FreeModelIndex(active);
+
+    private int? FreeModelIndex(Entity owner)
     {
         int index = 0;
         foreach (Entity entity in freeModels)
         {
-            if (ReferenceEquals(entity, active))
+            if (ReferenceEquals(entity, owner))
             {
                 return index;
             }
@@ -35,7 +37,7 @@ public sealed partial class WorldMachine
 
     private Entity AllocateModel(int model)
     {
-        if (models.Count == 16)
+        if (models.Count == MaximumResidentModels)
         {
             throw new InvalidDataException("FFVII world model pool is exhausted.");
         }
@@ -74,7 +76,7 @@ public sealed partial class WorldMachine
         {
             return;
         }
-        if (models.Count == 16 || models.Any(entity => entity.Model == model))
+        if (models.Count == MaximumResidentModels || models.Any(entity => entity.Model == model))
         {
             throw new InvalidDataException("FFVII world presentation model cannot allocate its native model slot.");
         }

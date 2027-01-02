@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Memoria.FF7.Runtime" />
+    <InternalsVisibleTo Include="Memoria.FF8.Runtime" />
+    <InternalsVisibleTo Include="Memoria.FF9.Runtime" />
+    <InternalsVisibleTo Include="Memoria.FF7.Runtime.Tests" />
+  </ItemGroup>
+</Project>

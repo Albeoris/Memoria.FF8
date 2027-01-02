@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Memoria.Unity.Formats/Memoria.Unity.Formats.csproj" />
+    <ProjectReference Include="../Memoria.FF9.Formats/Memoria.FF9.Formats.csproj" />
+  </ItemGroup>
+</Project>

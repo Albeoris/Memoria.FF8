@@ -55,6 +55,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -146,6 +147,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -261,6 +263,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -338,6 +341,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -423,6 +427,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -508,6 +513,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -599,6 +605,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -690,6 +697,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -781,6 +789,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -898,6 +907,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 100,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -1001,6 +1011,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 250,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -1098,6 +1109,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "protected"
       }
@@ -1164,6 +1176,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 250,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -1192,6 +1205,7 @@
       "enemyId": 14,
       "scanDescription": "A pillar of living armour carries the weight of an ancient purpose. What appears to be a limb has the terrible scale of a moving landscape.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "protected"
       }
@@ -1269,6 +1283,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "protected"
       }
@@ -1342,6 +1357,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -1478,6 +1494,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -1620,6 +1637,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -1756,6 +1774,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -1892,6 +1911,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -2008,6 +2028,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -2130,6 +2151,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 50,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -2227,6 +2249,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -2343,6 +2366,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -2459,6 +2483,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -2589,6 +2614,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -2735,6 +2761,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -2871,6 +2898,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -3011,6 +3039,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -3127,6 +3156,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -3267,6 +3297,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -3397,6 +3428,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -3519,6 +3551,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -3612,6 +3645,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -3742,6 +3776,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -3858,6 +3893,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -3984,6 +4020,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -4081,6 +4118,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -4215,6 +4253,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -4349,6 +4388,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -4477,6 +4517,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -4593,6 +4634,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -4735,6 +4777,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -4859,6 +4902,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -4989,6 +5033,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -5119,6 +5164,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -5261,6 +5307,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -5409,6 +5456,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -5510,6 +5558,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -5599,6 +5648,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -5692,6 +5742,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -5785,6 +5836,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -5882,6 +5934,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -5934,6 +5987,7 @@
       "enemyId": 54,
       "scanDescription": "A quiet part of a greater design waits beyond the obvious outline. Small things can lend a terrible completeness to what surrounds them.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -6007,6 +6061,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -6131,6 +6186,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -6247,6 +6303,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -6364,6 +6421,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -6481,6 +6539,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -6597,6 +6656,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -6731,6 +6791,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -6848,6 +6909,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -6974,6 +7036,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -7108,6 +7171,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -7205,6 +7269,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -7304,6 +7369,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -7403,6 +7469,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -7502,6 +7569,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -7605,6 +7673,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -7633,6 +7702,7 @@
       "enemyId": 70,
       "scanDescription": "An unobtrusive presence keeps its place in the larger arrangement. Its silence is easily mistaken for absence.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -7712,6 +7782,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -7805,6 +7876,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -7941,6 +8013,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -8071,6 +8144,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -8207,6 +8281,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -8347,6 +8422,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -8489,6 +8565,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -8548,6 +8625,7 @@
       "enemyId": 78,
       "scanDescription": "Something scarcely noticed belongs to the scene before the traveller. The smallest detail may still have a purpose of its own.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -8625,6 +8703,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -8741,6 +8820,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -8877,6 +8957,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -8970,6 +9051,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -9100,6 +9182,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -9230,6 +9313,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -9360,6 +9444,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -9488,6 +9573,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -9612,6 +9698,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -9736,6 +9823,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -9871,6 +9959,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -10001,6 +10090,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -10147,6 +10237,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -10244,6 +10335,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -10351,6 +10443,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -10481,6 +10574,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -10615,6 +10709,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -10712,6 +10807,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -10817,6 +10913,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -10922,6 +11019,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -11039,6 +11137,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -11163,6 +11262,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -11287,6 +11387,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -11417,6 +11518,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -11551,6 +11653,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -11668,6 +11771,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -11798,6 +11902,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -11926,6 +12031,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -12060,6 +12166,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -12184,6 +12291,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -12300,6 +12408,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -12424,6 +12533,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -12554,6 +12664,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -12647,6 +12758,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -12773,6 +12885,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -12897,6 +13010,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -13017,6 +13131,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -13134,6 +13249,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -13258,6 +13374,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -13392,6 +13509,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -13526,6 +13644,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -13654,6 +13773,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -13782,6 +13902,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -13910,6 +14031,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -14044,6 +14166,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -14172,6 +14295,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -14296,6 +14420,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -14426,6 +14551,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -14533,6 +14659,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -14626,6 +14753,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -14758,6 +14886,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -14853,6 +14982,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -14991,6 +15121,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -15129,6 +15260,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -15275,6 +15407,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -15391,6 +15524,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -15507,6 +15641,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -15631,6 +15766,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -15757,6 +15893,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -15864,6 +16001,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 40,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -15965,6 +16103,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -16081,6 +16220,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -16219,6 +16359,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -16343,6 +16484,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -16475,6 +16617,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -16603,6 +16746,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -16733,6 +16877,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -16861,6 +17006,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -16964,6 +17110,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17059,6 +17206,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17103,6 +17251,7 @@
       "enemyId": 150,
       "scanDescription": "An old fastening has become part of something that refuses to stay still. Rust and neglect have not persuaded it to loosen its hold.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -17155,6 +17304,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17272,6 +17422,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17316,6 +17467,7 @@
       "enemyId": 153,
       "scanDescription": "Two irreconcilable moods have been obliged to share a single existence. Their unhappy conversation has no need of words.",
       "scaleLevel": true,
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17431,6 +17583,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17538,6 +17691,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17616,6 +17770,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17727,6 +17882,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17860,6 +18016,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -17998,6 +18155,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -18136,6 +18294,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -18241,6 +18400,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -18352,6 +18512,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -18490,6 +18651,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -18597,6 +18759,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -18625,6 +18788,7 @@
       "enemyId": 165,
       "scanDescription": "A hidden part of the encounter waits outside the familiar shapes of its inhabitants. Not every presence announces itself.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -18633,6 +18797,7 @@
       "enemyId": 166,
       "scanDescription": "An overlooked detail completes an unfamiliar whole. The eye finds little to hold, but the silence is not quite empty.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -18702,6 +18867,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -18852,6 +19018,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -18972,6 +19139,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -19096,6 +19264,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -19220,6 +19389,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -19344,6 +19514,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -19468,6 +19639,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -19580,6 +19752,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -19696,6 +19869,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -19834,6 +20008,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -19964,6 +20139,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -20071,6 +20247,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -20170,6 +20347,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -20277,6 +20455,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -20363,6 +20542,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -20478,6 +20658,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -20579,6 +20760,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -20695,6 +20877,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -20810,6 +20993,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -20942,6 +21126,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -21072,6 +21257,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -21202,6 +21388,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -21326,6 +21513,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -21462,6 +21650,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -21596,6 +21785,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -21703,6 +21893,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -21833,6 +22024,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -21940,6 +22132,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -22047,6 +22240,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -22172,6 +22366,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -22231,6 +22426,7 @@
       "enemyId": 199,
       "scanDescription": "A quiet shape occupies the edge of a larger mystery. The traveller has arrived too briefly to learn its story.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -22312,6 +22508,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -22436,6 +22633,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -22576,6 +22774,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -22700,6 +22899,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -22832,6 +23032,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -22960,6 +23161,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -23098,6 +23300,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -23236,6 +23439,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -23348,6 +23552,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -23443,6 +23648,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -23581,6 +23787,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -23698,6 +23905,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -23813,6 +24021,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -23857,6 +24066,7 @@
       "enemyId": 213,
       "scanDescription": "An unassuming presence keeps company with something much easier to notice. Obscurity has a patience all its own.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -23865,6 +24075,7 @@
       "enemyId": 214,
       "scanDescription": "A small, uncertain outline belongs to the encounter without explaining how. The world does not always offer a name before demanding attention.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -23946,6 +24157,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 12,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -24084,6 +24296,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -24185,6 +24398,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 30,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -24257,6 +24471,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -24385,6 +24600,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -24509,6 +24725,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -24633,6 +24850,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -24757,6 +24975,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -24868,6 +25087,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -24980,6 +25200,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -25104,6 +25325,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -25207,6 +25429,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -25335,6 +25558,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -25451,6 +25675,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 14,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -25544,6 +25769,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -25645,6 +25871,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -25783,6 +26010,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -25935,6 +26163,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -26025,6 +26254,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -26148,6 +26378,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -26249,6 +26480,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -26293,6 +26525,7 @@
       "enemyId": 236,
       "scanDescription": "An unassuming support carries a more terrible design above it. Even the smallest part of a machine can have an uncompromising purpose.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -26374,6 +26607,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -26498,6 +26732,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -26622,6 +26857,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -26746,6 +26982,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -26851,6 +27088,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -26956,6 +27194,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -27044,6 +27283,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -27124,6 +27364,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -27225,6 +27466,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -27322,6 +27564,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -27446,6 +27689,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -27570,6 +27814,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -27694,6 +27939,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -27818,6 +28064,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -27942,6 +28189,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28074,6 +28322,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28198,6 +28447,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28322,6 +28572,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28366,6 +28617,7 @@
       "enemyId": 255,
       "scanDescription": "A weapon assembly turns in concert with the machine that carries it. Its small movements suggest a purpose constantly being renewed.",
       "scaleLevel": true,
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28394,6 +28646,7 @@
       "enemyId": 256,
       "scanDescription": "A second watchful attachment completes the machine's threatening symmetry. There is something deeply impersonal about such well-organised attention.",
       "scaleLevel": true,
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28495,6 +28748,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28637,6 +28891,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 40,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28717,6 +28972,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28797,6 +29053,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -28898,6 +29155,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -29034,6 +29292,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -29154,6 +29413,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -29278,6 +29538,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 7,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -29383,6 +29644,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -29494,6 +29756,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -29577,6 +29840,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -29708,6 +29972,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -29821,6 +30086,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -29938,6 +30204,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -30021,6 +30288,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -30150,6 +30418,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -30271,6 +30540,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -30406,6 +30676,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -30525,6 +30796,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -30610,6 +30882,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -30754,6 +31027,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -30874,6 +31148,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31006,6 +31281,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31117,6 +31393,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31252,6 +31529,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31337,6 +31615,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31414,6 +31693,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31491,6 +31771,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31571,6 +31852,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 12,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31688,6 +31970,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 4,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31830,6 +32113,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -31874,6 +32158,7 @@
       "enemyId": 288,
       "scanDescription": "A humble cover separates the ordinary street from the life beneath it. For a moment, the most familiar object in the road seems unexpectedly watchful.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "uncatalogued"
       }
@@ -31943,6 +32228,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32037,6 +32323,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32138,6 +32425,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32201,6 +32489,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32314,6 +32603,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32373,6 +32663,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 30,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32455,6 +32746,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 30,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32597,6 +32889,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32716,6 +33009,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32835,6 +33129,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -32954,6 +33249,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 40,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -33028,6 +33324,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -33141,6 +33438,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -33223,6 +33521,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 30,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -33328,6 +33627,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -33417,6 +33717,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -33503,6 +33804,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -33583,6 +33885,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "protected"
       }
@@ -33643,6 +33946,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "protected"
       }
@@ -33696,6 +34000,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 30,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -33803,6 +34108,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -33914,6 +34220,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 6,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -34016,6 +34323,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -34127,6 +34435,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 12,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -34261,6 +34570,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 18,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -34391,6 +34701,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 40,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -34467,6 +34778,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 30,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -34574,6 +34886,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -34689,6 +35002,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -34825,6 +35139,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 5,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -34913,6 +35228,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -35042,6 +35358,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 8,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -35160,6 +35477,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 14,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -35295,6 +35613,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -35421,6 +35740,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -35532,6 +35852,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -35639,6 +35960,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -35746,6 +36068,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -35857,6 +36180,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -35964,6 +36288,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36071,6 +36396,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36174,6 +36500,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36202,6 +36529,7 @@
       "enemyId": 332,
       "scanDescription": "At the end of every vast design, a single figure remains. The silence between two people has become the last distance left to cross.",
       "scaleLevel": false,
+      "ff8AbilityPoints": 0,
       "removal": {
         "disposition": "protected"
       }
@@ -36264,6 +36592,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36346,6 +36675,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36441,6 +36771,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36536,6 +36867,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 100,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36595,6 +36927,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36702,6 +37035,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 1,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36832,6 +37166,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -36939,6 +37274,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37046,6 +37382,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37153,6 +37490,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37260,6 +37598,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37367,6 +37706,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37474,6 +37814,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37581,6 +37922,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37688,6 +38030,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 0,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37755,6 +38098,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37822,6 +38166,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37889,6 +38234,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -37956,6 +38302,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -38023,6 +38370,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -38090,6 +38438,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 10,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -38191,6 +38540,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 3,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -38311,6 +38661,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 2,
       "rewardGrowth": {
         "exp": [
           1000000,
@@ -38393,6 +38744,7 @@
           ]
         }
       ],
+      "ff8AbilityPoints": 20,
       "rewardGrowth": {
         "exp": [
           1000000,

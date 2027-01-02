@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -9,20 +11,31 @@ internal sealed record CrossoverGuestBattleRewardPreview(string[] CharacterRows,
     internal bool HasGuardianPage => GuardianAbilityPoints > 0 || Guardians.Length > 0;
 }
 
-internal sealed record Ff7GuardianResultRow(int Id, string Name, byte Level, bool LeveledUp, ushort? AbilityPoints, int[] LearnedAbilities);
+internal sealed record Ff7GuardianResultRow(int Id, string Name, byte Level, bool LeveledUp, ushort? AbilityPoints, int[] LearnedAbilities)
+{
+    internal int Portrait { get; init; } = Id;
+}
 
 internal sealed record CrossoverGuestBattleRewards(BattleExperienceAwards Experience, ushort AbilityPoints)
 {
     internal IReadOnlyDictionary<int, ushort> GuardianAbilityPoints { get; init; } = new Dictionary<int, ushort>();
+    internal ImmutableDictionary<int, decimal>? ExperienceRemainders { get; init; }
+    internal ImmutableDictionary<int, decimal>? GuardianExperienceRemainders { get; init; }
+    internal ImmutableDictionary<string, decimal>? AdditionalGuardianExperienceRemainders { get; init; }
 
     internal CrossoverGuestBattleRewardPreview Preview(NativeCharacterVitals before, NativeCharacterVitals after, IReadOnlyList<Ff7BattleGuestVitalsBinding> guests, Func<int, string> guardianName)
     {
         List<string> characterRows = [];
         foreach (Ff7BattleGuestVitalsBinding guest in guests)
         {
-            if (Experience.Characters.TryGetValue(checked((byte)guest.OriginRow), out ushort experience))
+            uint previous = before.Records[guest.OriginRow].Experience;
+            uint current = after.Records[guest.OriginRow].Experience;
+            if (current > previous)
             {
-                characterRows.Add($"{guest.OriginName}   +{experience} EXP");
+                int previousLevel = before.CharacterLevel(before.Records[guest.OriginRow]);
+                int currentLevel = after.CharacterLevel(after.Records[guest.OriginRow]);
+                string level = currentLevel == previousLevel ? "" : $"   Lv {previousLevel} → {currentLevel}";
+                characterRows.Add($"{guest.OriginName}   +{current - previous} EXP{level}");
             }
         }
         Dictionary<int, BattleGuardianForceRewardPresentation> growth = NativeBattleResultPresentation.BuildGuardianForces(before, after).ToDictionary(guardian => guardian.Id);
@@ -37,7 +50,7 @@ internal sealed record CrossoverGuestBattleRewards(BattleExperienceAwards Experi
             BattleGuardianForceRewardPresentation? notice = growth.GetValueOrDefault(id);
             byte level = notice?.FinalLevel ?? NativeStatDefinitions.Level(after.GuardianForces[id].Experience, after.Definitions.GuardianForces[id]);
             ushort? points = learningAp.TryGetValue(id, out ushort awarded) && awarded != AbilityPoints ? awarded : null;
-            return new Ff7GuardianResultRow(id, guardianName(id), level, notice?.FinalLevel > notice?.PreviousLevel, points, notice?.LearnedAbilityIds ?? []);
+            return new Ff7GuardianResultRow(id, guardianName(id), level, notice?.FinalLevel > notice?.PreviousLevel, points, notice?.LearnedAbilityIds ?? []) { Portrait = after.GuardianPortraitId(id) };
         }).ToArray();
         return new(characterRows.ToArray(), learningAp.Count > 0 ? AbilityPoints : (ushort)0, guardianRows);
     }
@@ -55,7 +68,7 @@ internal sealed record CrossoverGuestBattleRewards(BattleExperienceAwards Experi
         return vitals;
     }
 
-    internal static CrossoverGuestBattleRewards Project(Ff7BattleReward reward, bool rewardsSuppressed, GameplaySaveComponentDocument document, GameplayTuning tuning, NativeCharacterVitals vitals, IReadOnlyList<byte> guestRows, GuardianForceGrowthRule? growth = null)
+    internal static CrossoverGuestBattleRewards Project(Ff7BattleReward reward, bool rewardsSuppressed, GameplaySaveComponentDocument document, GameplayTuning tuning, NativeCharacterVitals vitals, IReadOnlyList<byte> guestRows, GuardianForceGrowthRule? growth = null, CrossoverGuestExperience? conversion = null, CrossoverGuardianExperience? guardianConversion = null)
     {
         Dictionary<byte, ushort> characters = [];
         Dictionary<byte, ushort> guardianForces = [];
@@ -65,6 +78,9 @@ internal sealed record CrossoverGuestBattleRewards(BattleExperienceAwards Experi
         }
 
         NewGamePlusRewardRules? newGamePlus = document.NewGamePlusRewards;
+        ImmutableDictionary<int, decimal>? remainders = conversion?.Remainders;
+        ImmutableDictionary<int, decimal>? guardianRemainders = guardianConversion?.Remainders;
+        ImmutableDictionary<string, decimal>? additionalRemainders = guardianConversion?.AdditionalRemainders;
         uint options = document.Progression?.Rules.Input?.Options ?? 0;
         bool suppressCharacterExperience = tuning.SuppressesCharacterExperience(options);
         bool suppressGuardianExperience = growth?.SuppressesSharedExperience(options) == true;
@@ -77,7 +93,18 @@ internal sealed record CrossoverGuestBattleRewards(BattleExperienceAwards Experi
                 if ((passive & tuning.ExperienceBlockPassiveMask) == 0)
                 {
                     int bonus = (passive & tuning.ExperienceBoostPassiveMask) != 0 ? 2 : 1;
-                    ushort points = ScaleExperience((long)reward.Experience * bonus, tuning.ExperienceMultiplier, newGamePlus);
+                    ushort points;
+                    if (conversion is null)
+                    {
+                        points = ScaleExperience((long)reward.Experience * bonus, tuning.ExperienceMultiplier, newGamePlus);
+                    }
+                    else
+                    {
+                        int identity = conversion.Bindings.Single(binding => binding.OriginRow == row).OriginCharacter;
+                        decimal multiplier = bonus * (newGamePlus is null ? tuning.ExperienceMultiplier : newGamePlus.ExperienceTenths / 10m);
+                        (points, decimal carry) = conversion.Award(identity, vitals, character, reward.Experience, multiplier);
+                        remainders = carry == 0 ? remainders!.Remove(identity) : remainders!.SetItem(identity, carry);
+                    }
                     if (points > 0)
                     {
                         characters.Add(row, points);
@@ -88,21 +115,42 @@ internal sealed record CrossoverGuestBattleRewards(BattleExperienceAwards Experi
             {
                 continue;
             }
-            int[] assigned = character.Junction.GuardianForceAssignments.ToArray();
+            int[] assigned = character.Junction.GuardianForceAssignments.Where(vitals.IsGuardianAvailable).ToArray();
             foreach (int id in assigned)
             {
-                if (vitals.GuardianForces[id].HitPoints > 0)
+                NativeGuardianForceVital guardian = vitals.GuardianForces[id];
+                if (guardian.HitPoints == 0)
+                {
+                    continue;
+                }
+                ushort points;
+                if (guardianConversion is null)
                 {
                     long share = reward.Experience / assigned.Length;
-                    if (growth?.AppliesTo(vitals.GuardianForces[id]) == true)
+                    if (growth?.AppliesTo(guardian) == true)
                     {
                         share = growth.ScaleSharedExperience(share);
                     }
-                    ushort points = ScaleExperience(share, tuning.GuardianExperienceMultiplier, newGamePlus);
-                    if (points > 0)
+                    points = ScaleExperience(share, tuning.GuardianExperienceMultiplier, newGamePlus);
+                }
+                else
+                {
+                    int bonus = growth?.AppliesTo(guardian) == true ? growth.SharedExperienceMultiplier : 1;
+                    decimal multiplier = bonus * (newGamePlus is null ? tuning.GuardianExperienceMultiplier : newGamePlus.ExperienceTenths / 10m);
+                    (points, decimal carry) = guardianConversion.Award(id, vitals, assigned.Length, reward.Experience, multiplier);
+                    if (id < 16)
                     {
-                        guardianForces[checked((byte)id)] = points;
+                        guardianRemainders = carry == 0 ? guardianRemainders!.Remove(id) : guardianRemainders!.SetItem(id, carry);
                     }
+                    else
+                    {
+                        string identity = vitals.GetGuardianDefinition(id)!.Id;
+                        additionalRemainders = carry == 0 ? additionalRemainders!.Remove(identity) : additionalRemainders!.SetItem(identity, carry);
+                    }
+                }
+                if (points > 0)
+                {
+                    guardianForces[checked((byte)id)] = points;
                 }
             }
         }
@@ -121,7 +169,13 @@ internal sealed record CrossoverGuestBattleRewards(BattleExperienceAwards Experi
                 }
             }
         }
-        return new(new(characters, guardianForces), guardianAbilityPoints.Count == 0 ? (ushort)0 : abilityPoints) { GuardianAbilityPoints = guardianAbilityPoints };
+        return new(new(characters, guardianForces), guardianAbilityPoints.Count == 0 ? (ushort)0 : abilityPoints)
+        {
+            GuardianAbilityPoints = guardianAbilityPoints,
+            ExperienceRemainders = remainders,
+            GuardianExperienceRemainders = guardianRemainders,
+            AdditionalGuardianExperienceRemainders = additionalRemainders
+        };
     }
 
     private static ushort ScaleExperience(long subtotal, int multiplier, NewGamePlusRewardRules? newGamePlus)

@@ -16,7 +16,7 @@ public static class MagicInventoryResolver
         public int BankId => vitals.MagicSystem.SharedMagicStock ? -1 : row;
         public IReadOnlyList<NativeMagicStock> Stock => vitals.GetMagicInventory(row);
         public int Count(int spellId) => vitals.GetMagicCount(row, spellId);
-        public int Capacity(int spellId) => vitals.GetMagicCapacity(row, spellId) == 0 ? 100 - Count(spellId) : 0;
+        public int Capacity(int spellId) => vitals.RemainingMagicStock(row, spellId);
     }
 }
 
@@ -39,7 +39,41 @@ public sealed partial record NativeCharacterVitals
         return Array.AsReadOnly(stock.ToArray());
     }
 
-    public int GetMagicCount(int physicalRow, int spellId) => GetMagicInventory(physicalRow).FirstOrDefault(stock => stock.SpellId == spellId)?.Count ?? 0;
+    public int GetMagicCount(int physicalRow, int spellId) => ReadMagicStock(physicalRow, spellId, out _);
+
+    private int ReadMagicStock(int physicalRow, int spellId, out int occupied)
+    {
+        if ((uint)physicalRow >= Records.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(physicalRow));
+        }
+        int bank = MagicSystem.SharedMagicStock ? 0 : physicalRow;
+        occupied = 0;
+        foreach (NativeMagicStock entry in Records[bank].MagicInventory)
+        {
+            if (entry.SpellId == 0 || entry.Count == 0)
+            {
+                continue;
+            }
+            if (entry.SpellId == spellId)
+            {
+                return entry.Count;
+            }
+            occupied++;
+        }
+        if (bank == 0)
+        {
+            foreach (NativeMagicStock entry in MagicSystem.RecordZeroExtension)
+            {
+                if (entry.SpellId == spellId)
+                {
+                    return entry.Count;
+                }
+                occupied++;
+            }
+        }
+        return 0;
+    }
 
     public bool SupportsStockedSpell(int spellId)
     {
@@ -65,18 +99,26 @@ public sealed partial record NativeCharacterVitals
         return this with { Records = records, MagicSystem = system };
     }
 
-    public int GetMagicCapacity(int physicalRow, int spellId)
+    public int GetMagicCapacity(int physicalRow, int spellId) => GetMagicCapacity(physicalRow, spellId, out _);
+
+    internal int RemainingMagicStock(int physicalRow, int spellId)
+    {
+        return GetMagicCapacity(physicalRow, spellId, out int count) == 0 ? 100 - count : 0;
+    }
+
+    private int GetMagicCapacity(int physicalRow, int spellId, out int count)
     {
         if (!SupportsStockedSpell(spellId))
         {
+            count = 0;
             return 2;
         }
-        int count = GetMagicCount(physicalRow, spellId);
+        count = ReadMagicStock(physicalRow, spellId, out int occupied);
         if (count != 0)
         {
             return count >= 100 ? 1 : 0;
         }
-        return MagicSystem.SharedMagicStock || GetMagicInventory(physicalRow).Count < 32 ? 0 : 2;
+        return MagicSystem.SharedMagicStock || occupied < 32 ? 0 : 2;
     }
 
     public NativeCharacterVitals ChangeMagicStock(int physicalRow, int spellId, int delta, MagicOperationReason reason, out MagicStockMutation result)

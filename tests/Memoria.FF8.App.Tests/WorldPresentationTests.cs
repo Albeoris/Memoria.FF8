@@ -18,7 +18,7 @@ public sealed class WorldPresentationTests
     [InlineData(60, true, 183)]
     public void Display_rate_does_not_change_native_callback_count_and_F1_scales_only_simulation(int displayFps, bool accelerated, int expectedCallbacks)
     {
-        WorldSimulationClock simulation = new();
+        FixedStepClock simulation = new();
         GameplayClock gameplay = new();
         if (accelerated)
         {
@@ -31,11 +31,11 @@ public sealed class WorldPresentationTests
             long start = TimeSpan.TicksPerSecond * 2 * frame / displays;
             long end = TimeSpan.TicksPerSecond * 2 * (frame + 1) / displays;
             simulation.Accumulate(gameplay.Advance(TimeSpan.FromTicks(end - start), SceneKind.WorldMap));
-            while (simulation.TryStep())
+            while (simulation.TryStep(WorldMapScene.SimulationFps))
             {
                 callbacks++;
             }
-            Assert.InRange(simulation.Fraction, 0, 1);
+            Assert.InRange(simulation.Fraction(WorldMapScene.SimulationFps), 0, 1);
         }
         Assert.Equal(expectedCallbacks, callbacks);
     }
@@ -83,12 +83,12 @@ public sealed class WorldPresentationTests
         WorldState jumped = after with { Frame = 10 };
         presentation.Commit(before, jumped, Prepare);
         Assert.Equal(20, presentation.Sample(jumped, 0.5f, Prepare).Position.X);
-        WorldSimulationClock simulation = new();
+        FixedStepClock simulation = new();
         simulation.Accumulate(TimeSpan.FromMilliseconds(10));
-        Assert.True(simulation.Fraction > 0);
+        Assert.True(simulation.Fraction(WorldMapScene.SimulationFps) > 0);
         simulation.Reset();
-        Assert.Equal(0, simulation.Fraction);
-        Assert.False(simulation.TryStep());
+        Assert.Equal(0, simulation.Fraction(WorldMapScene.SimulationFps));
+        Assert.False(simulation.TryStep(WorldMapScene.SimulationFps));
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class WorldPresentationTests
                 GameSession session = new(snapshot);
                 using WorldMapScene scene = new(session, directory);
                 GameplayClock gameplay = new();
-                WorldSimulationClock simulation = new();
+                FixedStepClock simulation = new();
                 if (accelerated)
                 {
                     gameplay.ToggleSpeed();
@@ -144,11 +144,11 @@ public sealed class WorldPresentationTests
                     long start = TimeSpan.TicksPerSecond / 5 * frame / displays;
                     long end = TimeSpan.TicksPerSecond / 5 * (frame + 1) / displays;
                     simulation.Accumulate(gameplay.Advance(TimeSpan.FromTicks(end - start), SceneKind.WorldMap));
-                    while (simulation.TryStep())
+                    while (simulation.TryStep(WorldMapScene.SimulationFps))
                     {
                         Assert.Equal(1, scene.Apply(new(PlayerActionKind.Move, Horizontal: 1)).FramesAdvanced);
                     }
-                    scene.Render(80, 56, interpolation: simulation.Fraction);
+                    scene.Render(80, 56, interpolation: simulation.Fraction(WorldMapScene.SimulationFps));
                 }
                 Assert.Equal(snapshot.World!.Frame + (accelerated ? 18 : 6), scene.State.Frame);
                 Assert.NotEqual((snapshot.World.X, snapshot.World.Z), (scene.State.X, scene.State.Z));

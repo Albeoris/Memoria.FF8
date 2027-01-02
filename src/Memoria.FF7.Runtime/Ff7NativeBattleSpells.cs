@@ -8,6 +8,20 @@ public sealed record Ff7BattleSpell(byte AttackId, Ff7BattleAttack Attack, byte 
 /// <summary>Projects the spell IDs enabled by the character's equipped native magic materia.</summary>
 public static class Ff7NativeBattleSpells
 {
+    public static IEnumerable<Ff7BattleSpell> Catalog(IReadOnlyList<KernelSection> kernel)
+    {
+        ReadOnlyMemory<byte> attacks = kernel.Single(section => section.Type == 1).Data;
+        // The magic table ends where the summon records begin.
+        for (byte index = 0; index < 0x38; index++)
+        {
+            Ff7BattleAttack attack = Ff7BattleAttack.Read(attacks.Span.Slice(index * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize));
+            if (Ff7NativeBattleActionResolver.SupportsResidentAttack(attack))
+            {
+                yield return new(index, attack);
+            }
+        }
+    }
+
     public static IReadOnlyList<Ff7BattleSpell> Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
     {
         ArgumentNullException.ThrowIfNull(character);
@@ -90,12 +104,27 @@ public static class Ff7NativeBattleSpells
     {
         ReadOnlySpan<byte> supportRecord = materia.Slice((byte)support * 20, 20);
         ReadOnlySpan<byte> targetRecord = materia.Slice((byte)target * 20, 20);
-        if ((supportRecord[13] & 15) != 5 || supportRecord[14] != 0x58 || (targetRecord[13] & 15) != materiaClass)
+        if ((supportRecord[13] & 15) != 5 || supportRecord[14] != 0x58)
         {
             return;
         }
 
+        int targetClass = targetRecord[13] & 15;
         int supportLevel = Ff7NativeMateriaInventory.ReadLevel(supportRecord, support >> 8);
+        if (targetClass == materiaClass + 1)
+        {
+            Span<byte> masterLevels = materiaClass == 11 ? levels.Slice(0x38, 16) : levels;
+            for (int index = 0; index < masterLevels.Length; index++)
+            {
+                masterLevels[index] = (byte)Math.Min(5, masterLevels[index] + supportLevel);
+            }
+            return;
+        }
+        if (targetClass != materiaClass)
+        {
+            return;
+        }
+
         int targetCount = materiaClass == 11 ? 1 : Ff7NativeMateriaInventory.ReadLevel(targetRecord, target >> 8);
         foreach (byte spell in targetRecord.Slice(14, targetCount))
         {

@@ -10,6 +10,50 @@ public sealed class BattleMessageTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Category", "GameplayRegression")]
+    public void BlockedEscapeAppearsOncePerHoldAndYieldsToBattleTextAfterTwoRealSeconds(bool originalLayout)
+    {
+        BattleDefinition definition = Create().Capture().Definition with { NativeFlags = 1 };
+        BattleSession battle = CreateMessages(definition, "Spell name");
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible) { OriginalCompatibleLayout = originalLayout };
+        hud.ConfigureResults([null, null, null, null, "Escape blocked"]);
+        battle.PublishNativeEscapeButtons(3);
+        hud.AdvancePresentation(TimeSpan.Zero);
+        Assert.True(hud.BattleMessageVisible);
+        Assert.Equal("Escape blocked", hud.BattleMessage);
+        hud.AdvancePresentation(TimeSpan.Zero, TimeSpan.FromMilliseconds(1999));
+        Assert.Equal("Escape blocked", hud.BattleMessage);
+        battle.PublishNativeEscapeButtons(3);
+        hud.AdvancePresentation(TimeSpan.Zero, TimeSpan.FromMilliseconds(1));
+        Assert.Equal("Spell name", hud.BattleMessage);
+        hud.AdvancePresentation(FrameDuration(30));
+        Assert.Null(hud.BattleMessage);
+
+        battle.PublishNativeEscapeButtons(1);
+        hud.AdvancePresentation(TimeSpan.Zero);
+        battle.PublishNativeEscapeButtons(3);
+        hud.AdvancePresentation(TimeSpan.Zero);
+        Assert.Equal("Escape blocked", hud.BattleMessage);
+        battle.PublishNativeEscapeButtons(0);
+        hud.AdvancePresentation(TimeSpan.Zero);
+        Assert.Null(hud.BattleMessage);
+        Assert.Single(battle.Events);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void PermittedEscapeDoesNotHideTheCurrentMessage()
+    {
+        BattleSession battle = Create("Spell name");
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        battle.PublishNativeEscapeButtons(3);
+        hud.AdvancePresentation(TimeSpan.Zero);
+        Assert.Equal("Spell name", hud.BattleMessage);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void UrgentBattleTextConsumesSimultaneousImmunityInsteadOfDelayingIt(bool reverse)
     {
         BattleSession original = Create();

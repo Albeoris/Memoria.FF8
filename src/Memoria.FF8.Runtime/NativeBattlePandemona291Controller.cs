@@ -11,6 +11,7 @@ public static class NativeBattlePandemona291Controller
     {
         NativeBattlePandemona291State state = frame.Memory.Pandemona291 ?? throw new NotSupportedException("Native Pandemona requires its retained module owner.");
         uint buffer = state.ModelBuffer25562F4 ?? throw new NotSupportedException("Native Pandemona requires its actual model-buffer publication.");
+        bool remastered = frame.Effect.Binding.Pandemona291Resources?.UsesRemasteredWorkspace == true;
         NativeBattleEffectTaskPool pool = frame.Effect.Pools.Single(pool => pool.DescriptorAddress == NativeBattlePandemona291Entry.MainDescriptor);
         NativeBattleEffectTaskStep step = pool.Advance((current, index) =>
         {
@@ -18,12 +19,12 @@ public static class NativeBattlePandemona291Controller
             uint cursor;
             if (task.ReadDword(0x10) != 0)
             {
-                cursor = unchecked(buffer + 0x71D4);
+                cursor = unchecked(buffer + (remastered ? 0x80000u : 0x71D4u));
                 task = task.WriteDword(0x10, 0);
             }
             else
             {
-                cursor = unchecked(buffer + 0x151D4);
+                cursor = unchecked(buffer + (remastered ? 0xA0000u : 0x151D4u));
                 task = task.WriteDword(0x10, 1);
             }
             state = state with { PacketCursor25562DC = cursor, Flash25562F0 = 0 };

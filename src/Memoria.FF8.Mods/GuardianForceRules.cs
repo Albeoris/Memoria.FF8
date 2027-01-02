@@ -28,6 +28,7 @@ public sealed class GuardianForceRules
         PackageIds = packageIds;
     }
 
+    public ImmutableArray<GuardianDefinition> Roster { get; private init; } = [];
     public int? DefaultSummonDamageLimit { get; }
     public bool OncePerBattle { get; }
     public bool PreserveOtherCompatibility { get; }
@@ -143,8 +144,9 @@ public sealed class GuardianForceRules
             }
         }
 
+        ImmutableArray<GuardianDefinition> roster = GuardianRosterDocument.ReadActive(catalog, packages, errors, packageIds);
         diagnostics = errors.AsReadOnly();
-        result = errors.Count == 0 && packageIds.Count != 0 ? new(defaultLimit, oncePerBattle, preserveOtherCompatibility, growthBonus, costs.ToImmutable(), descriptions.ToImmutable(), limits.ToImmutable(), packageIds.ToImmutable()) { RecoverOnRest = recoverOnRest, RecoverWhileWalking = recoverWhileWalking } : Empty;
+        result = errors.Count == 0 && packageIds.Count != 0 ? new(defaultLimit, oncePerBattle, preserveOtherCompatibility, growthBonus, costs.ToImmutable(), descriptions.ToImmutable(), limits.ToImmutable(), packageIds.ToImmutable()) { RecoverOnRest = recoverOnRest, RecoverWhileWalking = recoverWhileWalking, Roster = roster } : Empty;
         return errors.Count == 0;
     }
 

@@ -132,7 +132,7 @@ public sealed class MixedBattleEscapeRewardsTests
         FieldInfo owner = typeof(BattleSession).GetField("expandedHostedTerminal", fields)!;
         for (int frame = 0; frame < 600 && owner.GetValue(battle) is null; frame++)
         {
-            DetachedExpandedAiFixture.InvokeBattle(battle, "AdvanceNativeHostTime");
+            DetachedExpandedAiFixture.InvokeBattle(battle, "AdvanceNativeHostTime", NativeBattleFrameCadence.Original);
             DetachedExpandedAiFixture.InvokeBattle(battle, "AdvanceNativeEscapeFrame");
         }
         HostedBattleTerminal terminal = Assert.IsType<HostedBattleTerminal>(owner.GetValue(battle));

@@ -84,7 +84,7 @@ public sealed partial class BattleSession
             actor.IsActive && !actor.Untargetable, ExpandedAngeloLearned(actor), NativeSavedStatusBits(actor), NativeBattleStatusBits(actor))).ToArray();
         if (NativeBattleSupportPolicy.RollAngelo(actors, NextRandomByte) is { } selected)
         {
-            nativeSupport = nativeSupport! with { SelectedAction = selected.ActionId };
+            nativeSupport!.SelectedAction = selected.ActionId;
             QueueExpandedAngelo(NativeSupportActor(), allies[selected.Target], BattleNativePlayerReaction.AngeloPeriodic, selected.ActionId);
         }
     }

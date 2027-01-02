@@ -8,6 +8,7 @@
   </PropertyGroup>
   <Import Project="../../AppRuntime.props" />
   <ItemGroup>
+    <Compile Include="../Shared/Ff9BattleTestInput.cs" Link="Ff9BattleTestInput.cs" />
     <Compile Include="../Shared/CompletedSaveFixture.cs" Link="CompletedSaveFixture.cs" />
     <Compile Include="../Shared/NativeBattleFixtureState.cs" Link="NativeBattleFixtureState.cs" />
     <Compile Include="../Shared/NativeBattleTypedFixture.cs" Link="NativeBattleTypedFixture.cs" />
@@ -16,12 +17,13 @@
     <Content Include="../../Mods/Memoria/Depixelation/fields/*.json" Link="BundledMods/Memoria/Depixelation/fields/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Extended FFVIII Roster/*" Link="BundledMods/Memoria/Extended FFVIII Roster/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Guardian Forms/gameplay/gf-forms.json" Link="BundledMods/Memoria/Guardian Forms/gameplay/gf-forms.json" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../Mods/Memoria/FF7EnemyIntegration/ff7/gameplay/enemy-extensions/enemies.json" Link="BundledMods/Memoria/FF7EnemyIntegration/ff7/gameplay/enemy-extensions/enemies.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../Mods/Memoria/FF7EnemyIntegration/**/*" Link="BundledMods/Memoria/FF7EnemyIntegration/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Guardian Forms/mod.json" Link="BundledMods/Memoria/Guardian Forms/mod.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Rare Item Fix/**/*" Link="Fixtures/Rare Item Fix/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Reorientation/fields/*.json" Link="BundledMods/Memoria/Reorientation/fields/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Training Center Rescue/**/*" Link="BundledMods/Memoria/Training Center Rescue/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../Shared/NativeBattleCommandSequenceFixture.cs" Link="NativeBattleCommandSequenceFixture.cs" />
+    <Compile Include="../Shared/Ff7LanguageFixture.cs" Link="Ff7LanguageFixture.cs" />
     <Compile Include="../Shared/Ff7WorldTerrainReference.cs" Link="Ff7WorldTerrainReference.cs" />
     <Using Include="Memoria.FF8.Tests" />
     <Using Include="Xunit" />

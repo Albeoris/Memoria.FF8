@@ -40,7 +40,7 @@ public sealed class Ff7WorldResources : IDisposable
         };
         string mapPath = installation.GetRequired(mapRole).Path;
         PcWorldMap map = PcWorldMap.Read(File.ReadAllBytes(mapPath));
-        return new(world, map, LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.WorldArchive).Path));
+        return new(world, map, installation.OpenArchive(Ff7ResourceRole.WorldArchive));
     }
 
     public Ff7WorldResources ForkReader()
@@ -50,12 +50,22 @@ public sealed class Ff7WorldResources : IDisposable
 
     public byte[] ReadRequired(string name)
     {
+        return archive.ReadEntry(FindRequired(name));
+    }
+
+    public PcTexture ReadTexture(string name)
+    {
+        return archive.ReadTexture(FindRequired(name), name);
+    }
+
+    private LgpEntry FindRequired(string name)
+    {
         IReadOnlyList<LgpEntry> entries = archive.Find(name);
         if (entries.Count != 1)
         {
             throw new InvalidDataException($"FF7 world resource '{name}' requires exactly one archive member.");
         }
-        return archive.ReadEntry(entries[0]);
+        return entries[0];
     }
 
     public void Dispose()

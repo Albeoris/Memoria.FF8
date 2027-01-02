@@ -18,7 +18,7 @@ public sealed partial record NativeCharacterVitals
     {
         get
         {
-            if (!MenuDefinitions.Extensions.IsDefaultOrEmpty || !MenuDefinitions.RemovedAbilities.IsDefault || GuardianForceOpaqueBaseline || GuardianForceRecoveryProfile is not null || !GuardianForceRecoveryProgression.IsDefaultOrEmpty || GuardianForceProfile is not null || !MenuDefinitions.Templates.IsDefault && (MenuDefinitions.SourceTemplates.IsDefault || !MenuDefinitions.Templates.SelectMany((row, id) => row.Select(entry => (id, entry))).SequenceEqual(MenuDefinitions.SourceTemplates.SelectMany((row, id) => row.Select(entry => (id, entry))))))
+            if (!GuardianDefinitions.IsEmpty || !InactiveGuardians.IsEmpty || !MenuDefinitions.Extensions.IsDefaultOrEmpty || !MenuDefinitions.RemovedAbilities.IsDefault || GuardianForceOpaqueBaseline || GuardianForceRecoveryProfile is not null || !GuardianForceRecoveryProgression.IsDefaultOrEmpty || GuardianForceProfile is not null || !MenuDefinitions.Templates.IsDefault && (MenuDefinitions.SourceTemplates.IsDefault || !MenuDefinitions.Templates.SelectMany((row, id) => row.Select(entry => (id, entry))).SequenceEqual(MenuDefinitions.SourceTemplates.SelectMany((row, id) => row.Select(entry => (id, entry))))))
             {
                 return true;
             }
@@ -52,7 +52,7 @@ public sealed partial record NativeCharacterVitals
         {
             return MenuDefinitions.Templates;
         }
-        return Enumerable.Range(0, 16).Select(id =>
+        return Enumerable.Range(0, GuardianForces.Length).Select(id =>
         {
             ImmutableArray<NativeGuardianForceLearningRule> rules = MenuDefinitions.Learning[id];
             List<GuardianForceAbilityTemplate> entries = [];
@@ -91,6 +91,17 @@ public sealed partial record NativeCharacterVitals
 
     public NativeCharacterVitals ApplyGuardianForceTemplates(ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates)
     {
+        if (templates.Length == 16 && !GuardianDefinitions.IsEmpty && templates != MenuDefinitions.Templates)
+        {
+            // Validate equipped commands only after their additional providers have been restored.
+            NativeCharacterVitals native = WithoutAdditionalGuardianForces().MapGuardianForceTemplates(templates);
+            return native.WithGuardianRoster(GuardianDefinitions, CaptureAdditionalGuardianForces(), this);
+        }
+        return MapGuardianForceTemplates(templates).ReconcileGuardianForceJunctions();
+    }
+
+    private NativeCharacterVitals MapGuardianForceTemplates(ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates)
+    {
         templates = templates.Select(row => row.Select(entry => entry.NativeLearningSlots != 0 && (entry.RequiredLevel != 1 || entry.PrerequisiteAbility is not null || entry.ExcludedAbility is not null || !entry.SupportedCondition) ? entry with { NativeLearningSlots = 0 } : entry).ToImmutableArray()).ToImmutableArray();
         NativeGuardianForceMenuDefinitions menu = MenuDefinitions with
         {
@@ -102,11 +113,11 @@ public sealed partial record NativeCharacterVitals
         {
             MenuDefinitions = menu
         };
-        for (int id = 0; id < 16; id++)
+        for (int id = 0; id < GuardianForces.Length; id++)
         {
             result.ApplyGuardianForceTemplate(id, previous[id], templates[id]);
         }
-        return result.ReconcileGuardianForceJunctions();
+        return result;
     }
 
     private void ApplyGuardianForceTemplate(int id, ImmutableArray<GuardianForceAbilityTemplate> previous, ImmutableArray<GuardianForceAbilityTemplate> templates)
@@ -293,10 +304,19 @@ public sealed partial record NativeCharacterVitals
 
     public NativeCharacterVitals ReconcileGuardianForceJunctions()
     {
+        return ReconcileGuardianForceJunctions(null);
+    }
+
+    private NativeCharacterVitals ReconcileGuardianForceJunctions(NativeCharacterVitals? prior, HashSet<int>? restoredRows = null)
+    {
         NativeCharacterVitals result = DeepCopy();
         for (int row = 0; row < Records.Length; row++)
         {
             IReadOnlySet<int> learned = result.JunctionLearnedAbilities(row);
+            if (prior is not null && restoredRows?.Contains(row) != true && learned.IsSupersetOf(prior.JunctionLearnedAbilities(row)))
+            {
+                continue;
+            }
             int abilitySlots = JunctionAbilitySlots(learned);
             NativeCharacterJunction junction = result.Records[row].Junction;
             uint commands = junction.Commands;

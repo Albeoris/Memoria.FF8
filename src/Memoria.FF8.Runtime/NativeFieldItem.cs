@@ -1,7 +1,36 @@
+using Memoria.Battle;
+using Memoria.Battle.Profiles;
+
 namespace Memoria.FF8.Runtime;
+
+public readonly record struct FieldRecoveryVitals(ushort Hp, ushort Maximum, ushort Status)
+{
+    internal static FieldRecoveryVitals From(RecoveryTarget target)
+    {
+        ushort status = (ushort)(Ff8BattleProfile.Conditions.Write(target.Conditions) & 0x7E);
+        if (target.Hp == 0)
+        {
+            status |= 1;
+        }
+        return new(checked((ushort)target.Hp), checked((ushort)target.MaxHp), status);
+    }
+
+    internal bool Stage(FieldRecovery transfer, int hp, int status)
+    {
+        CombatCondition clear = Ff8BattleProfile.Conditions.Read((ulong)(Status & ~status & 0x7E));
+        return transfer.Stage(hp, clear: clear);
+    }
+}
+
+public interface IFieldRecoveryTargets
+{
+    FieldRecoveryVitals? Read(int row);
+    bool Stage(int row, ushort hp, ushort status, bool rest = false);
+}
 
 public sealed record NativeFieldItemContext(bool RestAllowed, byte MenuFlags)
 {
+    public IFieldRecoveryTargets? OtherTargets { get; init; }
     public bool PreserveOtherGuardianCompatibility { get; init; }
     public static bool AllowsRest(SceneKind scene, byte? fieldMenuSelection)
     {
@@ -19,6 +48,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
     public bool SupportsInventoryUse => Type == 15 && TargetFlags == 1 && SolomonRingDefinition is not null;
     public bool SupportsRestUse => Type == 6 && (TargetFlags & 1) != 0;
     public bool SupportsCharacterUse => Type is 0 or 1 or 2 or 16 or 20 or 21 && (TargetFlags & 3) == 3 && (TargetFlags & 4) == 0;
+    public bool SupportsRecovery => SupportsCharacterUse && Type is 0 or 1 or 2 or 21;
     public bool SupportsGuardianForceUse => Type is 3 or 4 or 5 or 17 or 18 && (TargetFlags & 5) == 5 && (TargetFlags & 2) == 0;
     public bool IsResurrectionItem => Type is 1 or 2 or 4 or 5;
     public bool SupportsBlueMagicUse => Type == 19 && (TargetFlags & 0x43) == 0x43 && Power < 16;
@@ -61,7 +91,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         int subject;
         if (Type == 11)
         {
-            if (target is < 16 or > 31 || (vitals.GuardianForces[target - 16].Flags & 1) == 0)
+            if (target is < 16 or > 31 || !vitals.IsGuardianAvailable(target - 16))
             {
                 throw new InvalidOperationException("Rename Card requires an acquired Guardian Force target.");
             }
@@ -108,7 +138,10 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
             return (economy, progress, false);
         }
         byte cost = requiredStock ?? 1;
-        ArgumentOutOfRangeException.ThrowIfZero(cost);
+        if (cost == 0)
+        {
+            return (economy, progress, false);
+        }
         if (slot < 0 || economy.Items[slot].Count < cost)
         {
             throw new InvalidOperationException("The selected Blue Magic item stack has fewer copies than the learning requirement.");
@@ -139,12 +172,12 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         {
             throw new InvalidOperationException("The current native menu context forbids revival items.");
         }
-        bool guardian = SupportsGuardianForceUse && row is >= 16 and < 32;
+        bool guardian = SupportsGuardianForceUse && row >= 16 && row - 16 < vitals.GuardianForces.Length;
         if ((!SupportsCharacterUse || (uint)row >= vitals.Records.Length) && !guardian || itemId is <= 0 or > 255 || vitals.InitOutSha256 != economy.InitOutSha256)
         {
             throw new NotSupportedException("Field item requires its original supported character record and matching saved owners.");
         }
-        if (guardian ? (vitals.GuardianForces[row - 16].Flags & 1) == 0 : !vitals.IsRosterMember(row) || vitals.DreamEnabled && !vitals.CombatParty.Contains((byte)row))
+        if (guardian ? !vitals.IsGuardianAvailable(row - 16) : !vitals.IsRosterMember(row) || vitals.DreamEnabled && !vitals.CombatParty.Contains((byte)row))
         {
             throw new InvalidOperationException("The selected item target is absent from the original native menu mask.");
         }
@@ -154,7 +187,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
             NativeCharacterVitals current = vitals;
             NativeEconomy groupInventory = economy;
             bool changed = false;
-            IEnumerable<int> targets = guardian ? Enumerable.Range(0, 16).Where(id => (vitals.GuardianForces[id].Flags & 1) != 0).Select(id => id + 16) : Enumerable.Range(0, vitals.Records.Length).Where(id => vitals.IsRosterMember(id) && (!vitals.DreamEnabled || vitals.CombatParty.Contains((byte)id)));
+            IEnumerable<int> targets = guardian ? Enumerable.Range(0, vitals.GuardianForces.Length).Where(vitals.IsGuardianAvailable).Select(id => id + 16) : Enumerable.Range(0, vitals.Records.Length).Where(id => vitals.IsRosterMember(id) && (!vitals.DreamEnabled || vitals.CombatParty.Contains((byte)id)));
             foreach (int groupTarget in targets)
             {
                 var result = single.Use(current, economy, itemId, groupTarget, context: context);
@@ -172,6 +205,11 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
             return UseGuardianForce(vitals, economy, itemId, row - 16, forgottenAbility);
         }
         NativeCharacterVital target = vitals.Records[row];
+        FieldRecoveryVitals? alternate = context?.OtherTargets?.Read(row);
+        if (alternate is not null && !SupportsRecovery)
+        {
+            return (vitals, economy, false);
+        }
         int slot = Array.FindIndex(economy.Items, stock => stock.ItemId == itemId && stock.Count > 0);
         if (slot < 0)
         {
@@ -179,15 +217,15 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         }
         if (Type == 16)
         {
-            ushort[] compatibility = target.GuardianForceCompatibility?.ToArray() ?? throw new NotSupportedException("Compatibility item use requires the original sixteen saved compatibility WORDs.");
-            if (Power != 255 && (Power >= 16 || (vitals.GuardianForces[Power].Flags & 1) == 0 || compatibility[Power] == 1000))
+            ushort[] compatibility = target.GuardianForceCompatibility?.ToArray() ?? throw new NotSupportedException("Compatibility item use requires the saved Guardian Force compatibility values.");
+            if (Power != 255 && (Power >= vitals.GuardianForces.Length || !vitals.IsGuardianAvailable(Power) || compatibility[Power] == 1000))
             {
                 return (vitals, economy, false);
             }
             bool changed = false;
-            for (int id = 0; id < 16; id++)
+            for (int id = 0; id < vitals.GuardianForces.Length; id++)
             {
-                if (Power == 255 && (vitals.GuardianForces[id].Flags & 1) == 0)
+                if (Power == 255 && !vitals.IsGuardianAvailable(id))
                 {
                     continue;
                 }
@@ -204,7 +242,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
             compatible.Records[row] = target with { GuardianForceCompatibility = compatibility };
             return (compatible, Consume(economy, slot), true);
         }
-        if (target.HitPoints.Minimum != target.HitPoints.Maximum)
+        if (alternate is null && target.HitPoints.Minimum != target.HitPoints.Maximum)
         {
             throw new NotSupportedException("Field item use requires exact saved HP; explicitly resolve the current HP domain first.");
         }
@@ -244,29 +282,17 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
             grown.Records[row] = updated with { HitPoints = new NativeHpWord(hitPoints, hitPoints), Status = RecomputeStatus(hitPoints, maximumHp, updated.Status) };
             return (grown.RebuildParty(), Consume(economy, slot), true);
         }
-        int hp = target.HitPoints.Minimum;
-        int maximum = vitals.GetMagicMaximumHitPoints(row);
-        ushort status = target.Status;
-        if (Type is 0 or 21)
+        int hp = alternate?.Hp ?? target.HitPoints.Minimum;
+        int maximum = alternate?.Maximum ?? vitals.GetMagicMaximumHitPoints(row);
+        ushort status = alternate?.Status ?? target.Status;
+        if (Recovery(vitals, itemId, hp, maximum, status) is not { } recovery)
         {
-            //4FC1F0: Zombie rejects ordinary recovery; KO suppresses HP recovery.
-            bool zombie = (status & 0x40) != 0 && (StatusMask & 0x40) == 0;
-            if (zombie && Type == 0)
-            {
-                return (vitals, economy, false);
-            }
-            hp = Math.Clamp(hp + ((status & 1) == 0 && !zombie ? Power * 50 : 0), 0, maximum);
-            status = (ushort)(RecomputeStatus(hp, maximum, status) & ~StatusMask);
+            return (vitals, economy, false);
         }
-        else
+        (hp, status) = recovery;
+        if (alternate.HasValue)
         {
-            //4F93E4 and4FC350 accept only KO, then restore partial or full HP.
-            if ((status & 1) == 0)
-            {
-                return (vitals, economy, false);
-            }
-            hp = Type == 1 ? maximum / vitals.Definitions.FieldItemRevivalDivisor : maximum;
-            status = RecomputeStatus(hp, maximum, status);
+            return context!.OtherTargets!.Stage(row, checked((ushort)hp), status) ? (vitals, Consume(economy, slot), true) : (vitals, economy, false);
         }
         if (hp == target.HitPoints.Minimum && status == target.Status)
         {
@@ -278,6 +304,79 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         NativeItemStock stock = inventory.Items[slot];
         inventory.Items[slot] = stock.Count == 1 ? new NativeItemStock(0, 0) : stock with { Count = (byte)(stock.Count - 1) };
         return (next, inventory, true);
+    }
+
+    public bool CanRecover(int itemId, NativeCharacterVitals vitals, NativeInputConfiguration input, RecoveryTarget target, bool all = false)
+    {
+        return target.Available && StageRecovery(itemId, vitals, input, new FieldRecovery(target), all);
+    }
+
+    private bool StageRecovery(int itemId, NativeCharacterVitals vitals, NativeInputConfiguration input, FieldRecovery transfer, bool all)
+    {
+        if (!SupportsRecovery || ((TargetFlags & 8) != 0) != all || !transfer.Target.Available || itemId is <= 0 or > 255 ||
+            input.CommandSeals.HasFlag(NativeCommandSeal.Item) || IsResurrectionItem && input.CommandSeals.HasFlag(NativeCommandSeal.Resurrection))
+        {
+            return false;
+        }
+        FieldRecoveryVitals state = FieldRecoveryVitals.From(transfer.Target);
+        return Recovery(vitals, itemId, state.Hp, state.Maximum, state.Status) is { } effect && state.Stage(transfer, effect.Hp, effect.Status);
+    }
+
+    public NativeEconomy Recover(int itemId, NativeCharacterVitals vitals, NativeEconomy economy, NativeInputConfiguration input, FieldRecovery transfer)
+    {
+        return Recover(itemId, vitals, economy, input, [transfer]);
+    }
+
+    public NativeEconomy Recover(int itemId, NativeCharacterVitals vitals, NativeEconomy economy, NativeInputConfiguration input, IReadOnlyList<FieldRecovery> transfers)
+    {
+        vitals.Validate();
+        economy.Validate();
+        if (vitals.InitOutSha256 != economy.InitOutSha256)
+        {
+            throw new InvalidDataException("Field recovery requires matching saved owners.");
+        }
+        int slot = Array.FindIndex(economy.Items, stock => stock.ItemId == itemId && stock.Count > 0);
+        if (slot < 0 || !FieldRecovery.IsFreshGroup(transfers))
+        {
+            return economy;
+        }
+        bool applied = false;
+        foreach (FieldRecovery transfer in transfers)
+        {
+            applied |= StageRecovery(itemId, vitals, input, transfer, transfers.Count > 1);
+        }
+        return applied ? Consume(economy, slot) : economy;
+    }
+
+    private (int Hp, ushort Status)? Recovery(NativeCharacterVitals vitals, int itemId, int hp, int maximum, ushort status)
+    {
+        if (Type is 0 or 21)
+        {
+            //4FC1F0: Zombie rejects ordinary recovery; KO suppresses HP recovery.
+            bool zombie = (status & 0x40) != 0 && (StatusMask & 0x40) == 0;
+            if (zombie && Type == 0)
+            {
+                return null;
+            }
+            hp = Math.Clamp(hp + ((status & 1) == 0 && !zombie ? Power * 50 : 0), 0, maximum);
+            status = (ushort)(RecomputeStatus(hp, maximum, status) & ~StatusMask);
+        }
+        else
+        {
+            //4F93E4 and4FC350 accept only KO, then restore partial or full HP.
+            if ((status & 1) == 0)
+            {
+                return null;
+            }
+            hp = Type == 1 ? maximum / vitals.Definitions.FieldItemRevivalDivisor : maximum;
+            if (Type == 1 && vitals.Definitions.Revival?.Items == true)
+            {
+                byte percent = vitals.Definitions.RevivalItems?.GetValueOrDefault(itemId, Power) ?? Power;
+                hp = RevivalParameters.Restore(maximum, percent, vitals.Definitions.FieldItemRevivalDivisor);
+            }
+            status = RecomputeStatus(hp, maximum, status);
+        }
+        return (hp, status);
     }
 
     private (NativeCharacterVitals Vitals, NativeEconomy Economy, bool Changed) UseGuardianForce(NativeCharacterVitals vitals, NativeEconomy economy, int itemId, int id, int? forgottenAbility)
@@ -310,6 +409,10 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         }
         int maximum = vitals.Definitions.GuardianForceMaximum(id, gf);
         int hp = Type == 3 ? gf.HitPoints == 0 ? 0 : Math.Min(maximum, gf.HitPoints + Power * 50) : gf.HitPoints != 0 ? gf.HitPoints : Type == 4 ? maximum / 8 : maximum;
+        if (Type == 4 && gf.HitPoints == 0 && vitals.Definitions.Revival?.GuardianItems == true)
+        {
+            hp = RevivalParameters.Restore(maximum, Power, 8);
+        }
         if (hp == gf.HitPoints)
         {
             return (vitals, economy, false);
@@ -371,8 +474,18 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
             for (int row = 0; row < vitals.Records.Length; row++)
             {
                 NativeCharacterVital character = next.Records[row];
-                if (!vitals.IsRosterMember(row) || vitals.DreamEnabled && !vitals.CombatParty.Contains((byte)row) || (context.MenuFlags & 0x40) != 0 && (character.Status & 1) != 0)
+                if (!vitals.IsRosterMember(row) || vitals.DreamEnabled && !vitals.CombatParty.Contains((byte)row))
                 {
+                    continue;
+                }
+                FieldRecoveryVitals? alternate = context.OtherTargets?.Read(row);
+                if ((context.MenuFlags & 0x40) != 0 && ((alternate?.Status ?? character.Status) & 1) != 0)
+                {
+                    continue;
+                }
+                if (alternate is { } member)
+                {
+                    changed |= context.OtherTargets!.Stage(row, member.Maximum, 0, rest: true);
                     continue;
                 }
                 ushort maximum = next.GetMagicMaximumHitPoints(row);
@@ -383,10 +496,10 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         }
         if ((TargetFlags & 4) != 0)
         {
-            for (int id = 0; id < 16; id++)
+            for (int id = 0; id < vitals.GuardianForces.Length; id++)
             {
                 NativeGuardianForceVital gf = next.GuardianForces[id];
-                if ((gf.Flags & 1) == 0 || (context.MenuFlags & 0x40) != 0 && gf.HitPoints == 0)
+                if (!vitals.IsGuardianAvailable(id) || (context.MenuFlags & 0x40) != 0 && gf.HitPoints == 0)
                 {
                     continue;
                 }

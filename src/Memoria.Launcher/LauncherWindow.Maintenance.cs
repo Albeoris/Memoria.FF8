@@ -255,7 +255,11 @@ internal sealed partial class LauncherWindow
 
     private async Task RunMaintenanceActionAsync(string title, string prompt, Func<Task> perform, bool suspendModLibrary = false, bool keepModRuntime = false, bool destructive = false)
     {
-        if (maintenanceCleaning || maintenanceScanning || busy || updating)
+        if (launcherModLibrary is null)
+        {
+            await launcherModWork;
+        }
+        if (maintenanceCleaning || maintenanceScanning || busy || updating || updateLifetime.IsCancellationRequested)
         {
             return;
         }

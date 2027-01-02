@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -28,6 +28,8 @@ public readonly record struct NativeBattleResolvedCommandList : IReadOnlyList<Na
     public bool IsDefaultOrEmpty => Length == 0;
     public int Length => packed?.Length ?? pages.Length;
     public int Count => Length;
+    internal NativeBattleCommandPages<NativeBattleLogicalResolvedCommand> Pages => pages;
+    internal NativeBattlePackedCommandDeliveries? Packed => packed;
     public ref readonly NativeBattleLogicalResolvedCommand this[int index] => ref (packed is not null ? ref packed.ReadReference(index) : ref pages[index]);
     NativeBattleLogicalResolvedCommand IReadOnlyList<NativeBattleLogicalResolvedCommand>.this[int index] => ReadValue(index);
 

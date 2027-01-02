@@ -22,8 +22,45 @@ public sealed record NativeBattlePoseFirstFrame(NativeBattleDecodedPose Pose, us
 /// <summary>Original skeleton and compressed animation bytes consumed by508F90/508C90.</summary>
 public sealed record NativeBattlePoseSource(ImmutableArray<byte> Skeleton, ImmutableArray<byte> Animations)
 {
-    private static readonly ConditionalWeakTable<NativeBattlePoseSource, object> Validated = new();
-    private static readonly object ValidRig = new();
+    private static readonly ConditionalWeakTable<NativeBattlePoseSource, Samples> Validated = new();
+
+    private readonly record struct SampleKey(byte Animation, byte Counter, byte Flags);
+
+    // Keep at most one full BYTE-sized animation cycle. A source may be shared by actors or forks.
+    private sealed class Samples
+    {
+        private readonly Lock gate = new();
+        private readonly Dictionary<SampleKey, NativeBattleDecodedPose> poses = [];
+        private readonly Queue<SampleKey> order = [];
+
+        internal NativeBattleDecodedPose Read(NativeBattlePoseSource source, SampleKey key)
+        {
+            lock (gate)
+            {
+                if (poses.TryGetValue(key, out NativeBattleDecodedPose? pose))
+                {
+                    return pose;
+                }
+            }
+
+            // Retargeted contacts can sample another source. Keep that traversal outside this lock.
+            NativeBattleDecodedPose decoded = source.Decode(key.Animation, key.Counter, key.Flags);
+            lock (gate)
+            {
+                if (poses.TryGetValue(key, out NativeBattleDecodedPose? pose))
+                {
+                    return pose;
+                }
+                if (poses.Count == byte.MaxValue)
+                {
+                    poses.Remove(order.Dequeue());
+                }
+                order.Enqueue(key);
+                poses.Add(key, decoded);
+                return decoded;
+            }
+        }
+    }
 
     public ImmutableArray<bool> SkeletonKnownBytes { get; init; } = [];
     public ImmutableArray<byte> Model8FBoneAliases { get; init; } = [];
@@ -36,12 +73,14 @@ public sealed record NativeBattlePoseSource(ImmutableArray<byte> Skeleton, Immut
 
     public short ReadModelScale5027D0() => unchecked((short)(BinaryPrimitives.ReadInt16LittleEndian(Skeleton.AsSpan()[2..]) * 4));
 
-    public void Validate()
+    public void Validate() => RequireSamples();
+
+    private Samples RequireSamples()
     {
-        _ = Validated.GetValue(this, static source =>
+        return Validated.GetValue(this, static source =>
         {
             source.ValidateCore();
-            return ValidRig;
+            return new();
         });
     }
 
@@ -106,11 +145,16 @@ public sealed record NativeBattlePoseSource(ImmutableArray<byte> Skeleton, Immut
 
     public NativeBattleDecodedPose Sample(byte animation, byte counter, byte poseFlags)
     {
-        Validate();
+        Samples samples = RequireSamples();
         if (counter == 0)
         {
             throw new InvalidDataException("Native pose has not decoded its first frame.");
         }
+        return samples.Read(this, new(animation, counter, poseFlags));
+    }
+
+    private NativeBattleDecodedPose Decode(byte animation, byte counter, byte poseFlags)
+    {
         NativeBattleDecodedPose pose;
         try
         {

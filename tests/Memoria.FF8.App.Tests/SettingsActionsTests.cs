@@ -75,12 +75,14 @@ public sealed class SettingsActionsTests
     }
 
     [Theory]
+    [InlineData("Anti-aliasing", false, "MSAA 2x", "MSAA 4x", 4, true)]
     [InlineData("Anti-aliasing", true, "MSAA 2x", "MSAA 4x", 4, true)]
     [InlineData("Native field shadows", false, "On", "Off", 2, false)]
-    public void FullScreenModelUsesTheRowSettingThroughBothInputPaths(string option, bool battle, string initial, string next, int nextSamples, bool nextShadows)
+    public void FullScreenModelUsesTheRowSettingThroughBothInputPaths(string option, bool ff7, string initial, string next, int nextSamples, bool nextShadows)
     {
-        SettingsModelKind kind = battle ? SettingsModelKind.BattleSquall : SettingsModelKind.FieldSquall;
+        SettingsModelKind kind = ff7 ? SettingsModelKind.BattleCloud : option == "Anti-aliasing" ? SettingsModelKind.BattleSquall : SettingsModelKind.FieldSquall;
         MenuController menus = OpenGraphics();
+        menus.Ff7Settings = ff7;
         menus.Data.Settings["Anti-aliasing"] = "MSAA 2x";
         menus.Data.Settings["Native field shadows"] = "On";
         menus.SelectEntry("config-graphics", option);

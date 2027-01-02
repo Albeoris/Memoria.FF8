@@ -1,23 +1,38 @@
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
+    private ModCatalogSnapshot? crossoverCardCatalog;
     private CrossoverCardArtwork? crossoverCardArtwork;
     private Ff7Installation? crossoverCardInstallation;
     private Ff7KernelTextResources? crossoverCardItemNames;
 
     private Ff7Installation? ReadCrossoverCardInstallation()
     {
-        if (crossoverCardInstallation is null && options.Ff7GameDirectory is { Length: > 0 } directory)
+        if (options.Ff7GameDirectory is not { Length: > 0 })
+        {
+            return null;
+        }
+        ModCatalogSnapshot catalog = ActiveResourceHost.Mods.Catalog;
+        if (!ReferenceEquals(crossoverCardCatalog, catalog))
+        {
+            crossoverCardArtwork?.Dispose();
+            crossoverCardArtwork = null;
+            crossoverCardItemNames = null;
+            crossoverCardInstallation = null;
+            crossoverCardCatalog = catalog;
+        }
+        if (crossoverCardInstallation is null)
         {
             try
             {
-                crossoverCardInstallation = Ff7Installation.Discover(directory, options.Ff7ResourceLanguage);
+                crossoverCardInstallation = ff7Mount.Open(options, catalog);
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException)
             {
@@ -60,7 +75,7 @@ internal sealed partial class RecreateGame
 
     private string? ReadCrossoverFf7ItemName(int id)
     {
-        if (crossoverCardItemNames is null && ReadCrossoverCardInstallation() is { } installation)
+        if (ReadCrossoverCardInstallation() is { } installation && crossoverCardItemNames is null)
         {
             try
             {

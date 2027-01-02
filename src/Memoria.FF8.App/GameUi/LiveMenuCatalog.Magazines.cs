@@ -143,7 +143,13 @@ public sealed partial class LiveMenuCatalog
                         {
                             icons.Add(new NativeMagazineIcon(x - 16, row[34], 55));
                         }
-                        buttons.Add(new NativeMagazineButton(x, row[34], System.Numerics.BitOperations.TrailingZeroCount(button)));
+                        int y = row[34] - 6 * (System.Numerics.BitOperations.PopCount(button) - 1);
+                        while (button != 0)
+                        {
+                            buttons.Add(new NativeMagazineButton(x, y, System.Numerics.BitOperations.TrailingZeroCount(button)));
+                            y += 12;
+                            button &= button - 1;
+                        }
                         x += 40;
                     }
                 }

@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Runtime;
 
@@ -1036,6 +1036,11 @@ public sealed partial class EventEngine
                 break;
             case Jsm.Opcode.MENUNAME:
                 int nativeNameArgument = fiber.Stack.Peek();
+                if (TryNativeGuardianForceName(nativeNameArgument, out _, out int candidateGuardian) && services.CharacterVitals!.IsGuardianRemoved(candidateGuardian))
+                {
+                    args = Pop(fiber, 1);
+                    break;
+                }
                 int namingSubject = NativeNamingSubject(nativeNameArgument);
                 string defaultName = NameDefault(namingSubject);
                 if (TryNativeGuardianForceName(nativeNameArgument, out int namingMenuId, out int namingGuardianForce))
@@ -1065,7 +1070,7 @@ public sealed partial class EventEngine
                 nameEntity = namingSubject;
                 // Native4B3140 bare naming selectors have80 clear;4E696A initializes the saved buffer from its table default.
                 // Item-driven renames explicitly select80 and retain their independently owned current-name draft.
-                Scene.Names[nameEntity] = defaultName;
+                SetNativeEntityName(nameEntity, defaultName);
                 ShowDialogue(fiber, new DialogueState(0, -1, $"Name: {defaultName}", 0, 0, IsNamePrompt: true), true);
                 break;
             case Jsm.Opcode.MESVAR:

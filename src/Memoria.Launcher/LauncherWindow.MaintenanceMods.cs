@@ -39,7 +39,8 @@ internal sealed partial class LauncherWindow
     {
         try
         {
-            if (!ReferenceEquals(maintenanceReport, report))
+            await launcherModWork;
+            if (updateLifetime.IsCancellationRequested || !ReferenceEquals(maintenanceReport, report))
             {
                 return;
             }

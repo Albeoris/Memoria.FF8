@@ -9,7 +9,15 @@ public sealed record Ff7BattleSearchScopeBasis(Ff7BattleBraverPoint Right, Ff7Ba
     public Matrix4x4 Matrix => new(Right.X / 4096f, Right.Y / 4096f, Right.Z / 4096f, 0, Up.X / 4096f, Up.Y / 4096f, Up.Z / 4096f, 0, Forward.X / 4096f, Forward.Y / 4096f, Forward.Z / 4096f, 0, 0, 0, 0, 1);
 }
 
-public sealed record Ff7BattleSearchScopeMesh(int Model, BattleRotationWords Rotation, int LongitudinalScale, int TransverseScale, short Transparency);
+public sealed record Ff7BattleSearchScopeMesh(int Model, BattleRotationWords Rotation, int LongitudinalScale, int TransverseScale, short Transparency)
+{
+    public Matrix4x4 Transform(Ff7BattleSearchScopeBasis basis, Ff7BattleBraverPoint source)
+    {
+        Matrix4x4 transform = Ff7BattleEffectMatrix.ScaledYxzMatrix(Rotation, TransverseScale, LongitudinalScale, basis);
+        transform.Translation = source.Position;
+        return transform;
+    }
+}
 public sealed record Ff7BattleSearchScopeSprite(int StartedAt, Ff7BattleBraverPoint Position);
 public sealed record Ff7BattleSearchScopeState(ushort Targets, Ff7BattleBraverPoint Source, Ff7BattleBraverPoint TargetCenter, Ff7BattleSearchScopeBasis Basis, short InitialScaleCounter = 0, int Frame = -1)
 {
@@ -33,7 +41,7 @@ public static class Ff7BattleSearchScopeEffect
         return state with { Primary = Ff7BattlePrimaryEffects.ScheduleSearchScope(new() { SearchScopeCounter = initialScaleCounter }, targets, source, targetCenter) };
     }
 
-    internal static Ff7BattleSearchScopeState CreateState(ushort targets, Vector3 source, Vector3 targetCenter, short initialScaleCounter = 0)
+    public static Ff7BattleSearchScopeState CreateState(ushort targets, Vector3 source, Vector3 targetCenter, short initialScaleCounter = 0)
     {
         if (targets == 0 || (targets & ~0x03F7) != 0)
         {
@@ -69,9 +77,17 @@ public static class Ff7BattleSearchScopeEffect
 
     private static Ff7BattleBraverPoint Difference(Ff7BattleBraverPoint source, Ff7BattleBraverPoint target) => new((short)(target.X - source.X), (short)(target.Y - source.Y), (short)(target.Z - source.Z));
 
-    private static Ff7BattleBraverPoint Normalize(Vector3 point)
+    internal static Ff7BattleBraverPoint Normalize(Vector3 point)
     {
-        float length = (float)Math.Sqrt((float)((double)point.X * point.X + (double)point.Y * point.Y + (double)point.Z * point.Z));
+        (short x, short y, short z) = NormalizeComponents(point, out _);
+        return new(x, y, z);
+    }
+
+    internal static (short X, short Y, short Z) NormalizeComponents(Vector3 point, out int squaredLength)
+    {
+        float squared = (float)((double)point.X * point.X + (double)point.Y * point.Y + (double)point.Z * point.Z);
+        squaredLength = unchecked((int)squared);
+        float length = (float)Math.Sqrt(squared);
         if (length <= 0)
         {
             return new(0, 0, 0);

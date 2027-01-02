@@ -8,7 +8,7 @@ public sealed partial class Ff7PcExecutableData
     public static IReadOnlyList<Ff7BattleHitmarkDefinition> LoadBattleHitmarks(Ff7Installation installation)
     {
         Ff7PcExecutableImage image = GetNativeImage(installation);
-        using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        using LgpArchive magic = installation.OpenArchive(Ff7ResourceRole.MagicArchive);
         return ReadBattleHitmarks(image, magic);
     }
 

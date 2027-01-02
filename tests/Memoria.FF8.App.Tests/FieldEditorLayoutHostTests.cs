@@ -29,8 +29,9 @@ public sealed class FieldEditorLayoutHostTests
         Assert.Equal(fieldId, status.FieldId);
         Assert.NotEmpty(status.SourceLayoutReason!);
         Assert.Equal(0, status.Frame);
-        host.SetPaused(true);
-        FieldEditorScene scene = Assert.IsType<FieldEditorScene>(await host.InspectAsync(token));
+        FieldEditorScene scene = await host.PauseAndInspectAsync(token);
+        Assert.True((await host.GetStatusAsync(token)).IsPaused);
+        Assert.Equal(status.Frame, scene.Frame);
         Assert.Equal(fieldId, scene.FieldId);
         Assert.Empty(scene.Models);
         Assert.NotEmpty(scene.Triangles);

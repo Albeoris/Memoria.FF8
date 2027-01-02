@@ -13,6 +13,11 @@ public sealed partial class BattleSession
         return new(CreatePresentationModelOwner(actor) as BattlePartyActorModel ?? throw new InvalidDataException("GF form requires its current party owner."), actor.Id, invocation, guardianForceId, variantId);
     }
 
+    private HostedGuardianFormVisualOwner GuardianFormVisualOwner(BattleGuardianFormState form)
+    {
+        return GuardianFormVisualOwner(GetActor(form.ActorId), form.InvocationId, form.GuardianForceId, GuardianFormResources(form).VariantId);
+    }
+
     private HostedGuardianFormFrameFacts CaptureExpandedHostedGuardianFormFacts()
     {
         bool hasAction = ActiveAction is not null || resolvingNativeAction is not null || expandedHostedEvent is not null;
@@ -20,11 +25,33 @@ public sealed partial class BattleSession
         {
             return new(null, null, hasAction, false);
         }
-        HostedGuardianFormVisualOwner owner = GuardianFormVisualOwner(GetActor(form.ActorId), form.InvocationId, form.GuardianForceId, GuardianFormResources(form).VariantId);
+        HostedGuardianFormVisualOwner owner = GuardianFormVisualOwner(form);
         bool finishing = expandedHostedEvent is { LogicallyComplete: false, Command.GuardianFormInvocation: { Mode: GuardianFormInvocationMode.FinisherWithoutEntry } invocation } hosted &&
             hosted.Command.ActorId == form.ActorId && invocation.Id == form.InvocationId && invocation.GuardianForceId == form.GuardianForceId &&
             ReferenceEquals(hosted.ActivePresentation, ActiveAction);
         return new(owner, form.Phase, hasAction, finishing);
+    }
+
+    private void ValidateRestoredGuardianFormPresentation(NativeBattleGraphicsState graphics)
+    {
+        if (graphics.GuardianFormHumanFocalToRestore is not null && (!GuardianFormsEnabled || lastGuardianFormInvocation == 0))
+        {
+            throw new InvalidDataException("Saved GF camera restoration lacks its feature invocation owner.");
+        }
+        if (graphics.GuardianFormPresentation is not { } visual)
+        {
+            if (guardianForms?.Values.Any(form => form.Phase is BattleGuardianFormPhase.Entering or BattleGuardianFormPhase.Active or BattleGuardianFormPhase.Finishing) == true)
+            {
+                throw new InvalidDataException("Saved GF transformation lacks its presentation.");
+            }
+            return;
+        }
+        BattleGuardianFormState form = GetGuardianForm(visual.ActorId) ?? throw new InvalidDataException("Saved GF presentation lacks its logical form owner.");
+        if (form.Phase == BattleGuardianFormPhase.Charging)
+        {
+            throw new InvalidDataException("A charging GF cannot own an active transformation.");
+        }
+        RequireHostedGuardianFormVisualOwner(graphics, GuardianFormVisualOwner(form));
     }
 
     private void BeginExpandedHostedGuardianFormEntry(BattlePresentationProcess process, BattleCombatant actor, BattleGuardianForceCast cast)

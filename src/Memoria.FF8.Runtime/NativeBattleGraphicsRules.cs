@@ -19,6 +19,8 @@ public sealed record NativeBattleGraphicsRules(string ExecutableSha256, Immutabl
     public NativeBattleStageMotion? StageMotion { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? PresentationHostRate { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NativeGunbladeTriggerProfile? GunbladeTriggers { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<NativeBattleStatusBarrier> StatusBarriers { get; init; }
 

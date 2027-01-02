@@ -53,41 +53,63 @@ public sealed partial class BattleAssets
         return Enumerable.Range(0, 4).Select(slot => (int)bytes[information + 260 + band * 8 + 2 * slot]).Where(id => id >= 64).Select(id => id - 64).ToArray();
     }
 
+    private static (Range[] Callbacks, int TextIndices, int Text) ReadEnemyAiCallbacks(byte[] bytes, int section, int end)
+    {
+        if (section < 0 || end < section || end > bytes.Length || end - section < 16 || BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section)) != 3)
+        {
+            throw new InvalidDataException("Enemy AI requires its original bounded script/text directory.");
+        }
+        int script = ReadOffset(section, 4);
+        int textIndices = ReadOffset(section, 8);
+        int text = ReadOffset(section, 12);
+        if (script < section + 16 || script > textIndices - 20 || textIndices > text || (text - textIndices) % 2 != 0)
+        {
+            throw new InvalidDataException("Enemy AI script/text offsets are not ordered within their native section.");
+        }
+        Range[] callbacks = new Range[5];
+        int start = ReadOffset(script, 0);
+        for (int index = 0; index < callbacks.Length; index++)
+        {
+            int finish = index == 4 ? textIndices : ReadOffset(script, 4 * (index + 1));
+            if (start < script + 20 || finish < start || finish > textIndices)
+            {
+                throw new InvalidDataException("Enemy AI callback exceeds its original script bank.");
+            }
+            callbacks[index] = start..finish;
+            start = finish;
+        }
+        return (callbacks, textIndices, text);
+
+        int ReadOffset(int origin, int index)
+        {
+            int relative = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(origin + index));
+            if ((uint)relative > end - origin)
+            {
+                throw new InvalidDataException("Enemy AI offset exceeds its original section.");
+            }
+            return origin + relative;
+        }
+    }
+
     public NativeBattleAiDefinition ReadEnemyAi(int modelId, int level, bool includeDeathLifecycle = false)
     {
         byte[] bytes = Read($"c0m{modelId:000}.dat");
         int sections = bytes.Length >= 16 ? BinaryPrimitives.ReadInt32LittleEndian(bytes) : 0;
         if (sections is not (2 or 11))
         {
-            throw new NotSupportedException("Enemy AI requires its original eleven-section monster directory.");
+            throw new NotSupportedException("Enemy AI requires its original two- or eleven-section monster directory.");
         }
         int information = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(sections == 11 ? 28 : 4));
         int section = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(sections == 11 ? 32 : 8));
         int end = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(sections == 11 ? 36 : 12));
-        if (information < 0 || information > bytes.Length - 246 || section < 0 || end > bytes.Length || end - section < 16 || BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section)) != 3)
+        if (information < 0 || information > bytes.Length - 246)
         {
-            throw new InvalidDataException("Enemy AI requires its original bounded script/text directory.");
+            throw new InvalidDataException("Enemy AI requires its original bounded information section.");
         }
-        int script = checked(section + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section + 4)));
-        int textIndices = checked(section + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section + 8)));
-        int text = checked(section + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section + 12)));
-        if (script < section + 16 || script > textIndices - 20 || textIndices > text || text > end || (text - textIndices) % 2 != 0)
-        {
-            throw new InvalidDataException("Enemy AI script/text offsets are not ordered within their native section.");
-        }
-        byte[][] scripts = new byte[5][];
-        for (int index = 0; index < scripts.Length; index++)
-        {
-            int start = checked(script + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(script + 4 * index)));
-            int finish = index == 4 ? textIndices : checked(script + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(script + 4 * (index + 1))));
-            if (start < script + 20 || finish < start || finish > textIndices)
-            {
-                throw new InvalidDataException("Enemy AI callback exceeds its original script bank.");
-            }
-            scripts[index] = bytes.AsSpan(start, finish - start).ToArray();
-        }
+        (Range[] callbacks, int textIndices, int text) = ReadEnemyAiCallbacks(bytes, section, end);
+        byte[][] scripts = Array.ConvertAll(callbacks, range => bytes[range]);
         int loadedEnd = sections == 11 ? BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(40)) : end;
-        (string[] texts, byte[][] nameBuffers, string[] displayNames) = DecodeEnemyTextBank(bytes, textIndices, text, end, loadedEnd);
+        (string[] texts, byte[][] nameBuffers, string[] displayNames) = DecodeEnemyTextBank(bytes, textIndices, text, end, EnemyLanguage(modelId), loadedEnd);
         NativeBattleAiAbility[] abilities = new NativeBattleAiAbility[48];
         for (int index = 0; index < abilities.Length; index++)
         {
@@ -120,11 +142,11 @@ public sealed partial class BattleAssets
         return new NativeBattleAiDefinition(scripts, abilities, band, texts)
         {
             NameBuffers = nameBuffers, DisplayNames = displayNames, DeathSequenceReleasesAllocation = deathSequenceReleasesAllocation,
-            HeapTextDirectory = sections == 11 && textIndices == text && text == loadedEnd ? new(text - section, resources.Source.Language) : null
+            HeapTextDirectory = sections == 11 && textIndices == text && text == loadedEnd ? new(text - section, EnemyLanguage(modelId)) : null
         };
     }
 
-    private System.Collections.Immutable.ImmutableArray<string> ReadEnemyGraphicsTextBank(byte[] bytes)
+    private System.Collections.Immutable.ImmutableArray<string> ReadEnemyGraphicsTextBank(byte[] bytes, int modelId)
     {
         int sections = bytes.Length >= 16 ? BinaryPrimitives.ReadInt32LittleEndian(bytes) : 0;
         if (sections is not (2 or 11))
@@ -143,11 +165,11 @@ public sealed partial class BattleAssets
         {
             throw new InvalidDataException("Enemy graphics text directory leaves its original section.");
         }
-        (string[] texts, _, _) = DecodeEnemyTextBank(bytes, textIndices, text, end);
+        (string[] texts, _, _) = DecodeEnemyTextBank(bytes, textIndices, text, end, EnemyLanguage(modelId));
         return System.Collections.Immutable.ImmutableArray.CreateRange(texts);
     }
 
-    private (string[] Texts, byte[][] NameBuffers, string[] DisplayNames) DecodeEnemyTextBank(byte[] bytes, int textIndices, int text, int end, int? loadedEnd = null)
+    private (string[] Texts, byte[][] NameBuffers, string[] DisplayNames) DecodeEnemyTextBank(byte[] bytes, int textIndices, int text, int end, string language, int? loadedEnd = null)
     {
         int copyEnd = loadedEnd ?? end;
         if (copyEnd < end || copyEnd > bytes.Length)
@@ -177,27 +199,28 @@ public sealed partial class BattleAssets
             {
                 throw new InvalidDataException("Enemy AI text has no original terminator.");
             }
-            texts[index] = NativeTextEncoding.Create(resources.Source.Language).GetString(bytes.AsSpan(start, terminator));
+            texts[index] = NativeTextEncoding.Create(language).GetString(bytes.AsSpan(start, terminator));
             //37 copies24 encoded bytes from the contiguous loaded resource, across text-section boundaries.
             nameBuffers[index] = start <= copyEnd - 24 ? bytes.AsSpan(start, 24).ToArray() : [];
-            displayNames[index] = DecodeNativeNamePrefix(bytes.AsSpan(start, Math.Min(24, terminator)));
+            displayNames[index] = DecodeNativeNamePrefix(bytes.AsSpan(start, Math.Min(24, terminator)), language);
         }
         return (texts, nameBuffers, displayNames);
     }
 
-    private string DecodeNativeNamePrefix(ReadOnlySpan<byte> bytes)
+    private static string DecodeNativeNamePrefix(ReadOnlySpan<byte> bytes, string language)
     {
         int complete = 0;
         while (complete < bytes.Length && bytes[complete] != 0)
         {
             TextTagCode code = (TextTagCode)bytes[complete];
-            int width = code is TextTagCode.Char or TextTagCode.Var or TextTagCode.Key or TextTagCode.Color or TextTagCode.Pause or TextTagCode.Dialog or TextTagCode.Option or TextTagCode.Term or TextTagCode.Name ? 2 : 1;
+            bool escaped = language is "ja" or "jp" && bytes[complete] is >= 0x19 and <= 0x1C or 0x1F;
+            int width = escaped || code is TextTagCode.Char or TextTagCode.Var or TextTagCode.Key or TextTagCode.Color or TextTagCode.Pause or TextTagCode.Dialog or TextTagCode.Option or TextTagCode.Term or TextTagCode.Name ? 2 : 1;
             if (width > bytes.Length - complete)
             {
                 break;
             }
             complete += width;
         }
-        return NativeTextEncoding.Create(resources.Source.Language).GetString(bytes[..complete]);
+        return NativeTextEncoding.Create(language).GetString(bytes[..complete]);
     }
 }

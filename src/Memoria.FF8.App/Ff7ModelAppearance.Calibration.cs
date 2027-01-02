@@ -25,7 +25,7 @@ internal sealed partial class Ff7ModelAppearance
     public static Ff7ModelAppearance CreateStandardFieldSquall(Ff7Installation installation, GameAssets assets)
     {
         Ff7FieldResources field = Ff7FieldResources.Load(installation, "md1stin");
-        using LgpArchive characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+        using LgpArchive characters = installation.OpenArchive(Ff7ResourceRole.CharacterArchive);
         Ff7FieldModelResources original = Ff7FieldModelResources.Load(characters, field.Models.Models[0]);
         ModelCatalogEntry entry = assets.GetFieldModelSource("bghall_1", 0);
         FieldModel target = assets.LoadFieldModelSource(entry);

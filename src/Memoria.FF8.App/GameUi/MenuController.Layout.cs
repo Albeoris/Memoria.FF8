@@ -71,6 +71,11 @@ public sealed partial class MenuController
         bool useModViewport = UsesSettingsWorkspace || modWorkspace || IsTurnOrderEditor || IsBestiaryEntry;
         UiViewportMode viewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : classicJunction || IsBattleLoadoutEditor || ScreenId == "magazine" ? UiViewportMode.Fit : PresentationProvider.ViewportMode;
         _view = new UiView(root) { ViewportMode = viewportMode, DesignWidth = classicJunction ? ClassicJunctionDesignWidth : modWorkspace ? Math.Min(1280, junctionViewportWidth) : useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = classicJunction ? ClassicJunctionDesignHeight : modWorkspace ? Math.Min(720, junctionViewportHeight) : useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
+        if (IsFf7PartyPage && PresentationProvider is ClassicMenuPresentation or VectorMenuPresentation)
+        {
+            _view.ViewportMode = UiViewportMode.Fit;
+            _view.DesignHeight = 720;
+        }
         _view.Resize(useModViewport ? junctionViewportWidth : _view.DesignWidth, useModViewport ? junctionViewportHeight : _view.DesignHeight);
         if (IsCatalogOverlayScreen)
         {
@@ -167,7 +172,7 @@ public sealed partial class MenuController
         }
         else if (CurrentScreen.Layout == MenuLayout.Main)
         {
-            container.Children.Add(BuildMain());
+            container.Children.Add(IsFf7PartyPage ? BuildFf7Main() : BuildMain());
         }
         else if (ScreenId.StartsWith("junction", StringComparison.Ordinal))
         {
@@ -244,7 +249,7 @@ public sealed partial class MenuController
         {
             bool card = ScreenId == "card-detail";
             var summary = Grid([1], [1, 5], 8);
-            Place(summary, Artwork(card ? UiImageKind.Card : UiImageKind.GuardianForcePortrait, card ? Card?.NativeId : GuardianForce?.NativeId), 0, 0);
+            Place(summary, Artwork(card ? UiImageKind.Card : UiImageKind.GuardianForcePortrait, card ? Card?.NativeId : GuardianForce?.PortraitId), 0, 0);
             Place(summary, Label(card ? Card?.Name ?? "--" : GuardianForce?.Name ?? "--", 28), 0, 1);
             Place(content, Panel(null, summary), 0);
         }
@@ -294,7 +299,7 @@ public sealed partial class MenuController
             button.Children.Add(tile);
             Place(tile, Label(entry.Label, 14), 0);
             bool guardianForce = CurrentScreen.Layout == MenuLayout.GuardianForceGrid;
-            int? nativeId = guardianForce ? Data.GuardianForces.FirstOrDefault(force => force.Id == entry.Id)?.NativeId : Data.Cards.FirstOrDefault(card => card.Id == entry.Id)?.NativeId;
+            int? nativeId = guardianForce ? Data.GuardianForces.FirstOrDefault(force => force.Id == entry.Id)?.PortraitId : Data.Cards.FirstOrDefault(card => card.Id == entry.Id)?.NativeId;
             Place(tile, Artwork(guardianForce ? UiImageKind.GuardianForcePortrait : UiImageKind.Card, nativeId), 1);
             string detail = CurrentScreen.Layout == MenuLayout.GuardianForceGrid ? FormatSystemText("ui.buildcollection.detail.lv.template", "Lv  {0}", Number(Data.GuardianForces.FirstOrDefault(force => force.Id == entry.Id)?.Level)) : FormatSystemText("ui.buildcollection.detail.x.template", "x{0}", (Data.Cards.FirstOrDefault(card => card.Id == entry.Id)?.Quantity.ToString() ?? "--"));
             Place(tile, Label(detail, 20), 2);
@@ -509,7 +514,7 @@ public sealed partial class MenuController
         {
             return new UiImageSource(UiImageKind.CharacterPortrait, characterNativeId);
         }
-        if (action.Kind is "junction-gf" or "select-gf" && Data.GuardianForces.FirstOrDefault(force => force.Id == action.SubjectId)?.NativeId is { } forceId)
+        if (action.Kind is "junction-gf" or "select-gf" && Data.GuardianForces.FirstOrDefault(force => force.Id == action.SubjectId)?.PortraitId is { } forceId)
         {
             return new UiImageSource(UiImageKind.GuardianForcePortrait, forceId);
         }

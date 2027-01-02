@@ -19,6 +19,10 @@ public static class NativeJunctionEdits
 {
     public static string Fingerprint(NativeCharacterVitals source)
     {
+        if (!source.Definitions.StatPolicies.IsDefaultOrEmpty)
+        {
+            return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Source = source, source.Definitions.StatPolicies })));
+        }
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(source)));
     }
 
@@ -68,7 +72,7 @@ public static class NativeJunctionEdits
             NativeCharacterJunction junction = next.Records[row].Junction;
             foreach (int gf in junction.GuardianForceAssignments)
             {
-                if ((next.GuardianForces[gf].Flags & 1) == 0 || !guardianForces.Add(gf))
+                if (!next.CanAssignGuardian(row, gf) || !guardianForces.Add(gf))
                 {
                     throw new InvalidOperationException("Junction edits require acquired GFs with unique ownership.");
                 }
@@ -141,7 +145,7 @@ public static class NativeJunctionEdits
         for (int slot = 0; slot < (command ? 3 : 4); slot++)
         {
             int ability = (byte)(packed >> (slot * 8));
-            if (ability != 0 && (slot >= capacity || !learned.Contains(ability) || (command ? !menu.IsEquippableCommand(ability) : !menu.IsEquippablePassive(ability)) || !used.Add(ability)))
+            if (ability != 0 && (slot >= capacity || !learned.Contains(ability) || (command ? !menu.IsEquippableCommand(ability) : !menu.IsEquippablePassive(ability)) || command && used.Any(previous => menu.MutuallyExclusiveCommands(ability, previous)) || !used.Add(ability)))
             {
                 throw new InvalidOperationException("Junction edits require distinct learned commands/passives within the final capacity.");
             }

@@ -12,7 +12,8 @@ public enum Ff7BattleTurnAdvanceBoundary
     LimitSelection,
     ActiveAction,
     PrimaryPresentation,
-    Stalled
+    Stalled,
+    PartyChange
 }
 
 public readonly record struct Ff7BattleTurnAdvanceResult(Ff7BattleTurnAdvanceBoundary Boundary, int AdvancedSteps = 0);
@@ -42,8 +43,9 @@ public sealed partial class Ff7BattleSession
         List<Action> guestReadinessPublications = [];
         Ff7BattleRng? supportRandom = automaticSupport is null ? null : new(kernel[2].Data.Span, random.Capture());
         Ff7BattleSession candidate = (Ff7BattleSession)MemberwiseClone();
-        // The clock replaces queue and guest state and writes only the physical actor array in place.
-        candidate.state = state with { Actors = (Ff7BattleActorState[])state.Actors.Clone() };
+        // A status tick can end a transformation and replace its model. The clock never
+        // resamples an existing joint buffer, so the two physical arrays suffice.
+        candidate.state = state with { Actors = (Ff7BattleActorState[])state.Actors.Clone(), ActorModels = (Ff7BattleActorModelState[])state.ActorModels.Clone() };
         return BoundedBattleAdvance.Run<Ff7BattleSession, Ff7BattleTurnAdvanceResult>(candidate, maxSteps,
             (next, step) =>
             {
@@ -109,11 +111,15 @@ public sealed partial class Ff7BattleSession
         {
             return Ff7BattleTurnAdvanceBoundary.LimitSelection;
         }
-        if (BeatRushSelecting)
+        if (PartyChangePending)
+        {
+            return Ff7BattleTurnAdvanceBoundary.PartyChange;
+        }
+        if (BeatRushSelecting || CaitSlotsSelecting)
         {
             return Ff7BattleTurnAdvanceBoundary.LimitSelection;
         }
-        if (state.Action is not null || HasReservedGuestDispatch)
+        if (state.Action is not null || state.PendingPartyRemoval != 0 || HasReservedGuestDispatch)
         {
             return Ff7BattleTurnAdvanceBoundary.ActiveAction;
         }

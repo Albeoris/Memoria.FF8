@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Memoria.FF7.Events;
+using Memoria.FF7.Resources;
 using Memoria.AutoPlay;
 
 namespace Memoria.FF7.Runtime;
@@ -12,7 +14,8 @@ namespace Memoria.FF7.Runtime;
 public enum SessionGame
 {
     Ff8,
-    Ff7
+    Ff7,
+    Ff9
 }
 
 public sealed record CharacterAppearanceMapping(SessionGame StoryGame, int StoryCharacter, SessionGame AppearanceGame, int AppearanceCharacter, string RigProfile);
@@ -20,11 +23,17 @@ public sealed record Ff7MixedCombatBinding(int StoryCharacter, int OriginCharact
 
 public sealed record Ff7SoundVoicePosition(int Channel, int SoundId, string Fingerprint, int SampleRate, int Channels, long PositionFrames, bool Loop, int LoopStartFrames, int LoopEndFrames, bool LoopStarted, int Pan, int Gain, int NativeVolume = 127, int NativeSampleRate = 0, int PrimaryFrequency = 0, int SecondaryFrequency = 0, double? LoopHandoffRemainingSeconds = null, long NativePanVersion = 0, int? SecondaryPan = null, long NativeFrequencyVersion = 0, long NativeGainVersion = 0)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExternalSample { get; init; }
     public double FractionalFrame { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Cached { get; init; }
 }
-public sealed record Ff7MusicVoicePosition(int Track, string Fingerprint, int SampleRate, int Channels, long PositionFrames, int LoopStartFrames, int LoopEndFrames, bool LoopStarted);
+public sealed record Ff7MusicVoicePosition(int Track, string Fingerprint, int SampleRate, int Channels, long PositionFrames, int LoopStartFrames, int LoopEndFrames, bool LoopStarted)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsStreaming { get; init; }
+}
 
 public sealed record Ff7AudioPresentationState
 {
@@ -57,7 +66,17 @@ public sealed record Ff7AudioPresentationState
         }
         if (Music is Ff7MusicVoicePosition music)
         {
-            ValidatePosition(music.Fingerprint, music.SampleRate, music.Channels, music.PositionFrames, music.LoopStartFrames, music.LoopEndFrames, music.LoopStarted);
+            if (music.IsStreaming)
+            {
+                if (music.Fingerprint is not { Length: 64 } || !music.Fingerprint.All(Uri.IsHexDigit) || music.SampleRate != 44100 || music.Channels != 2 || music.PositionFrames is < 0 or > long.MaxValue / 4 || music.LoopStartFrames != 0 || music.LoopEndFrames != 0 || music.LoopStarted)
+                {
+                    throw new InvalidDataException("FFVII saved streaming music cursor is corrupt.");
+                }
+            }
+            else
+            {
+                ValidatePosition(music.Fingerprint, music.SampleRate, music.Channels, music.PositionFrames, music.LoopStartFrames, music.LoopEndFrames, music.LoopStarted);
+            }
             if (music.Track is < 1 or > 98)
             {
                 throw new InvalidDataException("FFVII saved music presentation has an invalid track.");
@@ -83,6 +102,8 @@ public sealed record Ff7SessionSave
     public required string ResourceProfile { get; init; }
     public required string Language { get; init; }
     public required string FieldName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7ResourceContext? FieldResourceContext { get; init; }
     public long FieldGeneration { get; init; }
     public required Ff7Progress Progress { get; init; }
     public required FieldVmSnapshot Vm { get; init; }
@@ -138,7 +159,7 @@ public sealed record Ff7SessionSave
         {
             throw new InvalidDataException("The FFVII submarine snapshot requires its actual unfinished native departure and mission parameter.");
         }
-        if (Condor is { } condor && (Process.GlobalCommand != Ff7GlobalCommand.Minigame || Process.GlobalRequestId != condor.Request.Id || condor.Request.Command is not FieldMinigameCommand { Game: 3 } || Vm.PendingRequests?.Contains(condor.Request) != true || condor.Attack != Vm.PersistentVariables[0xA9] || condor.Funds != Progress.Gil))
+        if (Condor is { } condor && (Process.GlobalCommand != Ff7GlobalCommand.Minigame || Process.GlobalRequestId != condor.Request.Id || condor.Request.Command is not FieldMinigameCommand { Game: 3 } || Vm.PendingRequests?.Contains(condor.Request) != true || condor.Attack != Ff7CondorRuntime.AttackIndex(Vm.PersistentVariables[0xA9]) || (ulong)condor.Funds + condor.Spent != Progress.Gil))
         {
             throw new InvalidDataException("The FFVII Condor snapshot requires its actual unfinished field departure and native parameters.");
         }
@@ -235,12 +256,48 @@ public sealed record CombinedSessionSave
     public string? Ff8PayloadFormat { get; init; }
     public Ff7SessionSave? Ff7 { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? Ff9Payload { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ImportedSource { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? TurnBasedBattle { get; init; }
     public CharacterAppearanceMapping[] Mappings { get; init; } = [];
+
+    public CharacterAppearanceMapping[] MappingsFor(SessionGame host, SessionGame? origin = null)
+    {
+        if (Mappings.Length == 0 || Array.TrueForAll(Mappings, Matches))
+        {
+            return Mappings;
+        }
+        return Array.FindAll(Mappings, Matches);
+
+        bool Matches(CharacterAppearanceMapping mapping) => mapping.StoryGame == host && (origin is null || mapping.AppearanceGame == origin);
+    }
+
+    [JsonIgnore]
+    public CharacterAppearanceMapping[] Ff8GuestsInFf7 => MappingsFor(SessionGame.Ff7, SessionGame.Ff8);
+
+    public bool HasWorld(SessionGame game) => game switch
+    {
+        SessionGame.Ff7 => Ff7 is not null,
+        SessionGame.Ff8 => Ff8Payload is { Length: > 0 },
+        SessionGame.Ff9 => Ff9Payload is { Length: > 0 },
+        _ => false
+    };
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<int, string>? CharacterNameOverrides { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<int, string>? Ff8CharacterNameOverrides { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<int, string>? Ff9CharacterNameOverrides { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7GuestBattleSettlementReceipt[]? GuestBattleSettlements { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<int, decimal>? GuestExperienceRemainders { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<int, decimal>? GuardianExperienceRemainders { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<string, decimal>? AdditionalGuardianExperienceRemainders { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7MixedCombatBinding? MixedCombat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -250,9 +307,21 @@ public sealed record CombinedSessionSave
 
     public IReadOnlyList<Ff7MixedCombatBinding> GetMixedCombatBindings() => MixedCombatBindings ?? (MixedCombat is { } binding ? [binding] : []);
 
+    public string? CharacterNameOverride(SessionGame host, int storyCharacter) => host switch
+    {
+        SessionGame.Ff7 => CharacterNameOverrides?.GetValueOrDefault(storyCharacter),
+        SessionGame.Ff8 => Ff8CharacterNameOverrides?.GetValueOrDefault(storyCharacter),
+        SessionGame.Ff9 => Ff9CharacterNameOverrides?.GetValueOrDefault(storyCharacter),
+        _ => throw new ArgumentOutOfRangeException(nameof(host))
+    };
+
     public void ValidateCharacterNameOverrides()
     {
-        if (CharacterNameOverrides?.Any(pair => pair.Key is < 0 or > 8 || string.IsNullOrWhiteSpace(pair.Value) || pair.Value != pair.Value.Trim() || pair.Value.Any(char.IsControl) || System.Globalization.StringInfo.ParseCombiningCharacters(pair.Value).Length > 20) == true)
+        static bool Invalid(Dictionary<int, string>? names, SessionGame host)
+        {
+            return names?.Any(pair => (uint)pair.Key >= WorldRoster.Count(host) || string.IsNullOrWhiteSpace(pair.Value) || pair.Value != pair.Value.Trim() || pair.Value.Any(char.IsControl) || System.Globalization.StringInfo.ParseCombiningCharacters(pair.Value).Length > 20) == true;
+        }
+        if (Invalid(CharacterNameOverrides, SessionGame.Ff7) || Invalid(Ff8CharacterNameOverrides, SessionGame.Ff8) || Invalid(Ff9CharacterNameOverrides, SessionGame.Ff9))
         {
             throw new InvalidDataException("Crossover character presentation names require supported story identities and one through twenty text elements.");
         }
@@ -264,19 +333,25 @@ public sealed record CombinedSessionSave
         {
             throw new InvalidDataException("Invalid FFVII enemy integration preference.");
         }
-        if (Format != FormatIdentifier || Version != 1 || !Enum.IsDefined(ActiveGame) || Mappings is null)
+        if (Format != FormatIdentifier || Version is not (1 or 2) || !Enum.IsDefined(ActiveGame) || Mappings is null)
         {
             throw new InvalidDataException("Unsupported crossover save envelope.");
         }
-        if (ActiveGame == SessionGame.Ff7 && Ff7 is null || ActiveGame == SessionGame.Ff8 && Ff8Payload is not { Length: > 0 } || Ff8Payload is not null && string.IsNullOrWhiteSpace(Ff8PayloadFormat))
+        if (!HasWorld(ActiveGame) || Ff9Payload is { Length: 0 } || Ff8Payload is { Length: 0 } || Ff8Payload is not null && string.IsNullOrWhiteSpace(Ff8PayloadFormat))
         {
             throw new InvalidDataException("The active game or stored FFVIII codec is missing from the crossover save.");
         }
-        if (Mappings.Select(mapping => (mapping.StoryGame, mapping.StoryCharacter)).Distinct().Count() != Mappings.Length || Mappings.Any(mapping => mapping.StoryGame != SessionGame.Ff7 || mapping.StoryCharacter is < 0 or > 8 || mapping.AppearanceGame != SessionGame.Ff8 || mapping.AppearanceCharacter is < 0 or > 10 || string.IsNullOrWhiteSpace(mapping.RigProfile)))
-        {
-            throw new NotSupportedException("The appearance mapping requires a supported character identity and explicit rig profile.");
-        }
+        WorldRoster.Validate(Mappings, allowLegacyDuplicates: Version == 1);
         ValidateCharacterNameOverrides();
+        if (GuestExperienceRemainders?.Any(pair => pair.Key is < 0 or > 10 || pair.Value is <= 0 or >= 1) == true)
+        {
+            throw new InvalidDataException("A guest experience remainder must be a fraction of one point for an FFVIII character.");
+        }
+        if (GuardianExperienceRemainders?.Any(pair => pair.Key is < 0 or > 15 || pair.Value is <= 0 or >= 1) == true ||
+            AdditionalGuardianExperienceRemainders?.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value is <= 0 or >= 1) == true)
+        {
+            throw new InvalidDataException("A Guardian Force experience remainder must be a fraction of one point for an FFVIII Guardian Force.");
+        }
         IReadOnlyList<Ff7MixedCombatBinding> mixed = GetMixedCombatBindings();
         if (MixedCombatBindings is not null && (MixedCombat is not null || MixedCombatBindings.Length is < 2 or > 3)
             || mixed.Count > 0 && (Ff8Payload is not { Length: > 0 } || mixed.Any(binding => binding is not { StoryCharacter: >= 0 and <= 8, OriginCharacter: >= 0 and <= 10, RulesVersion: 1 })
@@ -449,6 +524,11 @@ public static class CombinedSessionCodec
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(save);
+        if (save.Version == 1 && (save.Ff9Payload != null || save.ImportedSource || save.Mappings?.Any(mapping => mapping != null && (mapping.StoryGame != SessionGame.Ff7 || mapping.AppearanceGame != SessionGame.Ff8)) == true))
+        {
+            // Older readers must not silently discard a world when they resave the active game.
+            save = save with { Version = 2 };
+        }
         save.Validate();
         Ff7PackedAutoplayHistory? history = Ff7PackedAutoplayHistory.Capture(save.Ff7?.AutoPlay);
         byte[] payload = history is null ? JsonSerializer.SerializeToUtf8Bytes(save, Options) : JsonSerializer.SerializeToUtf8Bytes(new PackedSave(save, history), PackedOptions);

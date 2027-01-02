@@ -87,6 +87,39 @@ public sealed class NativeMenuDataReaderTests
     }
 
     [Theory]
+    [InlineData(202, 256, 201, true)]
+    [InlineData(256, 256, 255, true)]
+    [InlineData(201, 256, 201, false)]
+    [InlineData(256, 201, 201, false)]
+    [InlineData(199, 199, 199, false)]
+    public void WeaponMaterialsRequireBothSelectedKernelAndMenuRows(int kernelItems, int menuItems, byte material, bool valid)
+    {
+        const int directorySize = 4 + 56 * 4;
+        byte[] kernel = new byte[directorySize + (kernelItems - NativeShopDefinitionReader.FirstFieldItemId) * 4];
+        BinaryPrimitives.WriteInt32LittleEndian(kernel, 56);
+        for (int section = 0; section < 56; section++)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(kernel.AsSpan(4 + 4 * section), section <= 8 ? directorySize : kernel.Length);
+        }
+        using InMemoryResourceSource source = new(new("fixture", GameDataEdition.Classic, []));
+        source.Set(new ResourceKey("main/kernel.bin"), kernel, "bin");
+        source.Set(new ResourceKey("menu/mitem.bin"), new byte[menuItems * 4], "bin");
+        byte[] recipes = new byte[33 * 12];
+        recipes[20 * 12 + 6] = material;
+        recipes[20 * 12 + 7] = 1;
+        EncodedResource selected = new(new ResourceKey("menu/mwepon.bin"), "bin", 1, "fixture", recipes);
+        using NativeDataResourceValidator validator = new(new ResourceService(source));
+        if (valid)
+        {
+            validator.Validate(selected.Content, null);
+        }
+        else
+        {
+            Assert.Throws<InvalidDataException>(() => validator.Validate(selected.Content, null));
+        }
+    }
+
+    [Theory]
     [InlineData("menu-data-a")]
     [InlineData("menu-data-b")]
     [InlineData("menu-data-c")]

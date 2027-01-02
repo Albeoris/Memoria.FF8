@@ -1,0 +1,36 @@
+id	en	fr	de	it	es	ja	ru
+crossworld.inventory.Recovery	Heal another guest	Soigner un autre invité	Anderen Gast heilen	Cura un altro ospite	Curar a otro invitado	別のゲストを回復	Помочь другому гостю
+crossworld.inventory.all	All guests	Tous les invités	Alle Gäste	Tutti gli ospiti	Todos los invitados	ゲスト全員	Все гости
+crossworld.inventory.Items	Items	Objets	Objekte	Oggetti	Objetos	アイテム	Предметы
+crossworld.inventory.Magic	Magic	Magie	Magie	Magie	Magia	まほう	Магия
+crossworld.inventory.Equipment	Equipment	Équipement	Ausrüstung	Equipaggiamento	Equipo	そうび	Экипировка
+crossworld.inventory.Materia	Materia	Matérias	Materia	Materia	Materia	マテリア	Материя
+crossworld.inventory.Support	Support abilities	Compétences de soutien	Hilfs-Abilities	Abilità di supporto	Habilidades de apoyo	サポートアビリティ	Вспомогательные способности
+crossworld.inventory.GuardianForces	Guardian Forces	G-Forces	Guardian Forces	Guardian Force	Guardian Forces	G.F.	Стражи
+crossworld.inventory.Junctions	Junctions	Associations	Kopplungen	Junction	Enlaces	ジャンクション	Привязки магии
+crossworld.inventory.Commands	Commands	Commandes	Befehle	Comandi	Comandos	コマンド	Команды
+crossworld.inventory.Abilities	Abilities	Capacités	Abilities	Abilità	Habilidades	アビリティ	Способности
+crossworld.inventory.Row	Row	Rang	Reihe	Fila	Fila	隊列	Ряд
+crossworld.inventory.Accessory	Accessory	Accessoire	Accessoire	Accessorio	Accesorio	アクセサリ	Аксессуар
+crossworld.inventory.Weapon	Weapon	Arme	Waffe	Arma	Arma	武器	Оружие
+crossworld.inventory.Armor	Armor	Armure	Rüstung	Armatura	Armadura	防具	Броня
+crossworld.inventory.Attack	Attack	Attaque	Angriff	Attacco	Ataque	攻撃	Атака
+crossworld.inventory.Defense	Defense	Défense	Abwehr	Difesa	Defensa	防御	Защита
+crossworld.inventory.auto	Auto	Auto	Auto	Auto	Auto	おまかせ	Авто
+crossworld.inventory.arms	Arms	Bras	Arme	Braccia	Brazos	腕	Руки
+crossworld.inventory.front	Front	Avant	Vorne	Davanti	Delante	前列	Передний
+crossworld.inventory.back	Back	Arrière	Hinten	Dietro	Detrás	後列	Задний
+crossworld.inventory.head	Head	Tête	Kopf	Testa	Cabeza	頭	Голова
+crossworld.inventory.missing	Choose a guest first.	Choisissez d’abord un invité.	Wähle zuerst einen Gast.	Scegli prima un ospite.	Elige primero a un invitado.	先にゲストを選んでください。	Сначала выберите гостя.
+crossworld.inventory.unavailable	Unavailable for this character.	Indisponible pour ce personnage.	Für diesen Charakter nicht verfügbar.	Non disponibile per questo personaggio.	No disponible para este personaje.	このキャラクターは使用できません。	Недоступно этому персонажу.
+crossworld.inventory.locked	The home party menu is unavailable at this point.	Le menu du groupe est bloqué dans le monde d’origine.	Das Gruppenmenü der Heimatwelt ist derzeit gesperrt.	Il menu del gruppo nel mondo di origine è bloccato.	El menú del grupo está bloqueado en el mundo de origen.	元の世界では今メニューを開けません。	Сейчас в родном мире гостя нельзя открыть меню группы.
+crossworld.inventory.stale	The inventory has changed. Open it again.	L’inventaire a changé. Rouvrez-le.	Inventar geändert. Öffne es erneut.	L’inventario è cambiato. Riaprilo.	El inventario ha cambiado. Vuelve a abrirlo.	持ち物が変わりました。開き直してください。	Инвентарь изменился. Откройте его заново.
+crossworld.inventory.saved	Updated in this draft. Choose Apply to keep the changes.	Sélectionnez Appliquer pour garder les modifications.	Zum Speichern der Änderungen „Übernehmen“ wählen.	Seleziona Applica per mantenere le modifiche.	Elige Aplicar para conservar los cambios.	変更を保存するには「適用」を選んでください。	Чтобы сохранить изменения, выберите «Применить».
+crossworld.inventory.choose	Choose a guest	Choisir un invité	Gast wählen	Scegli un ospite	Elige un invitado	ゲストを選ぶ	Выберите гостя
+crossworld.inventory.empty	No available choices.	Aucun choix disponible.	Keine Auswahl verfügbar.	Nessuna opzione disponibile.	No hay opciones disponibles.	選択できる項目がありません。	Нет доступных вариантов.
+crossworld.inventory.remove	Remove	Retirer	Entfernen	Rimuovi	Quitar	はずす	Снять
+crossworld.inventory.confirm	Confirm change	Confirmer	Bestätigen	Conferma	Confirmar	決定	Подтвердить
+crossworld.inventory.cancel	Cancel	Annuler	Abbrechen	Annulla	Cancelar	キャンセル	Отмена
+crossworld.inventory.link	Junction	Associer	Koppeln	Associa	Enlazar	ジャンクション	Привязать
+crossworld.inventory.learn	Learn	Apprendre	Lernen	Impara	Aprender	おぼえる	Изучать
+crossworld.inventory.help	Choose an entry. Cancel to go back. Changes are kept when you apply the party.	Choisissez une entrée. Annulez pour revenir. Appliquez le groupe pour conserver les modifications.	Wähle einen Eintrag. Mit Abbrechen gehst du zurück. Übernimm die Gruppe, um Änderungen zu speichern.	Scegli una voce. Annulla per tornare indietro. Applica il gruppo per mantenere le modifiche.	Elige una opción. Cancela para volver. Aplica el grupo para conservar los cambios.	項目を選んでください。キャンセルで戻ります。パーティを適用すると変更が保存されます。	Выберите действие. «Отмена» вернёт на шаг назад. Изменения сохранятся при применении группы.

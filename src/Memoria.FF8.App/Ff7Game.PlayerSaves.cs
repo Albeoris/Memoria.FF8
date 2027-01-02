@@ -19,12 +19,12 @@ internal sealed partial class Ff7Game
     private bool previousSaveMousePressed;
     private bool choosingOriginalSaveDirectory;
 
-    private string Ff7SaveBankPreferencesPath => Path.Combine(new GlobalSettingsPaths(isolatedDirectory: launchOptions?.SettingsDirectory).DirectoryPath, "ff7-save-banks.json");
+    private string Ff7SaveBankPreferencesPath => Path.Combine(new GlobalSettingsPaths(isolatedDirectory: launchOptions.SettingsDirectory).DirectoryPath, "ff7-save-banks.json");
 
     private void InitializePlayerSaves()
     {
         string? originalDirectory = null;
-        bool useOriginalSaveBanks = launchOptions?.ControlExclusive != true && ApplicationPaths.Current.RecompLauncherData is null;
+        bool useOriginalSaveBanks = !launchOptions.ControlExclusive && ApplicationPaths.Current.RecompLauncherData is null;
         try
         {
             if (useOriginalSaveBanks && File.Exists(Ff7SaveBankPreferencesPath))
@@ -40,7 +40,7 @@ internal sealed partial class Ff7Game
         {
             scene.ShowNotice(exception.Message);
         }
-        playerSaves = new PlayerSaveStore(savePath, directory: launchOptions?.IsolatedPlayerSaveDirectory, originalDirectory: originalDirectory, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: installation.RootDirectory, game: SessionGame.Ff7, ff7ResourceLanguage: installation.Language);
+        playerSaves = new PlayerSaveStore(savePath, directory: launchOptions.IsolatedPlayerSaveDirectory, originalDirectory: originalDirectory, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: installation.RootDirectory, game: SessionGame.Ff7, ff7ResourceLanguage: installation.Language) { ResolveFf7Installation = () => installation };
         playerSaves.SetQuickSaveCount(scene.PresentationPreferences.QuickSaveCount);
         scene.ConfigureQuickSaveRetention(playerSaves.PreviewQuickSaveCount, (count, confirmedRemovalCount) =>
             playerSaves.CommitQuickSaveCount(count, confirmedRemovalCount, () => scene.PersistQuickSaveRetention(count)));
@@ -122,7 +122,7 @@ internal sealed partial class Ff7Game
     private void LoadPlayerSlot(int slot)
     {
         CombinedSessionSave saved = playerSaves.LoadFf7(slot);
-        RestoreStandalone(scene.RetainDormantWorld(saved));
+        RestoreStandalone(saved);
     }
 
     private bool EnsureOriginalPlayerSaveBank(int bank)
@@ -185,17 +185,7 @@ internal sealed partial class Ff7Game
             return;
         }
         UiPreferences preferences = scene.PresentationPreferences;
-        float scale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
-        PlayerSaveView.ConfigureTextScale(saveMenu, scale);
-        string key = string.Join("|", scale, preferences.UiFontFamily, preferences.MenuPresentation, saveMenu.Mode, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.TransferSource, saveMenu.Message, string.Join(";", saveMenu.VisibleEntries), keyboard.Profile.GetHashCode(), keyboard.ControllerPresentation, keyboard.LastInputDevice);
-        if (playerSaveView is null || playerSaveViewKey != key)
-        {
-            string transfer = $"{keyboard.BindingPrompt(ControlAction.Card)}: Transfer";
-            string navigation = $"{keyboard.BindingPrompt(ControlAction.MoveLeft)} / {keyboard.BindingPrompt(ControlAction.MoveRight)}: Bank    {keyboard.BindingPrompt(ControlAction.UiPageUp)} / {keyboard.BindingPrompt(ControlAction.UiPageDown)}: Page";
-            playerSaveView = PlayerSaveView.Build(saveMenu, transfer, navigation, keyboard.BindingPrompt(ControlAction.Confirm), keyboard.BindingPrompt(ControlAction.Cancel), scale);
-            playerSaveView.ViewportMode = preferences.MenuPresentation == MenuPresentation.Vector ? UiViewportMode.Expand : UiViewportMode.Fit;
-            playerSaveViewKey = key;
-        }
+        playerSaveView = PlayerSaveView.ForHost(saveMenu, preferences, keyboard, playerSaveView, ref playerSaveViewKey);
         scene.DrawPlayerSaveView(playerSaveView, batch, bounds, gameTime);
     }
 
@@ -204,21 +194,6 @@ internal sealed partial class Ff7Game
 
 internal sealed partial class Ff7Scene
 {
-    internal CombinedSessionSave RetainDormantWorld(CombinedSessionSave saved)
-    {
-        if (saved.Ff8Payload is { Length: > 0 } || !suspendedGuests.HasPayload)
-        {
-            return saved;
-        }
-        return suspendedGuests.Capture(saved with
-        {
-            Mappings = envelope.Mappings,
-            CharacterNameOverrides = envelope.CharacterNameOverrides,
-            TurnBasedBattle = envelope.TurnBasedBattle,
-            EnemyIntegration = envelope.EnemyIntegration
-        });
-    }
-
     internal void DrawPlayerSaveView(UiView view, SpriteBatch batch, Rectangle bounds, GameTime gameTime)
     {
         ownedDialogueText?.BeginFrame();
@@ -228,7 +203,7 @@ internal sealed partial class Ff7Scene
         {
             batch.Draw(pixel, bounds, Color.Black);
             view.Resize(bounds.Width, bounds.Height);
-            view.Draw(dialogueCanvas ?? throw new InvalidOperationException("FFVII saves require the shared presentation context."), SharedTheme());
+            view.Draw(dialogueCanvas ?? throw new InvalidOperationException("FFVII saves require the shared presentation context."), Ff7MenuTheme());
         }
         finally
         {

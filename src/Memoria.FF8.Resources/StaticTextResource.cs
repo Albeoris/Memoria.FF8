@@ -5,6 +5,7 @@ namespace Memoria.FF8.Resources;
 /// <summary>A complete indexed text table in the current resource publication.</summary>
 public sealed record StaticTextResource(ResourceKey Key, ImmutableArray<string> Texts, string PackageId, string RelativePath)
 {
+    public static ResourceKey NewGameNames { get; } = new("text/exe/new_game_names");
     public static ResourceKey CardNames { get; } = new("text/exe/card_names");
     public static ResourceKey BattleScans { get; } = new("text/exe/battle_scans");
     public static ResourceKey CardTexts { get; } = new("text/exe/card_texts");

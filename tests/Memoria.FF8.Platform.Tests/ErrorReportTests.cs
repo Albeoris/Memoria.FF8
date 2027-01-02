@@ -7,19 +7,7 @@ namespace Memoria.FF8.Platform.Tests;
 
 public sealed class ErrorReportTests : IDisposable
 {
-    private readonly string root = Path.Combine(GetPhysicalTempDirectory(), "memoria-report-tests-" + Guid.NewGuid().ToString("N"));
-
-    private static string GetPhysicalTempDirectory()
-    {
-        string temporaryDirectory = Path.GetFullPath(Path.GetTempPath());
-        string physicalDirectory = Path.GetPathRoot(temporaryDirectory)!;
-        foreach (string component in temporaryDirectory[physicalDirectory.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            DirectoryInfo directory = new(Path.Combine(physicalDirectory, component));
-            physicalDirectory = directory.ResolveLinkTarget(true)?.FullName ?? directory.FullName;
-        }
-        return physicalDirectory;
-    }
+    private readonly string root = Path.Combine(TestResources.GetPhysicalTempDirectory(), "memoria-report-tests-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public async Task PerformanceReportPackagesTheRecordedCsvAndPrefillsAPublicDraft()

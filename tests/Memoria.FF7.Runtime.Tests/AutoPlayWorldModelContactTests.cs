@@ -17,6 +17,7 @@ internal static class AutoPlayWorldModelContactTests
             return;
         }
         Ff7Installation installation = Ff7Installation.Discover(root);
+        CheckPolicyDisposal(installation);
         using Ff7WorldRuntime world = new(installation, new byte[1280], 0, [0, 1, 2]);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         void Set(string name, object? value)
@@ -53,14 +54,14 @@ internal static class AutoPlayWorldModelContactTests
         List<Ff7WorldModelDispatchObservation> observed = [];
         world.NativeModelDispatched += observed.Add;
         Ff7AutoPlayWorldMovementPreview preview = world.PreviewAutoPlayInput(default);
-        Check(preview is { Supported: true, RequiresVmPhase: true, ModelBoundaries.Length: 1 } && preview.ModelBoundaries[0] == new Ff7AutoPlayWorldModelBoundary(6, 3), "The collision preview must identify event 3 only for the contacting enabled model.");
+        Check(preview is { Supported: true, RequiresVmPhase: true, ModelBoundaries: [{ Model: 6, Event: 3, Inert: true }] }, "Passive contact must identify only the buggy and mark its absent event 3 handler as inert.");
         Check(world.PreviewAutoPlayInput(new(Held: 32)).ModelBoundaries?.Single() == new Ff7AutoPlayWorldModelBoundary(6, 4), "Held Confirm must select native event 4.");
         Check(before == JsonSerializer.Serialize(world.Process) && observed.Count == 0, "Contact previews must preserve authoritative state and never dispatch the VM.");
         Contact();
         WorldProgram program = new(world.Resources.ReadEvents());
         int entry = program.Find(0x4603);
         Ff7WorldModelDispatchObservation dispatch = observed.Single(item => item.Model == 6);
-        Check(dispatch.Event == 3 && dispatch.Accepted == (entry != 0) && dispatch.Entry == entry && dispatch.CallDepth == 0, "Native event 3 admission must match the original model header, including an absent contact callback.");
+        Check(entry == 0 && dispatch is { Event: 3, Accepted: false, Entry: 0, CallDepth: 0 }, "The original buggy has no passive contact handler and must not dispatch event 3.");
         entities[0] = entities[0] with { ContactModel = 3 };
         world.ModelScriptCompleted(0);
         Check(observed.Single(item => item.Model == 3).Accepted == false, "A retained disabled native contact must preserve its no-op dispatch behavior.");
@@ -110,6 +111,30 @@ internal static class AutoPlayWorldModelContactTests
         CheckOriginalFixture(installation);
     }
 
+    private static void CheckPolicyDisposal(Ff7Installation installation)
+    {
+        using Ff7Session session = Ff7Session.NewGame(installation);
+        Ff7WorldRuntime world = new(installation, new byte[1280], 0, [0, 1, 2]);
+        typeof(Ff7Session).GetProperty(nameof(Ff7Session.World))!.SetValue(session, world);
+        using Ff7AutoPlayPolicy first = new(session, (_, _) => throw new InvalidOperationException("Unexpected world choice."));
+        Check(SubscriptionCount(first) == 4, "The active policy must observe all four native world event sources.");
+        first.Dispose();
+        using Ff7AutoPlayPolicy replacement = new(session, (_, _) => throw new InvalidOperationException("Unexpected world choice."));
+        first.Dispose();
+        Check(SubscriptionCount(first) == 0 && SubscriptionCount(replacement) == 4, "Replacing autoplay must retire every disposed observer without detaching the new policy.");
+
+        int SubscriptionCount(Ff7AutoPlayPolicy policy)
+        {
+            return Count(world, nameof(world.NativeMeshDispatched)) + Count(world, nameof(world.NativeModelDispatched)) + Count(world.Machine, nameof(world.Machine.ScriptDispatched)) + Count(world, nameof(world.NativeHostOperationObserved));
+
+            int Count(object source, string eventName)
+            {
+                Delegate? handlers = (Delegate?)source.GetType().GetField(eventName, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(source);
+                return handlers?.GetInvocationList().Count(handler => ReferenceEquals(handler.Target, policy)) ?? 0;
+            }
+        }
+    }
+
     private static void CheckOriginalFixture(Ff7Installation installation)
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF7_WORLD_MODEL_SAVE");
@@ -123,6 +148,18 @@ internal static class AutoPlayWorldModelContactTests
         using Ff7Session session = Ff7Session.Restore(installation, CombinedSessionCodec.Read(stream).Ff7!);
         Ff7WorldRuntime world = session.World ?? throw new InvalidOperationException("The selected fixture has no world allocation.");
         string before = JsonSerializer.Serialize(session.Capture());
+        Ff7AutoPlayWorldMovementState source = world.CaptureAutoPlayMovementState();
+        if (source.Player.TerrainResolved && !Ff7WorldRuntime.IsAutoPlayAircraft(source.Player))
+        {
+            Ff7AutoPlayWorldMovementState legacy = source with { Input = source.Input with { GroundTriangle = null } };
+            Ff7WorldTerrainReference? sampled = world.ReadAutoPlayTerrain(source.Player.X, source.Player.Z, source.Player)?.Triangle;
+            Check(sampled is not null && world.ReadAutoPlayAdviceGround(legacy) == sampled, "A continuation missing its ground triangle must recover terrain advice from its saved position and collision cache.");
+            if (source.Input.GroundTriangle is null)
+            {
+                Ff7AutoPlayWorldModelScriptObservation target = world.ReadAutoPlayModelFrontiers().First(item => item.Complete);
+                Check(world.ReadAutoPlayModelNavigationGuide(target, maximumNodes: 1).Expanded == 1, "The model guide did not begin its search on the recovered terrain.");
+            }
+        }
         Ff7AutoPlayWorldMovementPreview preview = world.PreviewAutoPlayInput(default);
         Check(preview.Supported && before == JsonSerializer.Serialize(session.Capture()), "An original contact preview must be supported and read-only.");
         List<Ff7WorldModelDispatchObservation> observed = [];

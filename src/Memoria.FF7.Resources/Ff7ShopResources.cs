@@ -18,16 +18,18 @@ public sealed class Ff7ShopResources
     private readonly byte[] definitions;
     private readonly uint[] prices;
     private readonly ushort[] itemRestrictions;
+    private readonly ushort[] itemNameRanks;
     private readonly Ff7KernelTextResources items;
     private readonly IReadOnlyList<string> materiaNames;
     private readonly IReadOnlyList<string> materiaDescriptions;
     private readonly byte[] materiaFlags;
 
-    private Ff7ShopResources(byte[] definitions, uint[] prices, ushort[] itemRestrictions, Ff7KernelTextResources items, IReadOnlyList<string> materiaNames, IReadOnlyList<string> materiaDescriptions, byte[] materiaFlags)
+    private Ff7ShopResources(byte[] definitions, uint[] prices, ushort[] itemRestrictions, ushort[] itemNameRanks, Ff7KernelTextResources items, IReadOnlyList<string> materiaNames, IReadOnlyList<string> materiaDescriptions, byte[] materiaFlags)
     {
         this.definitions = definitions;
         this.prices = prices;
         this.itemRestrictions = itemRestrictions;
+        this.itemNameRanks = itemNameRanks;
         this.items = items;
         this.materiaNames = materiaNames;
         this.materiaDescriptions = materiaDescriptions;
@@ -57,7 +59,7 @@ public sealed class Ff7ShopResources
         {
             materiaFlags[id] = (byte)((native.MateriaClasses[kernel[8].Data.Span[id * 20 + 13] & 15] == 10 ? 1 : 0) | (id == 44 ? 2 : 0));
         }
-        return new(native.Definitions, native.Prices, restrictions, Ff7KernelTextResources.Load(installation), text.MateriaNames, text.MateriaDescriptions, materiaFlags);
+        return new(native.Definitions, native.Prices, restrictions, native.ItemNameRanks, Ff7KernelTextResources.Load(installation), text.MateriaNames, text.MateriaDescriptions, materiaFlags);
     }
 
     public Ff7ShopDefinition Get(int shopId)
@@ -97,13 +99,23 @@ public sealed class Ff7ShopResources
         return new(shopId, unchecked((sbyte)row[0]), unchecked((sbyte)row[1]), stock.AsReadOnly());
     }
 
-    public Ff7ShopStockEntry DescribeItem(int itemId)
+    public ushort GetItemRestrictions(int itemId) => itemRestrictions[ItemIndex(itemId)];
+
+    public ushort GetItemNameRank(int itemId) => itemNameRanks[ItemIndex(itemId)];
+
+    private static int ItemIndex(int itemId)
     {
         if (itemId is < 0 or >= 320)
         {
-            throw new NotSupportedException("The native shop item has no supported original item namespace entry.");
+            throw new NotSupportedException("The native item has no supported original item namespace entry.");
         }
-        return new(-1, Ff7ShopStockKind.Item, itemId, items.ItemNames[itemId], items.ItemDescriptions[itemId], prices[itemId], (itemRestrictions[itemId] & 1) == 0);
+        return itemId;
+    }
+
+    public Ff7ShopStockEntry DescribeItem(int itemId)
+    {
+        bool canSell = (GetItemRestrictions(itemId) & 1) == 0;
+        return new(-1, Ff7ShopStockKind.Item, itemId, items.ItemNames[itemId], items.ItemDescriptions[itemId], prices[itemId], canSell);
     }
 
     public Ff7ShopStockEntry DescribeMateria(int materiaId)

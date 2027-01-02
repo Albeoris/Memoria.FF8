@@ -18,9 +18,39 @@ namespace Memoria.FF8;
 internal sealed record Ff7MovieSource(string Path, MovieInformation Information, int NativeFrameCount, double LogicalFramesPerSecond, Func<int, PcMovieCamera?>? CameraAtFrame = null, Action<int, long>? PublishCameraFrame = null)
 {
     public int CameraRecordCount { get; init; }
+    public string? ExternalAudioPath { get; init; }
+    public MovieAudioOverlay? Voice { get; init; }
     public Func<int, long, PcMovieCamera?>? SnapshotCameraFrame { get; init; }
 
+    // FFNx starts the independent _va layer at three times the movie master gain.
+    public static MovieAudioOverlay? VoiceLayer(Ff7MovieResources resource) => resource.ExternalVoicePath is { } path ? new(path, 3) : null;
+
     public MovieInformation NativeInformation => new(Information.Width, Information.Height, LogicalFramesPerSecond, NativeFrameCount / LogicalFramesPerSecond, NativeFrameCount);
+
+    internal static (int Count, double Rate) ReadTimeline(MovieInformation information, bool replacement, int cameraCount)
+    {
+        if (!replacement || information.FramesPerSecond is 15 or 30)
+        {
+            return (ReadNativeFrameCount(information), 15);
+        }
+        int images = information.FrameCount;
+        double fps = information.FramesPerSecond;
+        if (images < 1 || !double.IsFinite(fps) || fps <= 0)
+        {
+            throw new NotSupportedException("A replacement movie requires a positive frame rate and an exact image count.");
+        }
+        // A retimed clip may preserve one or two encoded images for each logical camera sample.
+        // Keep those indices, including a final partial pair, when seeking or restoring a movie.
+        if (cameraCount == images)
+        {
+            return (cameraCount, fps);
+        }
+        if (cameraCount == (images - 1) / 2 + 1)
+        {
+            return (cameraCount, fps / 2);
+        }
+        return (checked((int)Math.Ceiling(images * 15d / fps)), 15);
+    }
 
     internal static int ReadNativeFrameCount(MovieInformation information)
     {
@@ -41,11 +71,15 @@ internal sealed partial class Ff7Scene : IDisposable
     private readonly bool audioEnabled;
     private readonly PcmAudioOutput audioOutput;
     private readonly bool ownsAudioOutput;
-    private readonly Ff7Installation installation;
+    private Ff7Installation installation;
     private readonly string mediaToolsDirectory;
     private readonly Ff7ProjectionDepth projection;
     private readonly Func<int, Ff7MovieSource>? resolveMovie;
     private IFf7ActorAppearance? appearance;
+    private readonly LaunchOptions? appearanceOptions;
+    private CrossoverAppearance? crossoverAppearance;
+
+    private IFf7ActorAppearance? FieldAppearance => crossoverAppearance?.ForFf7Field(appearance) ?? appearance;
     private readonly Ff7FontRenderer font;
     private readonly Texture2D pixel;
     private TitleSceneRenderer? titleBackground;
@@ -56,6 +90,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private CrossoverSuspendedGuestState suspendedGuests;
     private Ff7FieldRenderer? renderer;
     private long renderedGeneration = -1;
+    private IReadOnlyList<Ff7FieldModelResources>? renderedModels;
     private double tickRemainder;
     private int titleSelection;
     private bool debugMenu => debugRoom?.IsOpen == true;
@@ -63,7 +98,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private string? error;
     private bool focusPaused;
 
-    public Ff7Scene(GraphicsDevice device, Ff7Installation installation, string mediaToolsDirectory, Ff7ProjectionDepth projection, Func<int, Ff7MovieSource>? resolveMovie, CombinedSessionSave? envelope = null, IFf7ActorAppearance? appearance = null, bool audioEnabled = true, PcmAudioOutput? audioOutput = null, string? isolatedSettingsDirectory = null)
+    public Ff7Scene(GraphicsDevice device, Ff7Installation installation, string mediaToolsDirectory, Ff7ProjectionDepth projection, Func<int, Ff7MovieSource>? resolveMovie, CombinedSessionSave? envelope = null, IFf7ActorAppearance? appearance = null, bool audioEnabled = true, PcmAudioOutput? audioOutput = null, string? isolatedSettingsDirectory = null, LaunchOptions? appearanceOptions = null)
     {
         guestEffectCacheDirectory = Path.Combine(isolatedSettingsDirectory ?? Memoria.FF8.Platform.ApplicationPaths.Current.Cache, "ff8-battle-effects");
         guestEffectResources = new(guestEffectCacheDirectory);
@@ -76,6 +111,7 @@ internal sealed partial class Ff7Scene : IDisposable
         this.projection = projection;
         this.resolveMovie = resolveMovie;
         this.appearance = appearance;
+        this.appearanceOptions = appearanceOptions;
         this.envelope = envelope ?? new CombinedSessionSave { ActiveGame = SessionGame.Ff7 };
         suspendedGuests = new(this.envelope);
         var fontResources = Ff7FontResources.Load(installation);
@@ -108,6 +144,7 @@ internal sealed partial class Ff7Scene : IDisposable
         sharedInput.SuppressHeldUiInput();
         pendingPressedKeys = 0;
         battlePointerRows.Clear();
+        titleMenuBounds = default;
     }
 
     public void ShowNotice(string message, double durationSeconds = NoticeWindow.DefaultDurationSeconds)
@@ -140,19 +177,29 @@ internal sealed partial class Ff7Scene : IDisposable
         {
             bool retainDormant = IsTitle && suspendedGuests.HasPayload;
             Ff7Session fresh = Ff7Session.NewGame(installation);
-            if (retainDormant)
+            try
             {
-                CombinedSessionSave saved = CrossoverSaveAdapter.WithNewFf7Campaign(envelope, fresh.Capture());
-                Attach(fresh, saved, suspendedGuests, retainedBattleAtbMode, originGameplayProfile);
-            }
-            else
-            {
-                bool discardMappedAppearance = envelope.Mappings.Length != 0;
-                CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7 };
-                Attach(fresh, saved, new(saved), retainedMode: null, profile: null);
-                if (discardMappedAppearance)
+                if (retainDormant)
                 {
-                    appearance = null;
+                    CombinedSessionSave saved = CrossoverSaveAdapter.WithNewFf7Campaign(envelope, fresh.Capture());
+                    Attach(fresh, saved, suspendedGuests, retainedBattleAtbMode, originGameplayProfile);
+                }
+                else
+                {
+                    bool discardMappedAppearance = envelope.Ff8GuestsInFf7.Length != 0;
+                    CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7 };
+                    Attach(fresh, saved, new(saved), retainedMode: null, profile: null);
+                    if (discardMappedAppearance)
+                    {
+                        appearance = null;
+                    }
+                }
+            }
+            finally
+            {
+                if (!ReferenceEquals(fresh, Session))
+                {
+                    fresh.Dispose();
                 }
             }
         });
@@ -166,7 +213,7 @@ internal sealed partial class Ff7Scene : IDisposable
         Ff7SessionSave ff7 = saved.Ff7 ?? throw new InvalidDataException("This save contains no FFVII continuation.");
         GameplaySaveComponentDocument? origin = guestState.TryRead();
         BattleAtbMode? retainedMode = origin?.Progression?.Rules.Preferences.AtbMode;
-        Ff7Session? restored = CrossoverSaveAdapter.HasSettledFf7GameOver(saved) ? null : Ff7Session.Restore(installation, ff7);
+        Ff7Session? restored = CrossoverSaveAdapter.HasSettledFf7GameOver(saved) ? null : RestoreWithVisitors(saved, ff7);
         OriginGameplayProfile? profile = null;
         try
         {
@@ -204,15 +251,20 @@ internal sealed partial class Ff7Scene : IDisposable
         return saved;
     }
 
+    internal CombinedSessionSave CaptureWorldState()
+    {
+        return suspendedGuests.Capture(envelope);
+    }
+
     internal CombinedSessionSave CaptureTransferState()
     {
-        return IsTitle && CrossoverSaveAdapter.HasSettledFf7GameOver(envelope) ? suspendedGuests.Capture(envelope) : Capture();
+        return IsTitle && CrossoverSaveAdapter.HasSettledFf7GameOver(envelope) ? CaptureWorldState() : Capture();
     }
 
     private CombinedSessionSave CaptureNativeSession()
     {
         Ff7Session session = Session ?? throw new InvalidOperationException("The FFVII title has no gameplay continuation to save.");
-        return suspendedGuests.Capture(envelope with { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture() with { AudioPresentation = CaptureAudioPresentation() } });
+        return CaptureWorldState() with { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture() with { AudioPresentation = CaptureAudioPresentation() } };
     }
 
     private long sliderInputFrame;
@@ -227,11 +279,17 @@ internal sealed partial class Ff7Scene : IDisposable
             bool previousAcceptsInput = acceptsInput;
             acceptsInput = inputActive && !focusPaused;
             menuWheelDelta = previousAcceptsInput && acceptsInput ? mouse.ScrollWheelValue - pointerState.ScrollWheelValue : 0;
+            MouseState previousPointer = pointerState;
             pointerState = mouse;
             SampleSharedInput(keys, pad);
             if (focusPaused || userPaused)
             {
                 movieSkipGesture.Reset();
+                return;
+            }
+            if (opening is not null && error is null)
+            {
+                UpdateOpeningCredits(gameTime.ElapsedGameTime);
                 return;
             }
             if (IsTitle)
@@ -240,12 +298,17 @@ internal sealed partial class Ff7Scene : IDisposable
             }
             noticeWindow.Advance(gameTime.ElapsedGameTime);
             PumpEnemyIntegration();
+            if (deferredSwitch is { Pending: true } && deferredSwitch.TakeWhenReady(Session, CanSwitchWorld && !IsPlayerMenuOpen && debugRoom?.IsOpen != true))
+            {
+                RequestWorldSwitch();
+                return;
+            }
             if (ActivePlayerMenu?.IsCapturingControls != true && PlayerSaveRequested is not null && (semanticInput.Save || semanticInput.QuickLoad || semanticInput.SaveMenu || semanticInput.LoadMenu))
             {
                 PlayerSaveRequested.Invoke(semanticInput);
                 return;
             }
-            if (sharedInput.DebugRoomRequested && ActivePlayerMenu?.IsCapturingControls != true && debugRoom?.IsCapturingControls != true && debugRoom?.IsSettingsModalOpen != true)
+            if (MenuController.DebugRoomShortcut(sharedInput, debugRoom) && ActivePlayerMenu?.IsCapturingControls != true)
             {
                 if (debugRoom is { IsOpen: true } room)
                 {
@@ -282,7 +345,7 @@ internal sealed partial class Ff7Scene : IDisposable
                 UpdateTitleAudio();
                 if (!UpdateTitleConfig(keys, pad))
                 {
-                    UpdateTitle();
+                    UpdateTitle(previousPointer, previousAcceptsInput && acceptsInput);
                 }
                 return;
             }
@@ -397,6 +460,7 @@ internal sealed partial class Ff7Scene : IDisposable
         {
             return;
         }
+        ReleaseDepartedPresentation(Session?.World);
         ObserveBattleEntry();
         if (battleEntry is { } entry && error is null && !debugMenu)
         {
@@ -408,13 +472,18 @@ internal sealed partial class Ff7Scene : IDisposable
 
     private void DrawScene(SpriteBatch batch, Rectangle bounds, bool battleEntrySource = false)
     {
+        if (opening is not null && error is null)
+        {
+            RunGuarded(() => DrawOpeningCredits(batch, bounds));
+            return;
+        }
         if (IsEndingPresentationActive)
         {
             RunGuarded(() => DrawEndingPresentation(batch, bounds));
             return;
         }
         Rectangle windowBounds = bounds;
-        if (IsTitle)
+        if (IsTitle && !DrawReplacementTitle(batch, windowBounds))
         {
             titleBackground ??= GraphicsHostReadiness.Initialize(() => new TitleSceneRenderer(device, TitleSceneStyle.FinalFantasyVII));
             titleArtwork ??= GraphicsHostReadiness.Initialize(() => new TitleArtworkRenderer(device, TitleSceneStyle.FinalFantasyVII));
@@ -557,9 +626,13 @@ internal sealed partial class Ff7Scene : IDisposable
             {
                 DrawSharedDebugMenu(windowBounds);
             }
-            if (!battleEntrySource && !debugMenu && dialogueCanvas is not null && noticeWindow.Text is { } notice)
+            if (!battleEntrySource && !debugMenu && error is null && dialogueCanvas is not null)
             {
-                noticeWindow.Draw(dialogueCanvas, SharedTheme(), windowBounds.Width, windowBounds.Height, notice);
+                string? notice = userPaused ? DebugText("game.paused", "Paused") : noticeWindow.Text;
+                if (notice is not null)
+                {
+                    noticeWindow.Draw(dialogueCanvas, Ff7MenuTheme(), windowBounds.Width, windowBounds.Height, notice);
+                }
             }
             if (error is not null)
             {
@@ -576,15 +649,30 @@ internal sealed partial class Ff7Scene : IDisposable
         }
     }
 
+    private void ReplaceCrossoverAppearance(CombinedSessionSave saved)
+    {
+        CrossoverAppearance? nextAppearance = appearanceOptions is null ? null : CrossoverAppearance.Create(saved, appearanceOptions);
+        ReleaseNativeMenuPortraits();
+        crossoverAppearance?.Dispose();
+        crossoverAppearance = nextAppearance;
+        if (battleRenderer is not null)
+        {
+            battleRenderer.AppearanceProvider = nextAppearance;
+        }
+    }
+
     private void Attach(Ff7Session? session, CombinedSessionSave saved, CrossoverSuspendedGuestState guestState, BattleAtbMode? retainedMode, OriginGameplayProfile? profile, bool restoring = false)
     {
+        ReplaceCrossoverAppearance(saved);
         highwayOwner = null;
         ReleaseHighwayVisuals();
         chocoboOwner = null;
         ReleaseChocoboVisuals();
         ReleaseSnowboardPresentation();
+        ReleaseCondorPresentation();
         ResetAutoPlay();
         DisposeNamingPresentation();
+        DisposeReplacementArtwork();
         DisposePlayerMenu();
         DisposeShopMenu();
         StopAudio();
@@ -598,21 +686,27 @@ internal sealed partial class Ff7Scene : IDisposable
             previous.Dispose();
         }
         StopMovie();
+        ReleaseOpeningCredits();
         ResetEndingPresentation();
         preparedMovieSource = null;
         preparedMovieIdentity = null;
         Session = session;
+        if (session is not null)
+        {
+            session.ReadBattleVisitors = ReadBattleVisitors;
+        }
+        guestStatProjection = session is null ? null : new(session, () => guestBalance ?? throw new InvalidDataException("FFVIII guests require FFVII bracelet rules."), () => envelope.GuestBattleSettlements);
         ResetBattleEntry();
         battleEntryObserved = session?.Battle is not null;
         envelope = saved;
         suspendedGuests = guestState;
+        BindFieldCostumes();
         dialogueCanvas?.InvalidateCrossoverCardImages();
         retainedBattleAtbMode = retainedMode;
         ReplaceOriginGameplayProfile(profile);
         autoSave.Reset(restoring && session is not null ? ReadAutoSaveLocation(session) : null);
         nativeOnlyBattle = session?.Battle is { GuestVitalsBindings.Count: 0 } nativeBattle ? nativeBattle : null;
-        renderedGeneration = -1;
-        renderer = null;
+        ResetFieldRenderer();
         ResetBattlePresentation();
         if (session is not null)
         {
@@ -634,11 +728,11 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         else
         {
+            InitializeTitleLanguages();
             titleSelection = 1;
         }
         ResetWorldPresentation();
         ResetInterpolationPresentation();
-        dialogueTokens.Clear();
         commonDialoguePages.Clear();
         reportCheckpoint = null;
         error = null;
@@ -661,19 +755,17 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         Texture2D surface = triangles.Target;
         PixelBounds content = renderer.GetContentBounds(surface.Height);
-        if (content.Width == 0 || content.Width == surface.Width)
+        PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, window.Width, window.Height);
+        Rectangle bounds = new(window.X + fit.X, window.Y + fit.Y, fit.Width, fit.Height);
+        if (FieldSideBarBlur.PrepareForField(ref ff7FieldSideBarBlur, batch, surface, content, bounds, linearSampling: false) is not { } bars)
         {
             return null;
         }
-        PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, window.Width, window.Height);
-        Rectangle bounds = new(window.X + fit.X, window.Y + fit.Y, fit.Width, fit.Height);
-        (Rectangle left, Rectangle right) = FieldSideBarBlur.GetDestinations(content, surface.Width, surface.Height, bounds);
-        ff7FieldSideBarBlur ??= new(device);
-        ff7FieldSideBarBlur.Prepare(batch, surface, content, left.Width > 0, right.Width > 0);
+        var (left, right) = bars;
         batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.AlphaBlend);
         try
         {
-            ff7FieldSideBarBlur.Draw(batch, left, right);
+            ff7FieldSideBarBlur!.Draw(batch, left, right);
         }
         finally
         {
@@ -690,16 +782,19 @@ internal sealed partial class Ff7Scene : IDisposable
             RenderWorld(world, bounds);
             return;
         }
-        if (renderer is null || renderedGeneration != session.FieldGeneration)
+        IReadOnlyList<Ff7FieldModelResources> currentModels = session.Models;
+        if (renderer is null || renderedGeneration != session.FieldGeneration || !ReferenceEquals(renderedModels, currentModels))
         {
             customLightingEffects.Clear();
-            renderer = new Ff7FieldRenderer(session.Field, session.Models.Select((model, index) => (model, index)).ToDictionary(pair => pair.index, pair => pair.model), new(session.FieldNearPlane, projection.FarPlane), appearance);
+            renderer = new Ff7FieldRenderer(session.Field, currentModels.Select((model, index) => (model, index)).ToDictionary(pair => pair.index, pair => pair.model), new(session.FieldNearPlane, projection.FarPlane), FieldAppearance);
+            renderedModels = currentModels;
             renderedGeneration = session.FieldGeneration;
         }
         Ff7FieldProcess state = session.Host.Process;
         PcFieldCamera? camera = CurrentMovieCamera();
         PcFieldCamera effectCamera = camera ?? session.Field.Cameras[0];
-        var (sampledActors, cameraOffset, cameraShake, presentation, springFraction) = SampleFieldPresentation(session, state, camera);
+        var (sampledActors, cameraMotion, cameraShake, presentation, springFraction) = SampleFieldPresentation(session, state, camera);
+        Vector2N cameraOffset = cameraMotion.Sample;
         PcFieldCamera? eligibilityCamera = state.Movie is { Playing: true } ? BlinkCamera() : effectCamera;
         Ff7ActorVisual[] actors = sampledActors.Where(actor => IsDrawableActor(actor, eligibilityCamera, cameraOffset, state.CameraFollowPlayer == false)).Select(actor => CreateFieldActorVisual(actor, state, springFraction) with
         {
@@ -707,6 +802,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }).ToArray();
         Ff7FieldRenderFrame frame = new(0, cameraOffset, actors, state.BackgroundStates, state.Movie is { Playing: true }, camera, state.MovieBackgroundEnabled, state.PaletteRows, state.PaletteVersion)
         {
+            CameraMotion = cameraMotion,
             Layer2Depth = state.BackgroundLayer2Depth,
             Layer3Depth = state.BackgroundLayer3Depth,
             Layer2ScrollX16 = state.BackgroundLayer2Scroll?.OffsetX16 ?? 0,
@@ -734,6 +830,7 @@ internal sealed partial class Ff7Scene : IDisposable
             AutomaticBlinkDisabled = actor.AutomaticBlinkDisabled,
             NativeEyeLeft = actor.NativeEyeLeft,
             NativeEyeRight = actor.NativeEyeRight,
+            Expression = actor.Expression,
             FirstAnimationFrame = actor.FirstAnimationFrame,
             LastAnimationFrame = actor.LastAnimationFrame,
             AnimationLoop = actor.AnimationLoop && !actor.HoldAnimation && !actor.AnimationStopped,
@@ -773,56 +870,89 @@ internal sealed partial class Ff7Scene : IDisposable
         throw new NotSupportedException($"FFVII presentation does not implement {command.GetType().Name}.");
     }
 
-    private void UpdateTitle()
+    internal sealed record TitleCommand(string TextId, string DefaultLabel, Action<Ff7Scene> Confirm)
     {
-        int count = CanResumeMixedOrigin ? 4 : 3;
+        internal string Label(Ff7Scene scene) => scene.DebugText(TextId, DefaultLabel);
+    }
+
+    private static readonly TitleCommand[] standardTitleCommands =
+    [
+        new("title.new-game", "New Game", scene => scene.StartNewGame()),
+        new("title.continue", "Continue", scene => scene.ContinueRequested?.Invoke()),
+        new("title.config", "Config", scene => scene.OpenTitleConfig("config")),
+        new("title.language", "Language", scene => scene.OpenTitleConfig("language"))
+    ];
+    private static readonly TitleCommand crossWorldCommand = new("crossworld.menu", "Cross-world", scene => scene.WorldSwitchRequested?.Invoke(new CombinedSessionSave { ActiveGame = SessionGame.Ff7 }));
+    private static readonly TitleCommand returnCommand = new("ff7.title.return-ff8", "Return to FFVIII", scene => scene.ResumeMixedOrigin());
+    private static readonly TitleCommand[] crossWorldTitleCommands = [.. standardTitleCommands, crossWorldCommand];
+    private static readonly TitleCommand[] resumeTitleCommands = [.. standardTitleCommands, returnCommand];
+    private static readonly TitleCommand[] mixedTitleCommands = [.. crossWorldTitleCommands, returnCommand];
+
+    internal static ReadOnlySpan<TitleCommand> TitleCommands(bool canSwitchWorld, bool canResume) => (canSwitchWorld, canResume) switch
+    {
+        (true, true) => mixedTitleCommands,
+        (true, false) => crossWorldTitleCommands,
+        (false, true) => resumeTitleCommands,
+        _ => standardTitleCommands
+    };
+
+    private ReadOnlySpan<TitleCommand> CurrentTitleCommands => TitleCommands(WorldSwitchRequested is not null, CanResumeMixedOrigin);
+
+    private UiRect titleMenuBounds;
+
+    private void UpdateTitle(MouseState previous, bool pointerActive)
+    {
+        ReadOnlySpan<TitleCommand> choices = CurrentTitleCommands;
+        int count = choices.Length;
         titleSelection = Math.Min(titleSelection, count - 1);
-        if (semanticInput.MenuVertical != 0)
+        bool clicked = pointerActive && previous.LeftButton == ButtonState.Released && pointerState.LeftButton == ButtonState.Pressed;
+        bool moved = pointerActive && (previous.X != pointerState.X || previous.Y != pointerState.Y);
+        bool overMenu = titleMenuBounds.Contains(pointerState.X, pointerState.Y);
+        if (overMenu && (clicked || moved))
+        {
+            titleSelection = Math.Clamp((int)((pointerState.Y - titleMenuBounds.Y) * count / titleMenuBounds.Height), 0, count - 1);
+        }
+        else if (semanticInput.MenuVertical != 0)
         {
             titleSelection = (titleSelection + Math.Sign(semanticInput.MenuVertical) + count) % count;
         }
-        if (semanticInput.Confirm)
+        if (semanticInput.Confirm || clicked && overMenu)
         {
-            if (titleSelection == 0)
-            {
-                StartNewGame();
-            }
-            else if (titleSelection == 1)
-            {
-                ContinueRequested?.Invoke();
-            }
-            else if (titleSelection == 2)
-            {
-                OpenTitleConfig();
-            }
-            else
-            {
-                ResumeMixedOrigin();
-            }
+            choices[titleSelection].Confirm(this);
         }
     }
 
     private void DrawTitle(SpriteBatch batch, Rectangle windowBounds)
     {
         SystemTextRenderer text = dialogueText ?? throw new InvalidOperationException("FFVII title requires shared text presentation.");
-        string[] choices = CanResumeMixedOrigin
-            ? [DebugText("title.new-game", "New Game"), DebugText("title.continue", "Continue"), DebugText("title.config", "Config"), DebugText("ff7.title.return-ff8", "Return to FFVIII")]
-            : [DebugText("title.new-game", "New Game"), DebugText("title.continue", "Continue"), DebugText("title.config", "Config")];
-        float size = Math.Min(windowBounds.Height * 0.044f, windowBounds.Width * 0.06f);
-        float rowHeight = windowBounds.Height * (CanResumeMixedOrigin ? 0.058f : 0.074f);
+        ReadOnlySpan<TitleCommand> choices = CurrentTitleCommands;
+        const string family = "Times New Roman";
         // The FFVII wordmark underline ends at y = 568 in the artwork's 900-unit design height.
         float blackAreaTop = windowBounds.Y + windowBounds.Height * (568f / 900f);
-        float groupHeight = rowHeight * (choices.Length - 1) + text.MeasureWrapped(choices[^1], size, float.PositiveInfinity, "Times New Roman").Y;
-        float top = (blackAreaTop + windowBounds.Bottom - groupHeight) / 2;
+        float rowHeight = Math.Min(windowBounds.Height * 0.058f, (windowBounds.Bottom - blackAreaTop) / (choices.Length + 0.5f));
+        float size = Math.Min(rowHeight * 0.76f, windowBounds.Width * 0.06f);
+        float width = 0;
+        foreach (TitleCommand choice in choices)
+        {
+            width = Math.Max(width, text.MeasureWrapped(choice.Label(this), size, float.PositiveInfinity, family).X);
+        }
+        float scale = Math.Min(1, windowBounds.Width / Math.Max(1, width + 4 * size));
+        width *= scale;
+        size *= scale;
+        float left = windowBounds.Center.X - width / 2;
+        float top = (blackAreaTop + windowBounds.Bottom - rowHeight * choices.Length) / 2;
+        float pointerHeight = size * 0.85f;
+        float pointerWidth = pointerHeight * 1.8f;
+        titleMenuBounds = new UiRect(left - pointerWidth, top, width + pointerWidth, rowHeight * choices.Length);
         for (int index = 0; index < choices.Length; index++)
         {
-            Vector2 measured = text.MeasureWrapped(choices[index], size, float.PositiveInfinity, "Times New Roman");
-            float y = top + rowHeight * index;
-            text.DrawCentered(batch, choices[index], size, new Vector2(windowBounds.Center.X, y), Color.White, "Times New Roman");
+            string label = choices[index].Label(this);
+            float center = top + rowHeight * (index + 0.5f);
+            float height = text.MeasureWrapped(label, size, float.PositiveInfinity, family).Y;
+            text.DrawLine(batch, label, size, new Vector2(left, center - height / 2), Color.White, family);
             if (index == titleSelection)
             {
-                float pointerHeight = size * 0.85f;
-                dialogueCanvas?.MenuPointer(new UiRect(windowBounds.Center.X - measured.X / 2 - pointerHeight * 1.8f, y + (measured.Y - pointerHeight) / 2, pointerHeight * 1.5f, pointerHeight));
+                dialogueCanvas?.MenuPointer(new UiRect(left - pointerWidth, center - pointerHeight / 2, pointerHeight * 1.5f, pointerHeight));
             }
         }
     }
@@ -830,7 +960,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private void DrawPlain(SpriteBatch batch, string value, int x, int y, Rectangle bounds, int color = 7)
     {
         Vector2 scale = new(bounds.Width / 320f, bounds.Height / 240f);
-        if (!UseNativeDialogue && dialogueText is not null && dialoguePreferences is not null)
+        if ((!UseNativeDialogue || !Ff7FontRenderer.SupportsPlain(value, font.Japanese)) && dialogueText is not null && dialoguePreferences is not null)
         {
             UiPreferences preferences = dialoguePreferences();
             Color tint = color switch
@@ -853,11 +983,9 @@ internal sealed partial class Ff7Scene : IDisposable
 
     private void DrawWindow(SpriteBatch batch, UiRect area, int line)
     {
-        if (!UseNativeDialogue && dialogueCanvas is not null && dialoguePreferences is not null)
+        if (dialogueCanvas is not null && dialoguePreferences is not null && (!UseNativeDialogue || PresentationPreferences.MenuPresentation == MenuPresentation.Classic))
         {
-            UiPreferences preferences = dialoguePreferences();
-            UiTheme theme = dialogueTheme?.Invoke() ?? standaloneMenuTheme.Resolve(preferences);
-            theme.Panel(dialogueCanvas, area);
+            Ff7MenuTheme().Panel(dialogueCanvas, area);
             return;
         }
         Fill(area.X, area.Y, area.Width, area.Height, new Color(0, 0, 80, 240));
@@ -942,12 +1070,15 @@ internal sealed partial class Ff7Scene : IDisposable
         ResetBattleEntry();
         ReleaseChocoboVisuals();
         ReleaseSnowboardPresentation();
+        ReleaseCondorPresentation();
         ResetAutoPlay();
         ResetMixedCombat();
         DisposeGuestCapabilityPreparation();
         StopMovie();
+        ReleaseOpeningCredits();
         ResetEndingPresentation();
         DisposeNamingPresentation();
+        DisposeReplacementArtwork();
         DisposePlayerMenu();
         DisposeShopMenu();
         StopAudio();
@@ -961,6 +1092,8 @@ internal sealed partial class Ff7Scene : IDisposable
         guestEffectResources.Dispose();
         guestCardArtwork?.Dispose();
         mappedAppearanceAssets?.Dispose();
+        crossoverAppearance?.Dispose();
+        ff7ModLibrary?.Dispose();
         enemyIntegrationMods?.Dispose();
         DisposeDialoguePresentation();
         errorReporter?.Dispose();
@@ -977,6 +1110,7 @@ internal sealed partial class Ff7Scene : IDisposable
         ff7FieldSideBarBlur?.Dispose();
         movieOverlayRasterizer?.Dispose();
         enemyScanRenderer?.Dispose();
+        replacementTitle?.Dispose();
         titleBackground?.Dispose();
         titleArtwork?.Dispose();
         numberWindowAtlas?.Dispose();
@@ -987,6 +1121,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private void DisposeBattleArchives()
     {
         battleRenderer = null;
+        battleModelResources = null;
         battleArenaResources = null;
         battleArchive?.Dispose();
         battleArchive = null;

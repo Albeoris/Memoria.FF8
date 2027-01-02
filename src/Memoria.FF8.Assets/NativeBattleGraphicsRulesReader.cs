@@ -48,6 +48,7 @@ public sealed partial class GameAssets
         nativeBattleGraphicsRules ??= NativeBattleGraphicsRulesReader.Read(GameDataResources.ReadNativeMemory(resources));
         NativeBattleStageMotion? stageMotion = NativeBattleStageMotionResources.Read(resources);
         int? presentationHostRate = NativeBattlePresentationRateResources.Read(resources);
+        NativeGunbladeTriggerProfile? gunbladeTriggers = NativeGunbladeTriggerResources.Read(resources);
         bool showStatusDuringEffects = (ReadStatusDisplayPolicy() & 4) != 0;
         var barriers = NativeBattleStatusBarrierResources.Read(resources);
         var selected = nativeBattleGraphicsRules.WithStatusBarriers(barriers);
@@ -55,8 +56,8 @@ public sealed partial class GameAssets
         {
             selected = selected with { ActorSounds1120 = NativeMusicCatalog.DecodeBattleActorSounds(sounds) };
         }
-        selectedBattleGraphicsRules = showStatusDuringEffects || stageMotion is not null || presentationHostRate is not null
-            ? selected with { ShowStatusDuringEffects = showStatusDuringEffects, StageMotion = stageMotion, PresentationHostRate = presentationHostRate }
+        selectedBattleGraphicsRules = showStatusDuringEffects || stageMotion is not null || presentationHostRate is not null || gunbladeTriggers is not null
+            ? selected with { ShowStatusDuringEffects = showStatusDuringEffects, StageMotion = stageMotion, PresentationHostRate = presentationHostRate, GunbladeTriggers = gunbladeTriggers }
             : selected;
         battleGraphicsRulesGeneration = generation;
         return selectedBattleGraphicsRules;

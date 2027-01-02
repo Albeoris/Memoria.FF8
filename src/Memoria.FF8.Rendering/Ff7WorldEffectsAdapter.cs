@@ -48,7 +48,7 @@ public sealed class Ff7WorldEffectsAdapter(PcTexture texture, Ff7WorldEffectTabl
             PixelImage image = Palette(sprite.Palette);
             TriangleBlend blend = Blend(sprite.Flags, sprite.Palette);
             TriangleMaterial material = new(image, blend, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp) { DepthMapping = TriangleDepthMapping.Positive, DepthScale = 1, PreserveTargetAlpha = false };
-            Vector2 Uv(int x, int y) => new((x == 0 ? sprite.Left : sprite.Right) / (float)image.Width, (y == 0 ? sprite.Top : sprite.Bottom) / (float)image.Height);
+            Vector2 Uv(int x, int y) => new((x == 0 ? sprite.Left : sprite.Right) / (float)texture.Width, (y == 0 ? sprite.Top : sprite.Bottom) / (float)texture.Height);
             TriangleVertex Vertex(int corner, int x, int y)
             {
                 CameraSpaceScreenVertex projected = CameraSpaceTriangleSubmission.Project(new(corners[corner], Vector2.Zero), view.Width, view.Height, view.Focal);
@@ -76,15 +76,25 @@ public sealed class Ff7WorldEffectsAdapter(PcTexture texture, Ff7WorldEffectTabl
 
     private PixelImage Palette(int index)
     {
-        if (palettes.TryGetValue(index, out PixelImage? image))
+        if (!palettes.TryGetValue(index, out PixelImage? image))
         {
-            return image;
+            image = DecodeSpritePalette(texture, index);
+            palettes.Add(index, image);
         }
+        return image;
+    }
+
+    internal static PixelImage DecodeSpritePalette(PcTexture texture, int index)
+    {
         if (texture.BytesPerPixel != 1 || (uint)index >= texture.Palettes.Count)
         {
             throw new InvalidDataException("FFVII world sprite references an absent indexed texture palette.");
         }
-        image = new(texture.Width, texture.Height);
+        if (texture.GetExternalImage(index) is { } external)
+        {
+            return Ff7TextureDecoder.DecodeExternal(external);
+        }
+        PixelImage image = new(texture.Width, texture.Height);
         IReadOnlyList<uint> palette = texture.Palettes[index];
         ReadOnlySpan<byte> pixels = texture.Pixels.Span;
         for (int pixel = 0; pixel < pixels.Length; pixel++)
@@ -93,7 +103,6 @@ public sealed class Ff7WorldEffectsAdapter(PcTexture texture, Ff7WorldEffectTabl
             uint color = selected == 0 ? 0 : palette[selected];
             image.Pixels[pixel] = new Rgba32((byte)(color >> 16), (byte)(color >> 8), (byte)color, (byte)(color >> 24));
         }
-        palettes.Add(index, image);
         return image;
     }
 }

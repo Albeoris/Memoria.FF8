@@ -13,6 +13,7 @@ internal sealed class WorldTransferPresentation : IDisposable
     private readonly Action initializeSteam;
     private readonly Action reveal;
     private readonly Action exit;
+    private Texture2D? overlayPixel;
     private bool firstFrame;
     private bool coveredFrame;
     private bool revealed;
@@ -95,6 +96,16 @@ internal sealed class WorldTransferPresentation : IDisposable
         }
     }
 
+    public void Draw(SpriteBatch batch, Rectangle bounds)
+    {
+        if (overlayPixel == null)
+        {
+            overlayPixel = new Texture2D(batch.GraphicsDevice, 1, 1);
+            overlayPixel.SetData([Color.White]);
+        }
+        Draw(batch, overlayPixel, bounds);
+    }
+
     public void Draw(SpriteBatch batch, Texture2D pixel, Rectangle bounds)
     {
         if (opacity > 0)
@@ -109,6 +120,7 @@ internal sealed class WorldTransferPresentation : IDisposable
 
     public void Dispose()
     {
+        overlayPixel?.Dispose();
         // The incoming protocol also belongs to Program until its host has finished.
         if (!incoming)
         {

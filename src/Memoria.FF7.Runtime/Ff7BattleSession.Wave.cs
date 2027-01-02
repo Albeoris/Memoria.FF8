@@ -31,13 +31,24 @@ public sealed partial class Ff7BattleSession
             AppendSounds(Ff7NativeBattleSound.Release(state.Sounds ?? Ff7BattleSoundState.Empty, release.Sound, release.QueueBank));
         }
         ApplyPrimaryCameraFocusY(primary.CameraFocusYDelta);
+        ApplyStigmaCamera(primary);
+        ApplyGreatGospelCamera(primary);
+        ApplyWhirlsandCamera(primary);
+        ApplyTentacleCamera();
+        ApplyCatastropheCamera(primary);
+        ApplyFinalDissolveCamera();
+        ApplySuperNovaCamera(primary);
+        if (primary.ClearCameraActiveAction && state.Camera is { } camera)
+        {
+            state = state with { Camera = camera with { Scripts = camera.Scripts with { ActiveAction = 0 } } };
+        }
     }
 
     private void EmitPrimaryPositionedSound(Ff7BattlePrimaryPositionedSound cue)
     {
         byte pan = cue.Point is { } point ? SoundPointPan(point.Position) : cue.Actor == -1 ? cue.FallbackPan : Ff7NativeBattleSound.ActorPan(SoundScreenX(cue.Actor));
         Ff7BattleSoundState sounds = state.Sounds ?? Ff7BattleSoundState.Empty;
-        AppendSounds(cue.RawPan ? Ff7NativeBattleSound.EmitRawPan(sounds, cue.Sound, pan, cue.Channel, cue.PlayCached) : Ff7NativeBattleSound.Emit(sounds, cue.Sound, pan, cue.Channel, cue.PlayCached));
+        AppendSounds(cue.RawPan ? Ff7NativeBattleSound.EmitRawPan(sounds, cue.Sound, pan, cue.Channel, cue.PlayCached, cue.Routing) : Ff7NativeBattleSound.Emit(sounds, cue.Sound, pan, cue.Channel, cue.PlayCached, cue.Routing));
     }
 
 }

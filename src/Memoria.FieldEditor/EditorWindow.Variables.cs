@@ -6,14 +6,20 @@ namespace Memoria.FieldEditor;
 
 internal sealed partial class EditorWindow
 {
-    private EditorQuest[] VariableDocuments(EditorDocument selected) => EditorQuest.ReadPackage(selected.Mod ?? mod, documents.Values.Prepend(selected)).ToArray();
+    private Task<EditorQuest[]> VariableDocumentsAsync(EditorDocument selected)
+    {
+        EditorDocument[] open = documents.Values.Prepend(selected).Distinct().ToArray();
+        EditorMod? package = selected.Mod ?? mod;
+        EditorQuestIndex index = Project.Quests;
+        return Task.Run(() => index.Read(package, open, lifetime.Token), lifetime.Token);
+    }
 
     private async Task OpenSceneVariablesAsync(EditorDocument selected)
     {
         EnsureVisualEdit();
         StackPanel entries = new() { Spacing = 6 };
         Button add = Action(T("New variable…", "Новая переменная…"), () => Edit(null));
-        Refresh();
+        await RefreshAsync();
         if (await selected.EditFormAsync(() => EditorDialogs.FormAsync(this, text, T("Variables", "Переменные"), EditorDialogs.FormColumn(add, entries), () => true)))
         {
             await DraftChangedAsync();
@@ -23,14 +29,14 @@ internal sealed partial class EditorWindow
         {
             if (await EditDeclarationAsync((Window)TopLevel.GetTopLevel(entries)!, selected, variable))
             {
-                Refresh();
+                await RefreshAsync();
             }
         }
 
-        void Refresh()
+        async Task RefreshAsync()
         {
+            EditorQuest[] package = await VariableDocumentsAsync(selected);
             entries.Children.Clear();
-            EditorQuest[] package = VariableDocuments(selected);
             foreach (FieldScriptVariableDeclaration variable in selected.Patch.Variables)
             {
                 entries.Children.Add(Action($"{VariableName(variable)} = {variable.Initial}", () => Edit(variable)));
@@ -41,34 +47,48 @@ internal sealed partial class EditorWindow
 
     private Control VariableUses(EditorDocument selected, EditorQuest[] package, FieldScriptVariableDeclaration variable)
     {
-        EditorVariableReference[] sites = package.Where(item => variable.Scope == FieldScriptVariableScope.Global || item.Patch.FieldId == selected.Field.Id).SelectMany(item => item.References(variable)).ToArray();
-        int reads = sites.Count(site => !site.Write);
-        string locations = string.Join(Environment.NewLine, sites.Select(site => $"{(site.Write ? T("Write", "Запись") : T("Read", "Чтение"))} · {site.Field} · {site.Location}"));
+        (string summary, string locations) = DescribeUses(selected, package, variable);
         return new Expander
         {
-            Header = T($"Reads {reads} · writes {sites.Length - reads}", $"Чтение {reads} · запись {sites.Length - reads}"),
+            Header = summary,
             Content = Copy(locations),
-            IsEnabled = sites.Length > 0,
+            IsEnabled = locations.Length > 0,
             MaxWidth = 580
         };
     }
 
+    private (string Summary, string Locations) DescribeUses(EditorDocument selected, EditorQuest[] package, FieldScriptVariableDeclaration variable)
+    {
+        EditorVariableReference[] sites = package.Where(item => variable.Scope == FieldScriptVariableScope.Global || item.Patch.FieldId == selected.Field.Id).SelectMany(item => item.References(variable)).ToArray();
+        int reads = sites.Count(site => !site.Write);
+        string locations = string.Join(Environment.NewLine, sites.Select(site => $"{(site.Write ? T("Write", "Запись") : T("Read", "Чтение"))} · {site.Field} · {site.Location}"));
+        return (T($"Reads {reads} · writes {sites.Length - reads}", $"Чтение {reads} · запись {sites.Length - reads}"), locations);
+    }
+
     private async Task<bool> EditDeclarationAsync(Window owner, EditorDocument selected, FieldScriptVariableDeclaration? existing)
     {
-        EditorQuest[] package = VariableDocuments(selected);
+        EditorQuest[] package = await VariableDocumentsAsync(selected);
         TextBox name = new() { Name = "VariableName", Text = existing?.Name ?? "", IsReadOnly = existing is not null };
         ComboBox scope = new() { Name = "VariableScope", ItemsSource = new[] { T("Field instance", "Экземпляр поля"), T("World", "Мир") }, SelectedIndex = existing?.Scope == FieldScriptVariableScope.Global ? 1 : 0, IsEnabled = existing is null };
         TextBox initial = IntegerBox(existing?.Initial ?? 0);
         initial.Name = "VariableInitial";
         TextBlock lifetimeHint = Copy("");
         lifetimeHint.MaxWidth = 560;
+        TextBlock preview = Copy("");
+        preview.Name = "WorldVariablePreview";
+        preview.MaxWidth = 560;
+        CheckBox confirm = new() { Name = "ConfirmWorldVariable", Content = T("Change the initial value on all listed fields", "Изменить начальное значение на всех указанных полях") };
+        name.TextChanged += (_, _) => Preview();
+        initial.TextChanged += (_, _) => Preview();
+        scope.SelectionChanged += (_, _) => Preview();
+        Preview();
         scope.SelectionChanged += (_, _) => Describe();
         Describe();
         TextBlock error = Copy("", Accent);
         StackPanel rows = new() { Spacing = 5 };
         List<(TextBox Number, TextBox Label)> states = [];
         StackPanel form = EditorDialogs.FormColumn(Labeled(T("Name", "Имя"), name), Labeled(T("Scope", "Область"), scope), lifetimeHint, Labeled(T("Initial value", "Начальное значение"), initial),
-            Heading(T("Named states", "Именованные состояния")), rows, Action(T("Add state", "Добавить состояние"), () =>
+            preview, confirm, Heading(T("Named states", "Именованные состояния")), rows, Action(T("Add state", "Добавить состояние"), () =>
             {
                 int next = 0;
                 while (states.Any(state => state.Number.Text == next.ToString(CultureInfo.InvariantCulture)))
@@ -110,6 +130,34 @@ internal sealed partial class EditorWindow
             await DraftChangedAsync();
         }
         return applied;
+
+        (EditorQuest Field, int Initial)[] Preview()
+        {
+            string key = name.Text?.Trim() ?? "";
+            (EditorQuest Field, int Initial)[] affected = [];
+            string description = "";
+            if (scope.SelectedIndex == 1 && int.TryParse(initial.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+            {
+                affected = (from field in package
+                            where field.Patch.FieldId != selected.Field.Id
+                            from previous in field.Patch.Variables
+                            where previous.Scope == FieldScriptVariableScope.Global && previous.Name == key && previous.Initial != value
+                            select (field, previous.Initial)).ToArray();
+                if (affected.Length > 0)
+                {
+                    string before = existing?.Initial.ToString(CultureInfo.InvariantCulture) ?? T("new", "новая");
+                    string heading = T($"Saving {key} will save these fields together, including their other edits.", $"При сохранении {key} эти поля будут сохранены вместе со всеми их правками.");
+                    description = string.Join(Environment.NewLine, affected.Select(item => $"{item.Field.Patch.FieldName} · {item.Initial} → {value}").Prepend($"{selected.Field.Name} · {before} → {value}").Prepend(heading));
+                }
+            }
+            if (description != preview.Text)
+            {
+                confirm.IsChecked = false;
+                preview.Text = description;
+            }
+            preview.IsVisible = confirm.IsVisible = affected.Length > 0;
+            return affected;
+        }
 
         void Describe()
         {
@@ -176,14 +224,37 @@ internal sealed partial class EditorWindow
                 }
                 FieldScriptVariableDeclaration variable = new(key, kind, RequiredInt(initial.Text, int.MinValue, int.MaxValue)) { States = labels.Count == 0 ? null : labels };
                 variable.ValidateStates();
-                if (kind == FieldScriptVariableScope.Global && package.Where(item => item.Patch.FieldId != selected.Field.Id).SelectMany(item => item.Patch.Variables).Any(item => item.Scope == kind && item.Name == key && item.Initial != variable.Initial))
+                var affected = Preview();
+                if (affected.Length == 0)
                 {
-                    throw new ArgumentException(T("Another field declares a different initial value for this world variable.", "На другом поле указано иное начальное значение этой переменной мира."));
+                    selected.Declare(variable);
+                    return true;
                 }
-                selected.Declare(variable);
+                if (confirm.IsChecked != true)
+                {
+                    throw new ArgumentException(T("Confirm the changes to the listed fields.", "Подтвердите изменения на указанных полях."));
+                }
+                List<EditorDocument> others = [];
+                foreach ((EditorQuest item, int previous) in affected)
+                {
+                    if (!documents.TryGetValue(item.Patch.FieldId, out EditorDocument? peer))
+                    {
+                        peer = new(new EditorField(assets!, item.Patch.FieldId), selected.Mod);
+                    }
+                    if (!StringComparer.OrdinalIgnoreCase.Equals(peer.Field.Name, item.Patch.FieldName) || !peer.Patch.Variables.Any(entry => entry.Scope == kind && entry.Name == key && entry.Initial == previous))
+                    {
+                        throw new InvalidDataException(T("The shared declaration changed. Reopen the form.", "Общее объявление изменилось. Откройте форму заново."));
+                    }
+                    others.Add(peer);
+                }
+                selected.DeclareShared(variable, others);
+                foreach (EditorDocument peer in others)
+                {
+                    Project.Track(peer);
+                }
                 return true;
             }
-            catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
+            catch (Exception exception) when (exception is ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
             {
                 error.Text = exception.Message;
                 return false;

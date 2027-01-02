@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Memoria.FF7.Formats;
+using static Memoria.FF7.Resources.Ff7BattleTextureName;
 
 namespace Memoria.FF7.Resources;
 
@@ -10,8 +11,6 @@ public sealed record Ff7BattleArenaResources(int LocationId, string Prefix, Read
 {
     private const int AlphabetSize = 26;
     private const int NameCapacity = AlphabetSize * AlphabetSize;
-    private const int FirstStagePrefix = 370;
-    private const int FirstTextureSuffix = 2;
     private const int FirstGeometrySuffix = 12;
     private const int HeaderSize = 52;
 
@@ -43,7 +42,8 @@ public sealed record Ff7BattleArenaResources(int LocationId, string Prefix, Read
         for (int index = 0; index < textures.Length; index++)
         {
             string name = prefix + EncodeName(FirstTextureSuffix + index);
-            textures[index] = new(name, PcTexture.Read(ReadMember(name)));
+            string key = FormattableString.Invariant($"battle/STAGE{locationId:D2}_T{index:D2}");
+            textures[index] = new(name, archive.BindTexture(PcTexture.Read(ReadMember(name)), key));
         }
 
         Ff7BattleArenaPart[] geometry = new Ff7BattleArenaPart[partCount];
@@ -69,11 +69,6 @@ public sealed record Ff7BattleArenaResources(int LocationId, string Prefix, Read
             encodedBytes += member.LongLength;
             return member;
         }
-    }
-
-    private static string EncodeName(int value)
-    {
-        return new([(char)('a' + value / AlphabetSize), (char)('a' + value % AlphabetSize)]);
     }
 
     private static byte[] Read(LgpArchive archive, string name)

@@ -39,7 +39,7 @@ public sealed record BattleEnemyDefeat([property: JsonRequired] int Slot, [prope
         {
             throw new InvalidDataException("Individual experience requires its observed active slot levels.");
         }
-        if (SharedExperience is { ResourceId: < 0 } or { ModelId: < 0 or > 239 } || SharedExperience is not null && NativeCommand is 7 or 29 || Slot is < 0 or >= ExpandedBattleFormation.MaximumRewardSlots || AllocationId is not null && string.IsNullOrWhiteSpace(AllocationId) || Level is < 1 or > GameplayLevelRules.HighestLevel || !Enum.IsDefined(Credit) || KillerRow is >= NativeCharacterVitals.ExtendedRecordCount || GuardianForceId is >= 16 || DropSelection is < -1 or > 3 || Credit == BattleDefeatCredit.Unattributed && (KillerRow is not null || GuardianForceId is not null) || Credit == BattleDefeatCredit.Character && (KillerRow is null || GuardianForceId is not null) || Credit == BattleDefeatCredit.GuardianForce && (KillerRow is null || GuardianForceId is null))
+        if (SharedExperience is { ResourceId: < 0 } or { ModelId: < 0 or > 239 } || SharedExperience is not null && NativeCommand is 7 or 29 || Slot is < 0 or >= ExpandedBattleFormation.MaximumRewardSlots || AllocationId is not null && string.IsNullOrWhiteSpace(AllocationId) || Level is < 1 or > GameplayLevelRules.HighestLevel || !Enum.IsDefined(Credit) || KillerRow is >= NativeCharacterVitals.ExtendedRecordCount || GuardianForceId is >= NativeCharacterVitals.MaximumGuardianForceCount || DropSelection is < -1 or > 3 || Credit == BattleDefeatCredit.Unattributed && (KillerRow is not null || GuardianForceId is not null) || Credit == BattleDefeatCredit.Character && (KillerRow is null || GuardianForceId is not null) || Credit == BattleDefeatCredit.GuardianForce && (KillerRow is null || GuardianForceId is null))
         {
             throw new InvalidDataException("Enemy defeat fact lacks its observed level, credit or selected reward branch.");
         }
@@ -229,7 +229,7 @@ public static class NativeBattleRewardDistribution
         return ExperienceForParticipatingParty(defeats, vitals, definitions, noExperience, remainingEnemies, tuning, battleRows, null, newGamePlusRewards, guardianGrowth, suppressGuardianSharedExperience, suppressCharacterExperience);
     }
 
-    internal static BattleExperienceAwards ExperienceForParticipatingParty(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies, GameplayTuning? tuning, IReadOnlyList<byte>? battleRows, IReadOnlyList<byte>? participatingRows, NewGamePlusRewardRules? newGamePlusRewards, GuardianForceGrowthRule? guardianGrowth, bool suppressGuardianSharedExperience, bool suppressCharacterExperience, IReadOnlyList<int>? finalPartySlots = null)
+    internal static BattleExperienceAwards ExperienceForParticipatingParty(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies, GameplayTuning? tuning, IReadOnlyList<byte>? battleRows, IReadOnlyList<byte>? participatingRows, NewGamePlusRewardRules? newGamePlusRewards, GuardianForceGrowthRule? guardianGrowth, bool suppressGuardianSharedExperience, bool suppressCharacterExperience, IReadOnlyList<int>? finalPartySlots = null, IReadOnlyDictionary<byte, int>? visitingLevels = null)
     {
         newGamePlusRewards?.Validate();
         tuning ??= new();
@@ -250,9 +250,10 @@ public static class NativeBattleRewardDistribution
         {
             throw new InvalidDataException("Battle experience requires its actual nonempty combat party.");
         }
-        int averageLevel = party.Sum(row => vitals.CharacterLevel(vitals.Records[row])) / party.Count;
+        int Level(byte row) => visitingLevels?.TryGetValue(row, out int level) == true ? level : vitals.CharacterLevel(vitals.Records[row]);
+        int averageLevel = party.Sum(Level) / party.Count;
         Dictionary<byte, int>? individual = tuning.IndividualBattleExperience ? party.ToDictionary(row => row, _ => 0) : null;
-        int[]? individualFinalLevels = individual is null ? null : party.Select(row => vitals.CharacterLevel(vitals.Records[row])).ToArray();
+        int[]? individualFinalLevels = individual is null ? null : party.Select(Level).ToArray();
         Dictionary<byte, int> personal = [];
         Dictionary<byte, int> guardian = [];
         int shared = 0;
@@ -290,13 +291,13 @@ public static class NativeBattleRewardDistribution
             if (defeat.Credit == BattleDefeatCredit.Character && defeat.NativeCommand is not (0 or 245 or 246))
             {
                 byte row = defeat.KillerRow!.Value;
-                int level = vitals.CharacterLevel(vitals.Records[row]);
+                int level = Level(row);
                 personal[row] = Accumulate(personal.GetValueOrDefault(row), ScaledExperience(definition.KillExperience, defeat.Level, level), newGamePlusRewards);
             }
             else if (defeat.Credit == BattleDefeatCredit.GuardianForce)
             {
                 byte id = defeat.GuardianForceId!.Value;
-                if (!vitals.Records[defeat.KillerRow!.Value].Junction.GuardianForceAssignments.Contains(id))
+                if (id >= vitals.GuardianForces.Length || !vitals.IsGuardianAvailable(id) || !vitals.Records[defeat.KillerRow!.Value].Junction.GuardianForceAssignments.Contains(id))
                 {
                     throw new InvalidDataException("GF defeat credit requires its actual junctioned summoner.");
                 }
@@ -329,7 +330,7 @@ public static class NativeBattleRewardDistribution
             NativeCharacterVital character = vitals.Records[row];
             if (!suppressCharacterExperience && (character.Status & 5) == 0)
             {
-                uint passive = (tuning.ExperienceBoostPassiveMask | tuning.ExperienceBlockPassiveMask) == 0 ? 0 : vitals.Definitions.EquippedStatusPassiveFlags(character.Junction.Abilities);
+                uint passive = visitingLevels?.ContainsKey(row) == true || (tuning.ExperienceBoostPassiveMask | tuning.ExperienceBlockPassiveMask) == 0 ? 0 : vitals.Definitions.EquippedStatusPassiveFlags(character.Junction.Abilities);
                 if ((passive & tuning.ExperienceBlockPassiveMask) == 0)
                 {
                     int characterShare = individual?[row] ?? shared;
@@ -342,7 +343,11 @@ public static class NativeBattleRewardDistribution
                     characters[row] = newGamePlusRewards is null ? unchecked((ushort)subtotal) : subtotal;
                 }
             }
-            int[] assigned = character.Junction.GuardianForceAssignments.ToArray();
+            if (visitingLevels?.ContainsKey(row) == true)
+            {
+                continue;
+            }
+            int[] assigned = character.Junction.GuardianForceAssignments.Where(vitals.IsGuardianAvailable).ToArray();
             if ((character.Status & 5) == 5)
             {
                 if (tuning.GuardianExperienceBelowOwnerLevel)

@@ -274,7 +274,7 @@ public sealed class ExpandedBattleGuardianTests
         NativeCharacterVital caster = vitals.Records[3];
         int summonCommand = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3);
         Assert.True(summonCommand >= 0);
-        vitals.Records[3] = caster with { Junction = caster.Junction with { Commands = (uint)(20 + summonCommand) }, GuardianForceCompatibility = Enumerable.Repeat((ushort)3500, 16).ToArray() };
+        vitals.Records[3] = caster with { Junction = caster.Junction with { Commands = (uint)(20 + summonCommand) }, GuardianForceCompatibility = Enumerable.Repeat((ushort)3500, vitals.GuardianForces.Length).ToArray() };
         session.SetCharacterVitals(vitals.WithBattleParty([0, 1, 2, 3], 4));
     }
 

@@ -47,7 +47,7 @@ internal sealed partial class CrossoverGuestHostActions
             {
                 return admission.Reason ?? "Scan is unavailable.";
             }
-            stockAction = action;
+            stockAction = action.StockReservation is null ? null : action;
             reserved = admission.Vitals;
         }
 
@@ -126,7 +126,7 @@ internal sealed partial class CrossoverGuestHostActions
         return choices;
     }
 
-    public bool HandlesOperation(ushort ability) => IsProcessInvocation(ability) || IsDrawStock(ability) || IsMonsterOperation(ability);
+    public bool HandlesOperation(ushort ability) => IsProcessInvocation(ability) || IsDrawStock(ability) || IsMonsterOperation(ability) || IsTaunt(ability);
 
     private bool IsTargetOperation(ushort ability) => ability == ScanMagicId || HandlesOperation(ability);
 
@@ -155,7 +155,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
         if (IsGuardianForceAbility(ability))
         {
-            return GuardianCharge is { Queued: true } charge && charge.Ability == ability ? GuardianUnavailableReason(ability) : "This Guardian Force has no completed charge.";
+            return GuardianCharge is { Queued: true } charge && charge.Ability == ability ? GuardianUnavailableReason(ability) : GuardianRosterText.NotReady;
         }
         if (IsDrawCast(ability))
         {
@@ -207,10 +207,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private int DrawQuantity(Ff7ResolvedEnemyExtension source, Ff7EnemyDrawSlot slot, BattleActionDefinition spell, int random)
     {
-        BattleDrawQuantityRule? rule = encounter.DrawPolicy.Rules?.Quantity;
-        bool assignedGuardianForce = rule?.AssignedGuardianForce is int gf && encounter.Working.Records[kit.RecordRow].Junction.GuardianForceAssignments.Contains(gf);
-        int quantity = NativeBattleDrawRules.Quantity(kit.Level, source.Level, kit.Stats.Magic, spell.DrawResist, slot.Resistance, random, rule, assignedGuardianForce);
-        return quantity > 0 ? Math.Min(100, quantity + encounter.DrawPolicy.Bonus) : 0;
+        return encounter.DrawPolicy.Quantity(kit, encounter.Working, source.Level, spell.DrawResist, slot.Resistance, random);
     }
 
     internal bool KnowsDrawMagic(byte magic) => encounter.KnowsMagic(magic);
@@ -248,7 +245,7 @@ internal sealed partial class CrossoverGuestHostActions
     private Ff7BattleGuestPhysicalHit ApplyDrawCastScale(Ff7BattleGuestPhysicalHit description)
     {
         BattleDrawCastRule scale = encounter.DrawPolicy.Rules?.Cast ?? BattleDrawCastRule.Original;
-        return description with { Attack = description.Attack with { RandomScale = new(scale.RandomMask, scale.RandomBias, scale.Divisor) } };
+        return description with { Attack = description.Attack with { RandomScale = new(scale.RandomMask, scale.RandomBias, scale.Divisor) { SkipRandomRoll = !scale.ConsumeRandom } } };
     }
 
     internal static bool IsAvailableDrawSource(Ff7BattleAiActor actor)
@@ -258,11 +255,16 @@ internal sealed partial class CrossoverGuestHostActions
 
     private bool CanDrawSelection(int slot, Ff7EnemyDrawSlot selection)
     {
-        return selection.IsGuardianForce ? !encounter.GuardianProgress.GuardianAcquired(encounter.Working, selection.MagicId - 64) : encounter.CanDraw(slot, selection.MagicId);
+        return selection.IsGuardianForce ? !encounter.Working.IsGuardianRemoved(selection.MagicId - 64) && !encounter.GuardianProgress.GuardianAcquired(encounter.Working, selection.MagicId - 64) : encounter.CanDraw(slot, selection.MagicId);
     }
 
     private bool OperationAvailable(ushort ability, int target)
     {
+        if (IsTaunt(ability))
+        {
+            return kit.Commands.Contains(EngineGuardianAbilities.TauntCommand) && target >= 4 &&
+                host.Actors.Any(actor => actor.Actor.Slot == target && (actor.Actor.Conditions & 8) != 0 && Ff7GuestBattleStatuses.IsLivingTarget(actor.Actor, allowsPetrify: false));
+        }
         if (IsMonsterOperation(ability))
         {
             return MonsterOperationAvailable(ability, target);
@@ -293,6 +295,11 @@ internal sealed partial class CrossoverGuestHostActions
         if (!OperationAvailable(ability, targetSlot))
         {
             return "The enemy is no longer available.";
+        }
+        if (IsTaunt(ability))
+        {
+            host.ProvokeEnemy(ActorSlot, targetSlot);
+            return "Taunt";
         }
         Ff7ResolvedEnemyExtension source = host.EnemyExtension(targetSlot)!;
         byte magic = (byte)(ability & 255);

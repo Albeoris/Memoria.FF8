@@ -4,21 +4,23 @@ using Memoria.FF7.Formats;
 
 internal static class WorldMachineTests
 {
-    public static void Run()
-    {
-        AliasesAndArithmetic();
-        FullPersistentBankAndBounds();
-        HighPersistentPredicateAnalysis();
-        SchedulerAndColdRestore();
-        MeshPreemption();
-        AttachAndReplaceModel();
-        DeleteModelAndPool();
-        VehicleOperationOperands();
-        NativeReservedWorldOpcode();
-        ChocoboPathWaitContracts();
-        CorruptionAndUnsupported();
-        Console.WriteLine("PASS world VM bank aliases, signed operands, native scheduler, cold snapshot and corruption");
-    }
+    internal static readonly (string Name, Action Run)[] Cases =
+    [
+        ("world bank aliases and arithmetic", AliasesAndArithmetic),
+        ("world persistent bank bounds", FullPersistentBankAndBounds),
+        ("world high persistent predicates", HighPersistentPredicateAnalysis),
+        ("world scheduler and cold continuation", SchedulerAndColdRestore),
+        ("world system call cold continuation", SystemCallColdRestore),
+        ("world failed unload requires restore", FailedUnloadRequiresRestore),
+        ("world idle model scheduling allocations", IdleModelSchedulingDoesNotAllocate),
+        ("world mesh preemption", MeshPreemption),
+        ("world model attachment and replacement", AttachAndReplaceModel),
+        ("world model deletion and reuse", DeleteModelAndPool),
+        ("world vehicle operands", VehicleOperationOperands),
+        ("world reserved opcode", NativeReservedWorldOpcode),
+        ("world Chocobo path waits", ChocoboPathWaitContracts),
+        ("world corrupt snapshots and unsupported instructions", CorruptionAndUnsupported)
+    ];
 
     private static void AliasesAndArithmetic()
     {
@@ -135,6 +137,59 @@ internal static class WorldMachineTests
         }
         Check(JsonSerializer.Serialize(original.Capture()) == JsonSerializer.Serialize(restored.Capture()) && JsonSerializer.Serialize(originalHost.Requests) == JsonSerializer.Serialize(restoredHost.Requests), "Cold continuation must execute identical native scheduler operations.");
         Check(restoredHost.Requests.Count(value => value.Command.Operation == WorldOperation.Move) == 1 && restoredHost.Requests.Any(value => value.Command.Operation == WorldOperation.Speed && value.Command.Arguments[0] == 17), "Move counters must yield once per native tick before on_tick starts.");
+    }
+
+    private static void SystemCallColdRestore()
+    {
+        ushort[] code = [0, 0x110, 64, 0x207, 0x334, 0x110, 17, 0x303, 0x203, 0x110, 42, 0x303, 0x203];
+        WorldProgram program = new(new([new(0, 1), new(3, 9)], code));
+        Host host = new();
+        WorldMachine machine = new(program, new byte[1280], host);
+        machine.StartSystem(0);
+        machine.Tick();
+        WorldSnapshot saved = machine.Capture();
+        Check(saved.System is { CalledModel: -1, ProgramCounter: 9, Calls: [{ ProgramCounter: 4 }] }, "Calling the active system must retain the system identity and the caller's wait PC.");
+        Host coldHost = new();
+        WorldMachine cold = new(program, machine.CopyPersistent(), coldHost);
+        cold.Restore(JsonSerializer.Deserialize<WorldSnapshot>(JsonSerializer.Serialize(saved))!);
+        Throws<InvalidDataException>(() => cold.Restore(saved with { System = saved.System with { CalledModel = -2 } }));
+        machine.Tick();
+        cold.Tick();
+        Check(coldHost.Requests is [{ Command.Arguments: [42] }, { Command.Arguments: [17] }] && cold.Capture().System.ProgramCounter == 0 && JsonSerializer.Serialize(cold.Capture()) == JsonSerializer.Serialize(machine.Capture()) && JsonSerializer.Serialize(coldHost.Requests) == JsonSerializer.Serialize(host.Requests), "The restored system must finish the nested script and continue past the wait once in the same tick.");
+    }
+
+    private static void FailedUnloadRequiresRestore()
+    {
+        WorldProgram program = new(new([new(1, 1)], new ushort[] { 0, 0x110, 7, 0x303, 0x203 }));
+        Host host = new() { Reply = _ => new(false) };
+        WorldMachine machine = new(program, new byte[1280], host);
+        WorldSnapshot saved = machine.Capture();
+        Throws<NotSupportedException>(machine.CompleteUnload);
+        Throws<InvalidOperationException>(() => machine.Capture());
+        Throws<InvalidOperationException>(machine.Tick);
+        Throws<InvalidOperationException>(machine.CompleteUnload);
+        machine.Restore(saved);
+        host.Reply = null;
+        host.Requests.Clear();
+        machine.CompleteUnload();
+        Check(machine.Capture() is { Tick: 0, Unloading: true, System.ProgramCounter: 0 } && host.Requests is [{ Id: 1, Command.Operation: WorldOperation.Speed }], "Restoring a completed snapshot must allow a fresh unload without advancing the tick clock or losing the failed command.");
+    }
+
+    private static void IdleModelSchedulingDoesNotAllocate()
+    {
+        WorldMachine machine = new(new(new([], new ushort[] { 0 })), new byte[1280], new Host());
+        machine.EnsurePresentationModel(1);
+        machine.EnsurePresentationModel(2);
+        machine.EnsurePresentationModel(3);
+        machine.RemoveModel(2);
+        machine.Tick();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int pass = 0; pass < 256; pass++)
+        {
+            machine.Tick();
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Check(bytes == 0, $"Scheduling idle resident models with a nonempty free pool allocated {bytes} bytes.");
     }
 
     private static void CorruptionAndUnsupported()

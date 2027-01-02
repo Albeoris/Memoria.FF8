@@ -5,6 +5,9 @@ using Memoria.FF7.Events;
 public sealed record Ff7GuestFieldVitalsView(int StoryCharacter, string Name, int Level, ushort Hp, ushort MaximumHp)
 {
     public uint? Experience { get; init; }
+    public ushort Mp { get; init; }
+    public ushort MaximumMp { get; init; }
+    public bool? BackRow { get; init; }
 }
 
 public interface IFf7GuestFieldVitals
@@ -49,6 +52,20 @@ public interface IFf7GuestFieldVitals
 public interface IFf7GuestFieldRecovery : IFf7GuestFieldVitals
 {
     void SetFieldHitPoints(int storyCharacter, ushort hitPoints);
+
+    void SetFieldVitals(int storyCharacter, ushort hitPoints, ushort magicPoints)
+    {
+        if (magicPoints != 0)
+        {
+            throw new NotSupportedException("The selected guest does not support MP recovery.");
+        }
+        SetFieldHitPoints(storyCharacter, hitPoints);
+    }
+}
+
+public interface IFf7GuestFieldRows
+{
+    bool TryToggleRow(int storyCharacter);
 }
 
 public enum Ff7GuestEncounterRate

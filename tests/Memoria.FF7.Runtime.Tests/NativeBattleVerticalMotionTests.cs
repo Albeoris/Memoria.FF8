@@ -24,8 +24,8 @@ internal static class NativeBattleVerticalMotionTests
         Check(sequence.Advance(first.State).Events.All(item => item.Opcode != 0xD4), "A continuing pose scheduled D4 twice.");
         Ff7BattleActorMotionState empty = new();
         string before = JsonSerializer.Serialize(empty);
-        Check(Ff7BattleActorMotionEffects.ScheduleVertical(empty, 0, -9000, 60).VerticalSlots[0] is { Step: -150, Remaining: 60 }, "The actual signed distance did not divide to the native step.");
-        Check(Ff7BattleActorMotionEffects.ScheduleVertical(empty, 0, -10, 3).VerticalSlots[0]?.Step == -3 && Ff7BattleActorMotionEffects.ScheduleVertical(empty, 0, 10, 3).VerticalSlots[0]?.Step == 3, "Signed motion division did not truncate toward zero.");
+        Check(Ff7BattleActorMotionEffects.ScheduleVertical(empty, 0, -9000, 60).StepSlots[0] is { Step: -150, Remaining: 60 }, "The actual signed distance did not divide to the native step.");
+        Check(Ff7BattleActorMotionEffects.ScheduleVertical(empty, 0, -10, 3).StepSlots[0]?.Step == -3 && Ff7BattleActorMotionEffects.ScheduleVertical(empty, 0, 10, 3).StepSlots[0]?.Step == 3, "Signed motion division did not truncate toward zero.");
         bool rejected = false;
         try
         {
@@ -55,9 +55,9 @@ internal static class NativeBattleVerticalMotionTests
             y = next.ActorWrites[0].WorldY!.Value;
             state = next;
         }
-        Check(y == -8000 && state.VerticalSlots[0] is { Remaining: 0 }, "The final motion step retired before its extra native callback.");
+        Check(y == -8000 && state.StepSlots[0] is { Remaining: 0 }, "The final motion step retired before its extra native callback.");
         state = Advance(state, _ => throw new InvalidOperationException("Retirement must not read actor height."));
-        Check(state.VerticalSlots[0] is null && state.ActorWrites.Count == 0, "The extra callback did not retire without a height write.");
+        Check(state.StepSlots[0] is null && state.ActorWrites.Count == 0, "The extra callback did not retire without a height write.");
         Ff7BattleActorMotionState wrapped = Advance(Ff7BattleActorMotionEffects.ScheduleVertical(new(), 2, 10, 1), _ => 32765);
         Check(wrapped.ActorWrites.Single().WorldY == -32761, "Actor height did not wrap as a native signed WORD.");
         Ff7BattleActorMotionState current = Ff7BattleActorMotionEffects.ScheduleVertical(new(), 2, 10, 2);
@@ -69,7 +69,7 @@ internal static class NativeBattleVerticalMotionTests
     {
         Ff7BattleActorMotionState state = Ff7BattleActorMotionEffects.ScheduleDeath(new(), 1, false);
         state = Ff7BattleActorMotionEffects.ScheduleVertical(state, 0, 10, 2);
-        Check(state.Slots[0] is not null && state.VerticalSlots[0] is null && state.VerticalSlots[1] is { Target: 0 }, "Death and vertical motion did not share first-free native callback slots.");
+        Check(state.Slots[0] is not null && state.StepSlots[0] is null && state.StepSlots[1] is { Target: 0 }, "Death and vertical motion did not share first-free native callback slots.");
         state = Ff7BattleActorMotionEffects.ScheduleVertical(state, 0, 20, 2);
         Ff7BattleActorMotionState advanced = Advance(state, _ => 100);
         Check(advanced.ActorWrites.Where(write => write.WorldY is not null).Select(write => write.WorldY!.Value).SequenceEqual(new short[] { 105, 115 }), "Same-actor callbacks did not accumulate in shared slot order.");

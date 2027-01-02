@@ -8,6 +8,47 @@ namespace Memoria.FieldEditor;
 
 internal sealed partial class EditorWindow
 {
+    private sealed record PendingNpcReply(EditorDocument Document, string Actor, TextBox Input, Action Committed);
+
+    private PendingNpcReply? pendingNpcReply;
+    private bool HasPendingNpcReply => pendingNpcReply is not null;
+
+    private async Task<bool> FlushNpcReplyAsync()
+    {
+        if (pendingNpcReply is not { } pending)
+        {
+            return true;
+        }
+        EnsureVisualEdit();
+        EditorDocument selected = pending.Document;
+        FieldScriptActor actor = selected.Npcs.Single(item => item.Name == pending.Actor);
+        bool? copy = null;
+        if (selected.QuickTalk(actor)?.Key is { } key && EditorDocument.DialogueTargets(selected.Patch).Where(use => use.Key == key).ToArray() is { Length: > 1 } uses)
+        {
+            ComboBox choice = ReplyScope(actor.Name);
+            StackPanel form = EditorDialogs.FormColumn(DialogueReferences(key, uses, PreviewDialogueUseAsync), choice);
+            if (!await EditorDialogs.FormAsync(this, text, T("Shared reply", "Общая реплика"), form, () => choice.SelectedIndex >= 0))
+            {
+                return false;
+            }
+            copy = choice.SelectedIndex == 0;
+        }
+        selected.SetQuickTalk(actor.Name, pending.Input.Text ?? "", copy);
+        pendingNpcReply = null;
+        pending.Committed();
+        return true;
+    }
+
+    private ComboBox ReplyScope(string actor)
+    {
+        return new()
+        {
+            Name = "NpcReplyScope",
+            ItemsSource = new[] { T($"Copy all translations for {actor}", $"Создать копию со всеми переводами для {actor}"), T("Change the shared reply", "Изменить общую реплику") },
+            SelectedIndex = 0
+        };
+    }
+
     private Task CreateNpcAsync(FieldEditorPick hit)
     {
         EnsureVisualEdit();
@@ -25,10 +66,10 @@ internal sealed partial class EditorWindow
             authoredSelection = (target.Id, selection.Name);
         }
         RefreshDocument();
-        await RefreshNpcPreviewAsync(packageChanged: true);
+        await ProjectSiteAsync();
     }
 
-    private async Task RefreshNpcPreviewAsync(bool packageChanged = false)
+    private async Task RefreshNpcPreviewAsync()
     {
         if (document is not { } selected || host is null || playing || inspected?.FieldId != selected.Field.Id)
         {
@@ -36,7 +77,7 @@ internal sealed partial class EditorWindow
         }
         IReadOnlyList<FieldScriptActor> next = selected.Npcs;
         bool structureChanged = !ReferenceEquals(previewNpcs, next) && (next.Count != previewNpcs.Count || next.Zip(previewNpcs).Any(pair => pair.First with { Placement = null } != pair.Second with { Placement = null }));
-        if (structureChanged || packageChanged && next.Count > 0 && previewMode.SelectedIndex == 0)
+        if (structureChanged)
         {
             RememberFieldCamera();
             refreshing = true;
@@ -77,6 +118,9 @@ internal sealed partial class EditorWindow
         {
             return result;
         }
+        string actorName = npc.Name;
+        FieldScriptActor Current() => selected.Npcs.Single(item => item.Name == actorName);
+        npc = Current();
         result.Children.Add(Heading(npc.DisplayName ?? npc.Name));
         if (npc.Placement is { } placement)
         {
@@ -87,7 +131,7 @@ internal sealed partial class EditorWindow
             {
                 result.Children.Add(Copy(NpcHiddenReason(npc, actor), Accent));
             }
-            result.Children.Add(Action(T("Name, model and visibility…", "Имя, модель и видимость…"), () => EditNpcAsync(selected, npc, placement)));
+            result.Children.Add(Action(T("Name, model and visibility…", "Имя, модель и видимость…"), () => EditNpcAsync(selected, Current(), placement)));
         }
         else
         {
@@ -97,48 +141,79 @@ internal sealed partial class EditorWindow
         {
             TextBox line = new() { Name = "NpcQuickTalk", AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MinHeight = 68, MaxHeight = 160, Text = reply.Text };
             result.Children.Add(Labeled($"{T("Talk", "При разговоре")} · {selected.Field.Language.ToUpperInvariant()}", line));
-            Button apply = Action(T("Apply reply", "Применить реплику"), async () =>
-            {
-                EnsureVisualEdit();
-                selected.SetQuickTalk(npc.Name, line.Text ?? "");
-                await DraftChangedAsync();
-            });
+            Button apply = Action(T("Apply reply", "Применить реплику"), DraftChangedAsync);
             apply.Name = "ApplyNpcQuickTalk";
             apply.IsEnabled = false;
-            line.TextChanged += (_, _) => apply.IsEnabled = !string.IsNullOrWhiteSpace(line.Text) && line.Text != reply.Text;
-            result.Children.Add(apply);
-            if (reply.Key is { } key)
+            Button reset = new() { Content = T("Reset", "Сбросить"), IsEnabled = false };
+            reset.Click += (_, _) => line.Text = reply.Text;
+            result.Children.Add(Row(apply, reset));
+            Button translations = Action(T("Translations", "Переводы"), async () =>
             {
-                result.Children.Add(Action($"{T("Translations", "Переводы")} · {key}", async () =>
+                if (selected.QuickTalk(Current())?.Key is { } key)
                 {
-                    await ShowDialogueBankAsync(selected, key, this);
+                    await EditDialogueBankAsync(selected, key, this, npc.Name);
                     await DraftChangedAsync();
-                }));
+                }
+            });
+            result.Children.Add(translations);
+            TextBlock usage = Copy("");
+            result.Children.Add(usage);
+            Committed();
+            line.PropertyChanged += (_, change) =>
+            {
+                if (change.Property != TextBox.TextProperty)
+                {
+                    return;
+                }
+                bool changed = (line.Text ?? "") != reply.Text;
+                apply.IsEnabled = changed && !string.IsNullOrWhiteSpace(line.Text);
+                reset.IsEnabled = changed;
+                bool wasPending = HasPendingNpcReply;
+                if (changed && pendingNpcReply?.Input != line)
+                {
+                    pendingNpcReply = new(selected, npc.Name, line, Committed);
+                }
+                else if (!changed && pendingNpcReply?.Input == line)
+                {
+                    pendingNpcReply = null;
+                }
+                if (wasPending != HasPendingNpcReply)
+                {
+                    RefreshToolbar();
+                }
+            };
+            if (pendingNpcReply is { } pending && pending.Document == selected && pending.Actor == npc.Name)
+            {
+                line.Text = pending.Input.Text;
+            }
+
+            void Committed()
+            {
+                reply = selected.QuickTalk(Current())!.Value;
+                apply.IsEnabled = false;
+                reset.IsEnabled = false;
+                translations.IsVisible = usage.IsVisible = reply.Key is not null;
+                if (reply.Key is { } key)
+                {
+                    usage.Text = $"{key} · {UsageCount(EditorDocument.DialogueUses(selected.Patch)[key].Count())}";
+                }
             }
         }
         else if (!npc.ScriptOnly)
         {
             result.Children.Add(Copy(T("Talk runs a custom scene. Edit its actions below.", "При разговоре запускается сцена. Измените её действия ниже.")));
         }
-        result.Children.Add(Action(T("Advanced Talk…", "Сценарий разговора…"), () => EditNpcHandlerAsync(selected, npc, npc.Handlers.FirstOrDefault(body => body.Event == FieldScriptActorEvent.Talk), FieldScriptActorEvent.Talk)));
+        result.Children.Add(Action(T("Advanced Talk…", "Сценарий разговора…"), () => EditNpcHandlerAsync(selected, Current(), Current().Handlers.FirstOrDefault(body => body.Event == FieldScriptActorEvent.Talk), FieldScriptActorEvent.Talk)));
         foreach (FieldScriptActorHandler body in npc.Handlers.Where(body => body.Event != FieldScriptActorEvent.Talk))
         {
-            result.Children.Add(Action(body.Name, () => EditNpcHandlerAsync(selected, npc, body, body.Event)));
+            result.Children.Add(Action(body.Name, () => EditNpcHandlerAsync(selected, Current(), body, body.Event)));
         }
-        result.Children.Add(Action(T("New handler…", "Новый обработчик…"), () => EditNpcHandlerAsync(selected, npc, null, null)));
+        result.Children.Add(Action(T("New handler…", "Новый обработчик…"), () => EditNpcHandlerAsync(selected, Current(), null, null)));
         if (!npc.ScriptOnly && inspected?.Actors.FirstOrDefault(actor => actor.Package == (selected.Mod?.Id ?? "editor-draft") && actor.Name == npc.Name && actor.Active) is { } live)
         {
             result.Children.Add(new Expander { Header = T("Preview pose", "Предпросмотр позы"), Content = BuildActorPreview(live) });
         }
-        result.Children.Add(Action(T("Remove NPC…", "Удалить NPC…"), async () =>
-        {
-            EnsureVisualEdit();
-            if (await EditorDialogs.ConfirmAsync(this, text, T("Remove NPC", "Удалить NPC"), npc.DisplayName ?? npc.Name, T("Remove", "Удалить")))
-            {
-                selected.RemoveNpc(npc.Name);
-                await DraftChangedAsync();
-            }
-        }));
+        result.Children.Add(Action(T("Remove NPC…", "Удалить NPC…"), () => RemoveNpcAsync(selected, Current())));
         return result;
     }
 
@@ -235,21 +310,40 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private async Task EditNpcHandlerAsync(EditorDocument selected, FieldScriptActor npc, FieldScriptActorHandler? original, FieldScriptActorEvent? trigger)
+    private Task EditNpcHandlerAsync(EditorDocument selected, FieldScriptActor npc, FieldScriptActorHandler? original, FieldScriptActorEvent? trigger)
+    {
+        return ShowNpcHandlerAsync(selected, npc, original, trigger, null);
+    }
+
+    private async Task ShowNpcHandlerAsync(EditorDocument selected, FieldScriptActor npc, FieldScriptActorHandler? original, FieldScriptActorEvent? trigger, EditorDialogueUse? focus)
     {
         EnsureVisualEdit();
         FieldScriptActorEvent[] kinds = Enum.GetValues<FieldScriptActorEvent>();
-        ComboBox entry = new() { ItemsSource = kinds.Select(kind => kind switch { FieldScriptActorEvent.Initialize => T("On entry", "При входе"), FieldScriptActorEvent.Update => T("Update", "Во время посещения"), FieldScriptActorEvent.Talk => T("Talk", "При разговоре"), _ => T("Contact", "При контакте") }).Prepend(T("Named request", "Именованный запрос")).ToArray(), SelectedIndex = trigger is { } target ? Array.IndexOf(kinds, target) + 1 : 0, IsEnabled = original is null && trigger is null };
-        TextBox name = new() { Text = original?.Name ?? trigger?.ToString().ToLowerInvariant() ?? "", IsReadOnly = original is not null };
-        CheckBox subroutine = new() { Content = T("Shared subroutine (runs for caller)", "Общий обработчик в контексте вызывающего актёра"), IsChecked = original?.Subroutine ?? false };
+        ComboBox entry = new() { Name = "NpcTrigger", ItemsSource = kinds.Select(kind => kind switch { FieldScriptActorEvent.Initialize => T("On entry", "При входе"), FieldScriptActorEvent.Update => T("Update", "Во время посещения"), FieldScriptActorEvent.Talk => T("Talk", "При разговоре"), _ => T("Contact", "При контакте") }).Prepend(T("Named request", "Именованный запрос")).ToArray(), SelectedIndex = trigger is { } target ? Array.IndexOf(kinds, target) + 1 : 0, IsEnabled = original is null && trigger is null };
+        TextBox name = new() { Name = "NpcHandlerName", Text = original?.Name ?? trigger?.ToString().ToLowerInvariant() ?? "", IsReadOnly = original is not null };
+        CheckBox subroutine = new() { Name = "NpcSubroutine", Content = T("Shared subroutine (runs for caller)", "Общий обработчик в контексте вызывающего актёра"), IsChecked = original?.Subroutine ?? false };
+        TextBlock restriction = Copy(T("Only a named request can run for its caller. Events run for this NPC.", "Только именованный запрос может выполняться от лица вызывающего актёра. События выполняет сам NPC."));
+        entry.SelectionChanged += (_, _) => RefreshSubroutine();
+        RefreshSubroutine();
         TextBox body = ActionTextEditor(original is null ? "" : EditorSceneActions.Format(original.Actions, original.AuthoringSource));
         body.Name = "NpcHandlerActions";
+        FocusDialogueUse(body, focus);
         TextBlock failure = Copy("");
-        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Trigger", "Вход"), entry), Labeled(T("Handler name", "Имя обработчика"), name), subroutine, BuildActionPalette(selected, body), body, failure);
+        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Trigger", "Вход"), entry), Labeled(T("Handler name", "Имя обработчика"), name), subroutine, restriction, BuildActionPalette(selected, body), body, failure);
         form.Children.Add(new Expander { Header = T("Scene command reference", "Справочник команд сцены"), Content = Copy(EditorSceneActions.Reference) });
         if (await selected.EditFormAsync(() => EditorDialogs.FormAsync(this, text, T("NPC scene", "Сцена NPC"), form, Commit)))
         {
             await DraftChangedAsync();
+        }
+
+        void RefreshSubroutine()
+        {
+            subroutine.IsEnabled = entry.SelectedIndex == 0;
+            restriction.IsVisible = !subroutine.IsEnabled;
+            if (!subroutine.IsEnabled)
+            {
+                subroutine.IsChecked = false;
+            }
         }
 
         bool Commit()
@@ -263,7 +357,7 @@ internal sealed partial class EditorWindow
                     throw new InvalidDataException("Choose a distinct stable handler name and entry.");
                 }
                 string source = body.Text ?? "";
-                selected.SetNpcHandler(npc.Name, new() { Name = stable, Event = eventKind, Subroutine = eventKind is null && subroutine.IsChecked == true, Actions = EditorSceneActions.Parse(source), AuthoringSource = source });
+                selected.SetNpcHandler(npc.Name, new() { Name = stable, Event = eventKind, Subroutine = subroutine.IsChecked == true, Actions = EditorSceneActions.Parse(source), AuthoringSource = source });
                 return true;
             }
             catch (Exception exception) when (exception is InvalidDataException or ArgumentException or NotSupportedException)

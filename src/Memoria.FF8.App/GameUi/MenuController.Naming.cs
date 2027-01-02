@@ -32,8 +32,8 @@ public sealed partial class MenuController
     private char? _nameHighSurrogate;
     private int _namePage;
     private bool _nameKeyboard;
-    public bool IsNamingScreen => ScreenId is "debug-names" or "debug-name-input" or "name-input" or AppearanceNameEditor;
-    public bool IsEditingName => IsOpen && (ScreenId == AppearanceNameEditor ? _nameOptions is not null : ScreenId is "debug-name-input" or "name-input" && _nameTarget is not null);
+    public bool IsNamingScreen => ScreenId is "debug-names" or "debug-name-input" or "name-input" or RosterName or AppearanceNameEditor;
+    public bool IsEditingName => IsOpen && (ScreenId == AppearanceNameEditor ? _nameOptions is not null : ScreenId is "debug-name-input" or "name-input" or RosterName && _nameTarget is not null);
     public bool IsNamePrompt => IsEditingName && ScreenId == "name-input";
     internal bool NamingControllerConnected { get; set; }
     internal bool IsTypingName => IsEditingName && _nameKeyboard && SelectedIndex < NameCells;
@@ -48,7 +48,7 @@ public sealed partial class MenuController
 
     public void OpenNamePrompt(int subject, string name, Action<string> accept, NamePromptOptions? options = null)
     {
-        if (options is null ? !GameNames.IsValidSubject(subject) : subject < 0)
+        if (options is null ? !GameNames.IsValidSubject(subject) && !GameNames.TryGuardianForceId(subject, out _) : subject < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(subject));
         }
@@ -58,7 +58,7 @@ public sealed partial class MenuController
         }
         Open("name-input");
         _acceptName = accept;
-        BeginName(new DebugNameTarget(subject, name, subject is >= 16 and <= 31 ? "Guardian Force" : "Character"), options);
+        BeginName(new DebugNameTarget(subject, name, GameNames.TryGuardianForceId(subject, out _) ? "Guardian Force" : "Character"), options);
     }
 
     private void BeginName(DebugNameTarget? target, NamePromptOptions? options = null)
@@ -101,7 +101,7 @@ public sealed partial class MenuController
             Entries = c => c._readNames?.Invoke().Select(target => new MenuEntry(target.Subject.ToString(CultureInfo.InvariantCulture), c.FormatSystemText("debug.names.target", "{0} · {1}", c.DebugNameCategory(target.Category), target.Name), SystemText("ui.registernamingscreens.entry.help.edit.this.name.in.the.current.game", "Edit this name in the current game."), Action: new MenuAction("name-edit", target.Subject.ToString(CultureInfo.InvariantCulture)))).ToArray() ?? [],
             Details = _ => [SystemText("ui.registernamingscreens.details.characters.and.guardian.forces", "Characters and Guardian Forces"), SystemText("ui.registernamingscreens.details.select.a.name.to.edit.it", "Select a name to edit it."), SystemText("ui.registernamingscreens.details.confirm.applies.to.the.current.game", "Confirm applies to the current game."), SystemText("ui.registernamingscreens.details.cancel.discards.the.draft", "Cancel discards the draft."), SystemText("ui.registernamingscreens.details.save.the.game.to.keep.your.changes", "Save the game to keep your changes.")]
         });
-        foreach (string id in new[] { "debug-name-input", "name-input", AppearanceNameEditor })
+        foreach (string id in new[] { "debug-name-input", "name-input", RosterName, AppearanceNameEditor })
         {
             Register(new MenuScreenDefinition
             {
@@ -206,24 +206,22 @@ public sealed partial class MenuController
             >= 33 and <= 42 => _nameTarget.Subject - 32,
             _ => null
         };
+        bool guardian = GameNames.TryGuardianForceId(_nameTarget?.Subject ?? -1, out int guardianId);
         UiImage portrait = _nameTarget?.Subject switch
         {
+            _ when _nameOptions?.Portrait is UiImageSource suppliedPortrait => new UiImage { Source = suppliedPortrait },
             2 => Artwork(UiImageKind.AngeloPortrait, 0),
             GameNames.BokoSubject => Artwork(UiImageKind.ChocoboPortrait, 0),
             GameNames.GrieverSubject => Artwork(UiImageKind.GrieverPortrait, 0),
-            >= 16 and <= 31 => Artwork(UiImageKind.GuardianForcePortrait, _nameTarget.Subject - 16),
+            _ when guardian => Artwork(UiImageKind.GuardianForcePortrait, Data.GuardianForces.FirstOrDefault(force => force.NativeId == guardianId)?.PortraitId ?? (guardianId < 16 ? guardianId : null)),
             _ => Artwork(UiImageKind.CharacterPortrait, portraitId)
         };
-        if (_nameOptions?.Portrait is UiImageSource suppliedPortrait)
-        {
-            portrait.Source = suppliedPortrait;
-        }
         if (!presetName)
         {
             Place(page, portrait, 1, 0);
         }
         UiGrid identity = Grid([1, 1.4f], [1], 3);
-        string instruction = presetName ? AppearanceText("name-help", "Choose a new name for this preset.") : _nameTarget?.Subject is >= 16 and <= 31 ? SystemText("ui.buildnameinput.label.name.the.guardian.force", "Name the Guardian Force") : SystemText("ui.buildnameinput.label.name.the.character", "Name the character");
+        string instruction = presetName ? AppearanceText("name-help", "Choose a new name for this preset.") : guardian ? SystemText("ui.buildnameinput.label.name.the.guardian.force", "Name the Guardian Force") : SystemText("ui.buildnameinput.label.name.the.character", "Name the character");
         Place(identity, Panel(SystemText("ui.buildnameinput.panel.help", "HELP"), Label(instruction, 24)), 0);
         UiGrid name = Grid([1, 0.45f], [1], 0);
         Place(name, Label(_nameDraft + "_", 28), 0);
@@ -231,10 +229,40 @@ public sealed partial class MenuController
         Place(name, Label($"{length}/{NameMaximumLength}", 15), 1);
         Place(identity, Panel(SystemText("ui.buildnameinput.panel.name", "NAME"), name), 1);
         Place(page, identity, 1, presetName ? 0 : 1, 1, presetName ? 2 : 1);
-        UiGrid commands = new() { Columns = 1, Rows = 10, Gap = 1 };
+        (UiPanel commands, UiPanel input) = BuildNameControls();
+        Place(page, commands, 2, 0);
+        Place(page, input, 2, 1);
+        Place(page, Panel(null, Label(Message.Length > 0 ? Message : _nameOptions is null ? SystemText("ui.buildnameinput.label.20.characters", "20 characters") : FormatSystemText("debug.names.supported-characters", "{0} supported characters", NameMaximumLength), 16)), 3, 0, 1, 2);
+        return page;
+    }
+
+    internal UiView BuildNamePad(float width, float height, UiRect area)
+    {
+        if (_view is not null)
+        {
+            return _view;
+        }
+        UiAnchorPanel root = new() { Padding = new UiThickness(area.X, area.Y, width - area.Right, height - area.Bottom) };
+        UiGrid pad = Grid([1], [1, 2.45f], 6);
+        (UiPanel commands, UiPanel input) = BuildNameControls(compact: true);
+        commands.Padding = new UiThickness(32, 12, 10, 12);
+        Place(pad, commands, 0, 0);
+        Place(pad, input, 0, 1);
+        root.Children.Add(pad);
+        _view = new UiView(root) { DesignWidth = width, DesignHeight = height, ViewportMode = UiViewportMode.Fit };
+        _view.Resize(width, height);
+        string? selected = SelectedEntry?.Id;
+        _view.Focus(FocusableDescendants(root).First(element => element.Id == selected));
+        return _view;
+    }
+
+    private (UiPanel Commands, UiPanel Input) BuildNameControls(bool compact = false)
+    {
+        int commandCount = compact && IsNamePrompt ? 9 : 10;
+        UiGrid commands = new() { Columns = 1, Rows = commandCount, Gap = 1 };
         UiGrid keys = new() { Columns = NameColumns, Rows = NameRows, Gap = 0 };
         IReadOnlyList<MenuEntry> entries = Entries;
-        for (int index = 0; index < entries.Count; index++)
+        for (int index = 0; index < NameCells + commandCount; index++)
         {
             if (_nameKeyboard && index < NameCells)
             {
@@ -252,7 +280,6 @@ public sealed partial class MenuController
                 Place(commands, button, index - NameCells);
             }
         }
-        Place(page, Panel(null, commands), 2, 0);
         UiElement input = keys;
         if (_nameKeyboard)
         {
@@ -260,9 +287,7 @@ public sealed partial class MenuController
             keyboard.Children.Add(Lines([SystemText("ui.buildnameinput.details.use.your.keyboard.to.enter.a.name", "Use your keyboard to enter a name."), SystemText("ui.buildnameinput.details.or.select.an.on.screen.keyboard", "Or select an on-screen keyboard"), SystemText("ui.buildnameinput.details.from.the.menu.on.the.left", "from the menu on the left.")], 22));
             input = keyboard;
         }
-        Place(page, Panel(_nameKeyboard ? NameCommandLabel("Keyboard") : NamePageLabel(), input), 2, 1);
-        Place(page, Panel(null, Label(Message.Length > 0 ? Message : _nameOptions is null ? SystemText("ui.buildnameinput.label.20.characters", "20 characters") : FormatSystemText("debug.names.supported-characters", "{0} supported characters", NameMaximumLength), 16)), 3, 0, 1, 2);
-        return page;
+        return (Panel(null, commands), Panel(_nameKeyboard ? NameCommandLabel("Keyboard") : NamePageLabel(), input));
     }
 
     public bool EnterNameCharacter(char character)
@@ -496,7 +521,7 @@ public sealed partial class MenuController
                 Message = "";
                 break;
             case "name-default":
-                _nameDraft = _nameOptions?.DefaultName ?? GameNames.DefaultName(_nameTarget!.Subject);
+                _nameDraft = _nameOptions?.DefaultName ?? (GameNames.TryGuardianForceId(_nameTarget!.Subject, out int id) && id >= 16 ? _nameTarget.Name : GameNames.DefaultName(_nameTarget.Subject));
                 Message = "";
                 break;
             case "name-save":
@@ -522,7 +547,12 @@ public sealed partial class MenuController
                     {
                         throw new ArgumentException("The name is outside the selected prompt's resource contract.");
                     }
-                    if (IsNamePrompt)
+                    if (ScreenId == RosterName)
+                    {
+                        rosterDraft = rosterDraft! with { Name = name };
+                        Back();
+                    }
+                    else if (IsNamePrompt)
                     {
                         _acceptName!(name);
                         Close();

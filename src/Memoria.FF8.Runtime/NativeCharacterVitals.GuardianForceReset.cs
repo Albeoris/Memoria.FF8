@@ -32,7 +32,7 @@ public sealed partial record NativeCharacterVitals
             ushort[] compatibility = (character.GuardianForceCompatibility ?? baseline).ToArray();
             foreach (int id in guardianIds)
             {
-                compatibility[id] = baseline[id];
+                compatibility[id] = id < baseline.Length ? baseline[id] : checked((ushort)GetGuardianDefinition(id)!.Compatibility);
             }
             characters[row] = character with { GuardianForceCompatibility = compatibility };
         }

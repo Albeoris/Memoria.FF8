@@ -16,6 +16,84 @@ public sealed class OfficialModDistributionTests : IDisposable
     private static string Range => $"[{EngineBuildMetadata.CompatibilityVersion},)";
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData("Classic", "fr")]
+    [InlineData("Remastered", "en")]
+    [InlineData("Remastered", "ja")]
+    public async Task Ff8ArtworkInstallsAndLoadsAcrossDeclaredEditionsAndLanguages(string edition, string language)
+    {
+        OfficialModTarget target = new("FFVIII", ["Classic"], ["en"]);
+        OfficialModComponent component = new("fixture", "Memoria", "Memoria/fixture", "fixture", "Fixture", "Test artwork", "Items", "memoria-native", "download", true, target, null);
+        var (archive, entry) = Package("1.0.0", component: component);
+        string profile = $"{edition}/{language}/fixture";
+        Assert.True(new ModCatalogScope(ModCatalogGame.Ff8, profile).Includes(entry));
+        Assert.False(OfficialModCatalog.TargetMatches(component, ModLibraryProfile.Ff9Edition, language));
+        ModPackageInstaller installer = Installer(profile);
+        Assert.Null(installer.CompatibilityError(entry));
+        ModPackageInstallPlan plan = await installer.InspectAsync(archive, entry, Token);
+        await installer.RequestInstallAsync(plan, true, Token);
+        Assert.True(Assert.Single(installer.RecoverAndApply()).Installed);
+        using ModRuntime runtime = new(root, watch: false, modsDirectory: Mods, edition: edition, language: language);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        Assert.Contains(runtime.Catalog.Packages, package => package.Id == plan.PackageId && package.Status == ModEffectiveStatus.Active);
+        Assert.True(Assert.Single(installer.CompleteStartupApplications([plan.PackageId])).Installed);
+    }
+
+    [Fact]
+    public void Ff7TranslationUsesTheFf7LibraryWithBothHostEditions()
+    {
+        OfficialModTarget target = new("FFVIII", ["Classic", "Remastered"], ["*"]);
+        OfficialModComponent component = new("translation", "Memoria", "Memoria/translation", "translation", "Translation", "Example", "FFVII", "memoria-native", "download", true, target, null) { RequiresExplicitEnable = true };
+        Assert.True(new ModCatalogScope(ModCatalogGame.Ff7, "Classic/en").Includes(component));
+        Assert.True(new ModCatalogScope(ModCatalogGame.CrossWorld, "Remastered/fr").Includes(component));
+        Assert.False(new ModCatalogScope(ModCatalogGame.Ff8, "Classic/en").Includes(component));
+        Assert.True(OfficialModCatalog.TargetMatches(target, "Classic", "en"));
+        Assert.True(OfficialModCatalog.TargetMatches(target, "Remastered", "fr"));
+    }
+
+    [Fact]
+    public void StandaloneFf7RecognizesSharedEnemyIntegrationWithoutAcceptingFf8Components()
+    {
+        OfficialModComponent integration = Assert.Single(OfficialModCatalog.SeedComponents, component => component.RuntimePackageId == ModRuntime.Ff7EnemyIntegrationPackageId);
+        ModCatalogScope scope = new(ModCatalogGame.Ff7, "FFVII/ja/fixture");
+        Assert.True(scope.Includes(integration));
+        Assert.True(OfficialModCatalog.TargetMatches(integration with { Category = "Memoria" }, ModLibraryProfile.Ff7Edition, "ja"));
+        Assert.True(OfficialModCatalog.TargetMatches(integration, "Classic", "en"));
+        Assert.False(OfficialModCatalog.TargetMatches(integration, "Remastered", "en"));
+        Assert.False(scope.Includes(OfficialModCatalog.GirlNextDoor));
+        Assert.False(OfficialModCatalog.TargetMatches(OfficialModCatalog.GirlNextDoor, ModLibraryProfile.Ff7Edition, "en"));
+    }
+
+    [Fact]
+    public async Task StandaloneFf7HonorsTheOfficialPackageLanguageThroughInstallationAndDiscovery()
+    {
+        OfficialModTarget target = new("FFVIII", ["Classic"], ["fr"]);
+        OfficialModComponent component = new("fixture-seven", "Memoria", "Memoria/fixture-seven", "fixture-seven", "Seven", "Enemy adjustments", "FFVII", "memoria-native", "download", true, target, null);
+        var (archive, entry) = Package("1.0.0", component: component);
+        ModPackageInstaller installer = Installer("FFVII/fr/fixture");
+        ModPackageInstaller otherLanguage = Installer("FFVII/en/fixture");
+        Assert.True(new ModCatalogScope(ModCatalogGame.Ff7, "FFVII/fr/fixture").Includes(entry));
+        Assert.False(new ModCatalogScope(ModCatalogGame.Ff7, "FFVII/en/fixture").Includes(entry));
+        await Assert.ThrowsAsync<NotSupportedException>(() => otherLanguage.InspectAsync(archive, entry, Token));
+        var (otherArchive, otherEntry) = Package("1.0.1");
+        await Assert.ThrowsAsync<NotSupportedException>(() => installer.InspectAsync(otherArchive, otherEntry, Token));
+
+        ModPackageInstallPlan plan = await installer.InspectAsync(archive, entry, Token);
+        await installer.RequestInstallAsync(plan, cancellationToken: Token);
+        Assert.Empty(otherLanguage.RecoverAndApply());
+        Assert.True(Assert.Single(installer.RecoverAndApply()).Installed);
+        Assert.True(Assert.Single(installer.CompleteStartupApplications([plan.PackageId])).Installed);
+        using ModRuntime runtime = new(root, ModCompatibility.IsCompatibleWithFf7, watch: false, modsDirectory: Mods, edition: ModLibraryProfile.Ff7Edition, language: "fr");
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        Assert.Equal(ModEffectiveStatus.Active, Assert.Single(runtime.InstalledPackages, package => package.Id == plan.PackageId).Status);
+        using ModRuntime other = new(root, ModCompatibility.IsCompatibleWithFf7, watch: false, modsDirectory: Mods, edition: ModLibraryProfile.Ff7Edition, language: "en");
+        Assert.True(other.PreparePending(force: true));
+        Assert.True(other.CommitPending());
+        Assert.Equal(ModEffectiveStatus.IncompatibleEdition, Assert.Single(other.InstalledPackages, package => package.Id == plan.PackageId).Status);
+    }
+
     [Fact]
     public async Task OptInBattlePolicyInstallsDisabledAndRetainsExplicitEnableOnUpdate()
     {
@@ -209,15 +287,27 @@ public sealed class OfficialModDistributionTests : IDisposable
             Assert.NotNull(installed.Official);
             using JsonDocument settings = JsonDocument.Parse(File.ReadAllText(preferences));
             Assert.False(settings.RootElement.GetProperty("components").GetProperty("other").GetBoolean());
-            Assert.True(runtime.SetEnabled(installed.Id, false).Success);
-            Assert.True(runtime.PreparePending(force: true));
-            Assert.True(runtime.CommitPending());
-            Assert.Equal(ModEffectiveStatus.Disabled, Assert.Single(runtime.InstalledPackages).Status);
-            Assert.True(runtime.SetEnabled(installed.Id, true).Success);
-            Assert.True(runtime.PreparePending(force: true));
-            Assert.True(runtime.CommitPending());
-            Assert.Equal(ModEffectiveStatus.Active, Assert.Single(runtime.InstalledPackages).Status);
+            Toggle(false, ModEffectiveStatus.Disabled);
+            Toggle(true, ModEffectiveStatus.Active);
             return installed;
+
+            void Toggle(bool enabled, ModEffectiveStatus expected)
+            {
+                Assert.True(runtime.SetEnabled(installed.Id, enabled).Success);
+                // A notification for the preference write can supersede an otherwise valid candidate.
+                Assert.True(SpinWait.SpinUntil(() =>
+                {
+                    Assert.True(runtime.PreparePending(force: true));
+                    if (runtime.CommitPending(out bool superseded))
+                    {
+                        return true;
+                    }
+                    Assert.True(superseded);
+                    return false;
+                }, TimeSpan.FromSeconds(5)));
+                Assert.Equal(expected, Assert.Single(runtime.Catalog.Packages).Status);
+                Assert.Equal(expected, Assert.Single(runtime.InstalledPackages).Status);
+            }
         }, Token);
         await WaitFor(() => library.View.Jobs.Single().Phase == "Installed");
 
@@ -635,7 +725,7 @@ public sealed class OfficialModDistributionTests : IDisposable
     {
         Directory.CreateDirectory(root);
         engineRange ??= Range;
-        OfficialModTarget target = new("FFVIII", ["Classic"], ["*"]);
+        OfficialModTarget target = component?.Target ?? new("FFVIII", ["Classic"], ["*"]);
         byte[] payload = Encoding.UTF8.GetBytes("fixture " + version);
         byte[] ini = "enabled = 0\n"u8.ToArray();
         component ??= new("fixture", "Memoria", "Memoria/fixture", "fixture", "Fixture", "Test artwork", "Items", "memoria-native", "download", true, target, null);

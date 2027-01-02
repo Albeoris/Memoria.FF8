@@ -44,7 +44,7 @@ internal static class NativeFieldLadderDestinationTests
         Check(before == JsonSerializer.Serialize(new { mesh, blocked, player, gate, landing }), "Endpoint topology preview changed actual geometry, blocks or player placement.");
         CheckResolution(mesh, blocked, player, gate, landing);
         CheckLiteralAnalysis();
-        Console.WriteLine("Literal player ladder destination advice, endpoint guards and prerequisite-before-foreign-scan checks passed.");
+        Console.WriteLine("Literal player ladder destination advice, endpoint guards and competing route costs passed.");
     }
 
     private static void CheckResolution(PcWalkmeshTriangle[] mesh, byte[] blocked, Ff7Actor player, PcFieldGateway gate, FieldActorLadderLanding landing)
@@ -52,7 +52,7 @@ internal static class NativeFieldLadderDestinationTests
         Ff7AutoPlayTarget gateway = new("gateway", -1, -1, Ff7AutoPlayTargetKind.Gateway, "gate", false, Vector3.Zero, GatewayIndex: 0, DestinationField: 200);
         Ff7AutoPlayTarget foreign = gateway with { Id = "foreign", GatewayIndex = 1, DestinationField = 400 };
         Ff7AutoPlayTarget producer = new("ladder", 2, 4, Ff7AutoPlayTargetKind.LineTouch, "ladder-condition", false, Vector3.Zero, MayChangeNavigation: true) { LadderLandings = [landing] };
-        foreach (int variant in new[] { 0, 1, 2, 3 })
+        foreach (int variant in new[] { 0, 1, 2, 3, 4 })
         {
             Ff7AutoPlayTarget candidate = variant == 1 ? producer with { AnalysisComplete = false } : variant == 2 ? producer with { LadderLandings = [landing with { Literal = false }] } : producer;
             Ff7AutoPlayObservation observation = new("ff7:100:program", "program", 1, [foreign, candidate, gateway], true, true) { NavigationKey = "lower" };
@@ -66,12 +66,20 @@ internal static class NativeFieldLadderDestinationTests
             int[] Read(ushort field)
             {
                 reads.Add(field);
-                return field == 200 ? [300] : [];
+                return field == 200 || variant == 4 && field == 400 ? [300] : [];
             }
             bool Available(Ff7AutoPlayTarget target) => target.Id != gateway.Id && (target.Id != candidate.Id || variant != 3);
             bool Establishes(Ff7AutoPlayTarget target, Ff7AutoPlayTarget selected) => selected.Id == gateway.Id && Ff7AutoPlayPolicy.CanEstablishFieldGatewayLanding(mesh, blocked, player, gate, target.LadderLandings);
             Ff7AutoPlayPolicy.ResolveFieldDestinationGoal(state, observation, Read, Available, Establishes);
-            Check(variant == 0 ? state.NavigationGoal?.EventId == producer.Id && !reads.Contains(400) : state.NavigationGoal?.EventId != producer.Id, "Destination advice bypassed a real prerequisite or admitted an unknown/disabled/incomplete producer.");
+            if (variant is 0 or 4)
+            {
+                Check(reads.Contains(200) && reads.Contains(400), "Destination advice must compare the ladder route with the available gateway.");
+                Check(state.NavigationGoal?.EventId == (variant == 4 ? foreign.Id : producer.Id), "The ladder must precede a blocked route when needed and yield to a shorter open route.");
+            }
+            else
+            {
+                Check(state.NavigationGoal is null, "An incomplete, nonliteral or disabled producer authorized a route.");
+            }
             Check(coverage == JsonSerializer.Serialize(state.Coverage) && state.DestinationField == 300, "Destination advice credited native execution or changed explicit intent.");
         }
     }

@@ -12,6 +12,14 @@
       "formats": [{ "type": "folder" }]
     },
     {
+      "id": "ff8-crossover",
+      "role": "game",
+      "label": "Final Fantasy VIII for world travel and mixed saves",
+      "optional": true,
+      "help": "Leave this empty to play FFVII on its own. For both worlds, select the English FFVIII installation containing FF8_EN.exe (Steam 2013) or main.zzz (Remastered).",
+      "formats": [{ "type": "folder" }]
+    },
+    {
       "id": "ff7",
       "role": "game",
       "label": "Final Fantasy VII (current Steam or GOG release)",
@@ -29,13 +37,12 @@
     }
   ],
   "start": {
-    "program": ["Data/Memoria.FF8.exe", "Data/Memoria.FF8", "Memoria.FF8.app/Contents/Resources/Data/Memoria.FF8"],
-    "args": ["--game-dir={input:game}"]
+    "program": ["Data/Memoria.FF8.exe", "Data/Memoria.FF8", "Memoria.FF8.app/Contents/Resources/Data/Memoria.FF8"]
   },
   "games": [
-    { "id": "ff8", "name": "Final Fantasy VIII", "args": ["--game-dir={input:game}"] },
-    { "id": "ff7", "name": "Final Fantasy VII (experimental)", "args": ["--ff7-debug={input:ff7}"], "inputs": ["ff7"] },
-    { "id": "ff72013", "name": "Final Fantasy VII (English Steam 2013, experimental)", "args": ["--ff7-debug={input:ff7-steam-2013}", "--ff7-resource-language=en"], "inputs": ["ff7-steam-2013"] }
+    { "id": "ff8", "name": "Final Fantasy VIII", "args": ["--game-dir={input:game}"], "inputs": ["game"] },
+    { "id": "ff7", "name": "Final Fantasy VII (experimental)", "args": ["--ff7-debug={input:ff7}", "--game-dir={input:ff8-crossover}"], "inputs": ["ff7", "ff8-crossover"] },
+    { "id": "ff72013", "name": "Final Fantasy VII (English Steam 2013, experimental)", "args": ["--ff7-debug={input:ff7-steam-2013}", "--ff7-resource-language=en", "--game-dir={input:ff8-crossover}"], "inputs": ["ff7-steam-2013", "ff8-crossover"] }
   ],
   "config": [
     {

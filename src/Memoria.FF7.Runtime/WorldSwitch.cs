@@ -13,7 +13,19 @@ public sealed class WorldSwitch
     }
 
     public CombinedSessionSave State { get; private set; }
-    public SessionGame Destination => State.ActiveGame == SessionGame.Ff8 ? SessionGame.Ff7 : SessionGame.Ff8;
+
+    public static CombinedSessionSave Prepare(CombinedSessionSave captured, SessionGame destination, Action<CombinedSessionSave>? validateDestination = null)
+    {
+        ArgumentNullException.ThrowIfNull(captured);
+        CombinedSessionSave candidate = captured with { ActiveGame = destination };
+        if (destination == SessionGame.Ff7 && captured.ActiveGame == SessionGame.Ff8 && captured.HasWorld(SessionGame.Ff8))
+        {
+            candidate = candidate with { EnemyIntegration = (candidate.EnemyIntegration ?? new()) with { EnteredFromFf8 = true } };
+        }
+        candidate.Validate();
+        validateDestination?.Invoke(candidate);
+        return candidate;
+    }
 
     public void ToFf7(WorldSwitchAvailability availability, byte[] outgoingFf8, string codec, Func<Ff7SessionSave> createNewGame, Action<Ff7SessionSave> prepareDestination)
     {
@@ -22,11 +34,8 @@ public sealed class WorldSwitch
         ArgumentNullException.ThrowIfNull(createNewGame);
         ArgumentNullException.ThrowIfNull(prepareDestination);
         Ff7SessionSave target = State.Ff7 ?? createNewGame();
-        target.Validate();
-        CombinedSessionSave prepared = State with { ActiveGame = SessionGame.Ff7, Ff8Payload = (byte[])outgoingFf8.Clone(), Ff8PayloadFormat = codec, Ff7 = target };
-        prepared.Validate();
-        prepareDestination(target);
-        State = prepared with { EnemyIntegration = (prepared.EnemyIntegration ?? new()) with { EnteredFromFf8 = true } };
+        CombinedSessionSave captured = State with { Ff8Payload = (byte[])outgoingFf8.Clone(), Ff8PayloadFormat = codec, Ff7 = target };
+        State = Prepare(captured, SessionGame.Ff7, _ => prepareDestination(target));
     }
 
     public void ToFf8(WorldSwitchAvailability availability, Ff7SessionSave outgoingFf7, Action<byte[], string> prepareDestination)
@@ -38,11 +47,7 @@ public sealed class WorldSwitch
         {
             throw new InvalidOperationException("There is no suspended FFVIII session to resume.");
         }
-        outgoingFf7.Validate();
-        CombinedSessionSave prepared = State with { ActiveGame = SessionGame.Ff8, Ff7 = outgoingFf7 };
-        prepared.Validate();
-        prepareDestination((byte[])payload.Clone(), codec);
-        State = prepared;
+        State = Prepare(State with { Ff7 = outgoingFf7 }, SessionGame.Ff8, _ => prepareDestination((byte[])payload.Clone(), codec));
     }
 
     private void RequireAvailable(WorldSwitchAvailability availability, SessionGame expected)

@@ -17,10 +17,10 @@ public readonly record struct Ff7LinkedCommandEffect(byte Command, byte Argument
 {
     public int QuadraMagicCopies { get; init; }
     public int QuadraMagicUses { get; init; }
-    public int QuadraMagicCasts => QuadraMagicCopies == 0 ? 0 : Math.Min(8, 3 + QuadraMagicCopies);
+    public int QuadraMagicCasts => QuadraMagicUses == 0 || QuadraMagicCopies == 0 ? 0 : Math.Min(8, 3 + QuadraMagicCopies);
 }
 
-internal static class Ff7NativeLinkedCommandEffects
+public static class Ff7NativeLinkedCommandEffects
 {
     internal static IReadOnlyList<Ff7LinkedCommandEffect> Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
     {
@@ -55,10 +55,11 @@ internal static class Ff7NativeLinkedCommandEffects
             {
                 case 6:
                 case 8:
-                    commands ??= Ff7NativeBattleCommandGrants.Read(character, kernel).Select(grant => grant.Command).ToHashSet();
+                    // Enemy Skill dispatch reads its own ability bank, independent of the command's support flags.
+                    commands ??= Ff7NativeBattleCommandGrants.Read(character, kernel).Select(grant => grant.Command).Where(command => command != (byte)Ff7BattleCommand.EnemySkill).ToHashSet();
                     if (kind == 8)
                     {
-                        Add((byte)Ff7BattleCommand.Attack, 0, effect);
+                        Add((byte)(Ff7NativeBattleCommandGrants.ReadAttackReplacement(character, kernel) ?? Ff7BattleCommand.Attack), 0, effect);
                         Add((byte)Ff7BattleCommand.Item, 0, effect);
                         foreach (byte command in commands)
                         {
@@ -114,18 +115,20 @@ internal static class Ff7NativeLinkedCommandEffects
             {
                 Effects = existing.Effects | effect,
                 QuadraMagicCopies = existing.QuadraMagicCopies + (quadraRank == 0 ? 0 : 1),
-                QuadraMagicUses = existing.QuadraMagicUses + quadraRank
+                // The native menu retains the copies but clears both direct and Master charges for Escape and Knights of Round.
+                QuadraMagicUses = argument is 0x19 or 0x47 ? 0 : existing.QuadraMagicUses + quadraRank
             };
         }
     }
 
     internal static Ff7MateriaCommandEffect ForAction(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument) => ActionEntry(effects, command, argument).Effects;
 
-    internal static Ff7LinkedCommandEffect ActionEntry(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument)
+    public static Ff7LinkedCommandEffect ActionEntry(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument)
     {
         int ability = command is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon ? argument : 0;
-        foreach (Ff7LinkedCommandEffect effect in effects)
+        for (int index = 0; index < effects.Count; index++)
         {
+            Ff7LinkedCommandEffect effect = effects[index];
             if (effect.Command == command && effect.Argument == ability)
             {
                 return effect;

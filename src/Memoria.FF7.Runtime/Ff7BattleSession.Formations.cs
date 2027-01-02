@@ -11,7 +11,7 @@ public sealed partial class Ff7BattleSession
         foreach (Ff7BattleActorState actor in previous.Actors.Where(actor => actor.Actor.Slot < 3))
         {
             uint layoutConditions = Actor(actor.Actor.Slot).Actor.Conditions & 0x82U;
-            Replace(actor with { Actor = actor.Actor with { Conditions = (actor.Actor.Conditions & ~0x82U) | layoutConditions } });
+            Replace(RestoreVisitor(actor) with { Actor = actor.Actor with { Conditions = actor.RemovedFromParty ? 0 : (actor.Actor.Conditions & ~0x82U) | layoutConditions } });
         }
         Ff7BattleCommandQueueState queue = previous.Queue;
         Ff7BattleQueueEntry?[] slots = queue.Slots.Select(entry => entry?.Command is { ActorSlot: < 4, HostAutoPotionInventorySlot: null } ? entry : null).ToArray();
@@ -20,11 +20,12 @@ public sealed partial class Ff7BattleSession
         {
             globals[4] = Ff7NativeAtb.BattleTypeForLayout(state.Layout);
             BinaryPrimitives.WriteUInt16LittleEndian(globals.AsSpan(0x28), checked((ushort)Formation.FormationId));
-            BinaryPrimitives.WriteUInt16LittleEndian(globals.AsSpan(0x2C), Formation.BattleFlags);
+            globals.AsSpan(0x2C, 2).Clear();
         }
         state = state with
         {
             InitialFormationId = previous.InitialFormationId ?? previous.FormationId,
+            LuckySevensStrikes = previous.LuckySevensStrikes,
             Queue = queue with { Slots = slots },
             Inventory = previous.Inventory.ToArray(),
             Economy = previous.Economy is null ? null : Ff7BattleEconomy.Copy(previous.Economy) with { TerminalPasses = 0 },
@@ -63,7 +64,7 @@ public sealed partial class Ff7BattleSession
             bool hadGuestCommand = state.Queue.Ready.Any(Queued) || state.Queue.Slots.Any(entry => Queued(entry?.Command));
             if (hadGuestCommand)
             {
-                RemoveQueuedGuestProcessActions(slot);
+                state = state with { Queue = Ff7BattleCommandQueue.CancelActor(state.Queue, slot, guestProcessOnly: true) };
                 Ff7BattleActorState actor = Actor(slot);
                 Replace(actor with { AwaitingTurn = CanAct(actor) && actor.Gauge == ushort.MaxValue });
             }

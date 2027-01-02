@@ -221,6 +221,7 @@ Add-Content -LiteralPath (Join-Path $PSScriptRoot 'calls.txt') 'source'
             'tests/Memoria.Launcher.Tests'
             'tests/Memoria.FF8.LinuxTesting.Tests'
             'tests/Memoria.FieldEditor.Tests'
+            'tests/Memoria.FF9.Runtime.Tests'
         )
         $actualTestProjects = @(foreach ($call in ($dotnetCalls | Select-Object -Skip 1)) {
             if ($call.Count -lt 8 -or
@@ -231,6 +232,14 @@ Add-Content -LiteralPath (Join-Path $PSScriptRoot 'calls.txt') 'source'
                 $call -cnotcontains '-p:MemoriaBuildRuntimeIdentifier=linux-x64' -or
                 $call -cnotcontains '-p:MemoriaGraphicsBackend=Vulkan') {
                 throw "Release portable test did not use the already built Vulkan graph: dotnet $($call -join ' ')"
+            }
+            if ($call[2] -ceq 'tests/Memoria.FF9.Runtime.Tests') {
+                if ([Array]::IndexOf($call, '--') -ne $call.Length - 2 -or $call[-1] -cne '--synthetic') {
+                    throw 'Portable FFIX tests must run only synthetic checks.'
+                }
+            }
+            elseif ($call -ccontains '--') {
+                throw "Unexpected test arguments for $($call[2])."
             }
             $call[2]
         })

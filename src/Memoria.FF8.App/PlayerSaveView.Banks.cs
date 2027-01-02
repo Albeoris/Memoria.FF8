@@ -34,7 +34,11 @@ internal sealed partial class PlayerSaveView
             UiColor foreground = active ? theme.Foreground : theme.Muted;
             float iconWidth = 63;
             UiRect icon = new(Bounds.X + 12, Bounds.Y + 6, iconWidth, Bounds.Height - 12);
-            if (bank == 0)
+            if (bank == 0 && menu?.IsFf9 == true)
+            {
+                canvas.Text("IX", 42 * textScale, icon, foreground, "Times New Roman");
+            }
+            else if (bank == 0)
             {
                 UiImageKind emblem = menu?.IsFf7 == true ? UiImageKind.Meteor : UiImageKind.SilverCrest;
                 canvas.Image(new UiImageSource(emblem, 0), icon);
@@ -47,7 +51,7 @@ internal sealed partial class PlayerSaveView
             float textLeft = Bounds.X + iconWidth + 22;
             float rowHeight = Math.Max(0, Bounds.Height - 12) / 2;
             UiRect label = new(textLeft, Bounds.Y + 6, Math.Max(0, Bounds.Right - textLeft - 10), rowHeight);
-            string name = menu?.IsFf7 == true ? menu.BankLabel(bank) : bank == 0 ? SystemText("save.bank.memoria", "Memoria") : SystemText("save.bank.original", "Original");
+            string name = menu is { IsFf7: true } or { IsFf9: true } ? menu.BankLabel(bank) : bank == 0 ? SystemText("save.bank.memoria", "Memoria") : SystemText("save.bank.original", "Original");
             string details = (active ? SystemText("save.bank.active", "ACTIVE  ·  ") : "") + (quick ? QuickDetails() : FormatSystemText("save.bank.slots", "{0} slots", (menu?.BankSize(bank) ?? PlayerSaveStore.GetBankSlotCount(bank))));
             if (menu?.IsCompletedMode == true)
             {

@@ -19,6 +19,7 @@ public sealed record PcFieldSection(PcFieldSectionKind Kind, int HeaderOffset, i
 
 public sealed class PcFieldFile
 {
+    private const int HeaderLength = 42;
     private readonly byte[] data;
 
     private PcFieldFile(byte[] data, ushort reserved, PcFieldSection[] sections)
@@ -48,6 +49,71 @@ public sealed class PcFieldFile
         return new PcFieldFile(decoded, BinaryPrimitives.ReadUInt16LittleEndian(decoded), sections);
     }
 
+    /// <summary>Reads the selected compressed member, then applies raw one-based field section replacements.</summary>
+    public static PcFieldFile Read(LgpArchive archive, LgpEntry entry, int maximumOutputBytes = Lzss.DefaultMaximumOutputBytes)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        PcFieldFile original = ReadCompressed(archive.ReadEntry(entry), maximumOutputBytes);
+        if (archive.Sidecars is not { } sidecars)
+        {
+            return original;
+        }
+
+        FileInfo?[]? replacements = null;
+        long length = HeaderLength + original.Sections.Count * sizeof(int);
+        foreach (PcFieldSection section in original.Sections)
+        {
+            int index = (int)section.Kind;
+            if (sidecars.TryGetValue($"{entry.FullPath}.chunk.{index + 1}", out string? path))
+            {
+                replacements ??= new FileInfo?[original.Sections.Count];
+                FileInfo file = new(path);
+                replacements[index] = file;
+                length += file.Length;
+            }
+            else
+            {
+                length += section.Length;
+            }
+            if (length > maximumOutputBytes)
+            {
+                throw new InvalidDataException($"FFVII field '{entry.FullPath}' with replacement sections exceeds limit {maximumOutputBytes}.");
+            }
+        }
+        if (replacements is null)
+        {
+            return original;
+        }
+
+        byte[] decoded = new byte[(int)length];
+        original.data.AsSpan(0, 6).CopyTo(decoded);
+        int offset = HeaderLength;
+        foreach (PcFieldSection section in original.Sections)
+        {
+            int index = (int)section.Kind;
+            BinaryPrimitives.WriteInt32LittleEndian(decoded.AsSpan(6 + index * 4), offset);
+            FileInfo? file = replacements[index];
+            int size = file is null ? section.Length : (int)file.Length;
+            BinaryPrimitives.WriteInt32LittleEndian(decoded.AsSpan(offset), size);
+            Span<byte> destination = decoded.AsSpan(offset + 4, size);
+            if (file is null)
+            {
+                original.GetSection(section.Kind).Span.CopyTo(destination);
+            }
+            else
+            {
+                using FileStream stream = file.OpenRead();
+                if (stream.Length != size)
+                {
+                    throw new InvalidDataException($"FFVII field '{entry.FullPath}' section {index + 1} changed during loading.");
+                }
+                stream.ReadExactly(destination);
+            }
+            offset += 4 + size;
+        }
+        return new PcFieldFile(decoded, original.ReservedHeader, ReadSections(decoded));
+    }
+
     public static PcFieldFile ReadDecoded(ReadOnlySpan<byte> source)
     {
         PcFieldSection[] sections = ReadSections(source);
@@ -56,8 +122,7 @@ public sealed class PcFieldFile
 
     private static PcFieldSection[] ReadSections(ReadOnlySpan<byte> source)
     {
-        const int headerLength = 42;
-        if (source.Length < headerLength || BinaryPrimitives.ReadUInt32LittleEndian(source[2..]) != 9)
+        if (source.Length < HeaderLength || BinaryPrimitives.ReadUInt32LittleEndian(source[2..]) != 9)
         {
             throw new InvalidDataException("FF7 PC field requires a two-byte header and nine section offsets.");
         }
@@ -66,7 +131,7 @@ public sealed class PcFieldFile
         for (int i = 0; i < sections.Length; i++)
         {
             uint offset = BinaryPrimitives.ReadUInt32LittleEndian(source[(6 + i * 4)..]);
-            if (offset < (i == 0 ? headerLength : (long)offsets[i - 1] + 4) || (long)offset + 4 > source.Length)
+            if (offset < (i == 0 ? HeaderLength : (long)offsets[i - 1] + 4) || (long)offset + 4 > source.Length)
             {
                 throw new InvalidDataException($"FF7 PC field section {i + 1} offset is invalid or overlaps a prior section header.");
             }

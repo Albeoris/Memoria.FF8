@@ -10,6 +10,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
+    private WorldSwitchRequest<Ff7Session>? deferredSwitch;
     private MenuController? debugRoom;
     private bool debugPointerPressed;
 
@@ -20,7 +21,7 @@ internal sealed partial class Ff7Scene
     internal CrossoverMappingMenu CreateMappingMenu(string ff8Directory, KeyboardState keys, MouseState mouse)
     {
         GameplaySaveCharacters? characters = suspendedGuests.HasPayload ? suspendedGuests.Read().Characters : null;
-        return new CrossoverMappingMenu(device, installation, ff8Directory, envelope.Mappings, keys, mouse, dialogueText!, dialogueCanvas!, SharedTheme, SessionGame.Ff8, characters?.Records, characters?.ExtendedRosterEnabled ?? false,
+        return new CrossoverMappingMenu(device, installation, ff8Directory, envelope.Ff8GuestsInFf7, keys, mouse, dialogueText!, dialogueCanvas!, SharedTheme, SessionGame.Ff8, characters?.Records, characters?.ExtendedRosterEnabled ?? false,
             () => PresentationPreferences.TextScale / 100f * PresentationPreferences.UiFontSize / 24f, DebugText);
     }
 
@@ -43,23 +44,29 @@ internal sealed partial class Ff7Scene
 
     private void OpenDebugRoom()
     {
-        MenuController menu = new(() => new MenuData { SupportedActions = { "ff7-debug-save", "ff7-debug-dialogue", "ff7-debug-automation" } }, ApplyDebugRoomAction)
+        MenuController menu = new(() => new MenuData { SupportedActions = { "ff7-debug-dialogue", "ff7-debug-automation" } }, ApplyDebugRoomAction)
         {
             ConnectedDebugToolsOnly = true,
-            DebugSessionSave = SaveRequested is null ? null : DebugSaveEntry,
             DebugDialoguePresentation = setDialoguePreferences is null ? null : DebugDialogueEntry,
             DebugAutomation = Session is null ? null : DebugAutomationEntry
         };
         menu.ConnectPreferences(() => PresentationPreferences, Session is null ? null : ApplyPlayerMenuAction);
         ConnectMenuControls(menu);
 
+        if (SaveRequested is not null)
+        {
+            menu.ConnectDebugSessionSave(() => CanSave, () => SaveRequested?.Invoke(Capture()));
+        }
         if (WorldSwitchRequested is not null)
         {
-            menu.ConnectWorldSwitch(
-                () => CanSwitchToFf8 ? null : DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
-                () => WorldSwitchRequested?.Invoke(Capture()),
-                () => DebugText("debug.ff7.switch.ff8", "Switch world: FFVIII"),
-                () => DebugText("ff7.menu.world.help", "Review associations and switch to the FFVIII world."));
+            deferredSwitch ??= new();
+            deferredSwitch.Connect(menu, () => Session?.Battle != null ? Session : null,
+                () => CanSwitchWorld ? null : DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
+                RequestWorldSwitch, notice =>
+                {
+                    EndDebugRoomPresentation();
+                    ShowNotice(notice, 4);
+                }, DebugText);
         }
         if (PerformanceTraceRequested is not null)
         {
@@ -74,18 +81,13 @@ internal sealed partial class Ff7Scene
             ConnectGuestGuardianForceReset(menu);
         }
 
-        menu.Open("debug-room");
+        menu.OpenDebugRoom();
         debugRoom = menu;
         debugPointerPressed = pointerState.LeftButton == ButtonState.Pressed;
         noticeWindow.Clear();
         SetAudioPaused(true);
         movie?.Suspend();
     }
-
-    private MenuEntry DebugSaveEntry() => new("save", DebugText("debug.ff7.save", "Save"), DebugText("debug.ff7.save.help", "Save the current session where the game allows saving."), Action: new("ff7-debug-save"), Enabled: CanSave)
-    {
-        DisabledReason = CanSave ? null : DebugText("debug.ff7.save.unavailable", "Saving is unavailable here.")
-    };
 
     private MenuEntry DebugDialogueEntry() => new("dialogue-presentation",
         DebugValue("debug.ff7.dialogue", "Dialogue presentation · {0}", UseNativeDialogue ? DebugText("debug.ff7.dialogue.original", "Original FFVII") : DebugText("debug.ff7.dialogue.common", "Common")),
@@ -99,9 +101,6 @@ internal sealed partial class Ff7Scene
     {
         switch (action.Kind)
         {
-            case "ff7-debug-save" when CanSave:
-                SaveRequested?.Invoke(Capture());
-                break;
             case "ff7-debug-dialogue" when setDialoguePreferences is not null:
                 ToggleDialoguePresentation();
                 break;
@@ -174,11 +173,6 @@ internal sealed partial class Ff7Scene
         {
             return;
         }
-        canvas.Fill(new(0, 0, width, height), new UiColor(0, 0, 0));
-        menu.Presentation = PresentationPreferences.MenuPresentation;
-        menu.PrepareViewport(width, height);
-        UiView view = menu.BuildView();
-        view.Resize(width, height);
-        view.Draw(canvas, theme);
+        menu.DrawDebugRoom(canvas, theme, PresentationPreferences.MenuPresentation, width, height);
     }
 }

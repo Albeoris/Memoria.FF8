@@ -6,11 +6,24 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff7BattleRenderer
 {
     private const string WavePath = "ff7/data/battle/special/hado/";
-    private readonly PcPolygonModel?[] waveModels = new PcPolygonModel?[8];
-    private readonly Ff7BattleBillboardRenderer?[] waveSprites = new Ff7BattleBillboardRenderer?[3];
-    private Ff7BattleBillboardRenderer? waveSpark;
-    private PcTexture[]? waveOrbTextures;
-    private PcTexture[]? waveCenterTextures;
+    private const string WaterWavePath = "ff7/data/battle/special/energy/";
+    private WaveAssets? waveAssets;
+    private WaveAssets? waterWaveAssets;
+
+    private sealed class WaveAssets(string path)
+    {
+        public readonly string Path = path;
+        public readonly PcPolygonModel?[] Models = new PcPolygonModel?[8];
+        public readonly Ff7BattleBillboardRenderer?[] Sprites = new Ff7BattleBillboardRenderer?[3];
+        public Ff7BattleBillboardRenderer? Spark;
+        public PcTexture[]? Orb;
+        public PcTexture[]? Center;
+    }
+
+    private WaveAssets GetWaveAssets(bool water)
+    {
+        return water ? waterWaveAssets ??= new(WaterWavePath) : waveAssets ??= new(WavePath);
+    }
 
     private void DrawWaveMesh(ITriangleRenderer renderer, Ff7BattlePrimaryWaveMeshDraw draw, CameraView view)
     {
@@ -26,53 +39,54 @@ public sealed partial class Ff7BattleRenderer
             8 => "hikari.p",
             _ => throw new InvalidDataException("FFVII Wave has an unsupported model descriptor.")
         };
-        PcPolygonModel model = waveModels[draw.Model - 1] ??= PcPolygonModel.Read(Read(MagicArchive(), WavePath + name));
+        WaveAssets assets = GetWaveAssets(draw.Water);
+        int multiplier = draw.Water && draw.Model is 5 or 7 ? 50 : 25;
+        PcPolygonModel model = assets.Models[draw.Model - 1] ??= PcPolygonModel.Read(Read(MagicArchive(), assets.Path + name), vertexScale: multiplier);
         Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
         IReadOnlyList<PcTexture> textures = draw.Model switch
         {
-            >= 3 and <= 5 => waveOrbTextures ??= [PcTexture.Read(Read(MagicArchive(), WavePath + "moto1.tex"))],
-            7 => waveCenterTextures ??= [PcTexture.Read(Read(MagicArchive(), WavePath + "domu1.tex"))],
+            >= 3 and <= 5 => assets.Orb ??= [ReadMagicTexture(MagicArchive(), assets.Path + "moto1.tex")],
+            7 => assets.Center ??= [ReadMagicTexture(MagicArchive(), assets.Path + "domu1.tex")],
             _ => []
         };
-        DrawModel(renderer, model, textures, transform, view, new() { Cull = true }, colorBlend: new ModelColorBlend(0, 0, 0, draw.Alpha));
+        DrawModel(renderer, model, textures, transform, view, BeginEffectMaterial(cull: draw.Model is not (5 or 6 or 8)), colorBlend: new ModelColorBlend(0, 0, 0, draw.Alpha), effectBlendMode: 1);
     }
 
     private void DrawWaveSprite(ITriangleRenderer renderer, Ff7BattlePrimaryWaveSpriteDraw draw, CameraView view)
     {
-        if (draw.Resource is < 11 or > 13)
+        WaveAssets assets = GetWaveAssets(draw.Water);
+        (int index, string name, string page, int count) = (draw.Water, draw.Resource) switch
         {
-            throw new InvalidDataException("FFVII Wave has an unsupported sprite descriptor.");
-        }
-        bool explosion = draw.Resource == 13;
-        Ff7BattleBillboardRenderer sprite = waveSprites[draw.Resource - 11] ??= LoadBillboard(WavePath + (explosion ? "baku1.s" : "hahen1.s"), [WavePath + (explosion ? "energy02.tex" : "energy00.tex")], explosion ? 16 : 7, _ => 0, draw.Resource == 11 ? TriangleBlend.Replace : TriangleBlend.Add);
-        Vector3 anchor = view.Transform(draw.Position.Position);
-        float scale = draw.Scale / 4096f;
-        float brightness = draw.Brightness / 255f;
-        if (draw.Roll == 0)
-        {
-            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: brightness);
-            return;
-        }
-        Matrix4x4 rotation = BattleRigidPose.Rotation(new(0, 0, draw.Roll));
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: brightness, transform: local =>
-        {
-            Vector3 rotated = Vector3.Transform(local, rotation);
-            return anchor + new Vector3(rotated.X, -rotated.Y, rotated.Z);
-        });
+            (false, 11 or 12) => (draw.Resource - 11, "hahen1.s", "energy00.tex", 7),
+            (false, 13) => (2, "baku1.s", "energy02.tex", 16),
+            (true, 9) => (0, "kou.s", "energy00.tex", 2),
+            (true, 11) => (1, "hahen1.s", "energy00.tex", 7),
+            _ => throw new InvalidDataException("FFVII Wave has an unsupported sprite descriptor.")
+        };
+        bool opaque = !draw.Water && draw.Resource == 11;
+        Ff7BattleBillboardRenderer sprite = assets.Sprites[index] ??= LoadBillboard(assets.Path + name, [assets.Path + page], count, _ => 0, opaque ? TriangleBlend.Replace : TriangleBlend.Add);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll);
+    }
+
+    private static void DrawBlastSprite(ITriangleRenderer renderer, CameraView view, Ff7BattleBillboardRenderer sprite, Ff7BattleBraverPoint position, int frame, int scale, byte brightness, short roll)
+    {
+        sprite.Draw(renderer, frame, view.Transform(position.Position), view.Width, view.Height, view.Focal, scale / 4096f, brightness: brightness / 255f, axes: SpriteRoll(roll));
     }
 
     private void DrawWaveSpark(ITriangleRenderer renderer, Ff7BattleWaveSparkDraw draw, CameraView view)
     {
-        if (waveSpark is null)
+        if (draw.Napalm)
         {
-            PcTexture atlas = grenadeTexture ?? throw new InvalidOperationException("FFVII Wave requires the original shared battle effect atlas.");
-            IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> frames = BattleBillboard.Read(Read(MagicArchive(), WavePath + "jo_a.s"));
-            if (frames.Count != 8)
-            {
-                throw new InvalidDataException("FFVII Wave has an unexpected original spark frame count.");
-            }
-            waveSpark = new(frames, [atlas], _ => 0, TriangleBlend.Add);
+            DrawNapalmSpark(renderer, draw, view);
+            return;
         }
-        waveSpark.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, 2.5f, brightness: 128 / 255f);
+        DrawWaveSpark(renderer, draw.Position, draw.Frame, false, view);
+    }
+
+    private void DrawWaveSpark(ITriangleRenderer renderer, Ff7BattleBraverPoint position, int frame, bool water, CameraView view)
+    {
+        WaveAssets assets = GetWaveAssets(water);
+        assets.Spark ??= LoadSharedHitmarkBillboard(assets.Path + "jo_a.s", 8);
+        assets.Spark.Draw(renderer, frame, view.Transform(position.Position), view.Width, view.Height, view.Focal, 2.5f, brightness: 128 / 255f);
     }
 }

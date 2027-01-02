@@ -34,6 +34,11 @@ public sealed partial class MenuController
         declineLanguageOffer = decline;
         cancelLanguageChange = cancel;
         ScreenOpened += RefreshLanguagesOnOpen;
+        RegisterLanguageScreens();
+    }
+
+    private void RegisterLanguageScreens()
+    {
         Register(new MenuScreenDefinition
         {
             Id = "language",
@@ -157,6 +162,10 @@ public sealed partial class MenuController
                 }
             }
         }
+        if (!Ff7Settings && modService is not null)
+        {
+            AddFf7Languages(rows);
+        }
         bool refreshing = modLibrary?.View.Catalog.IsRefreshing == true;
         rows.Add(new("language-refresh", refreshing ? LanguageText("refreshing", "Refreshing language catalog…") : LanguageText("refresh", "Refresh language catalog"), "", Action: new("language-refresh"), Enabled: !refreshing && modLibrary is not null));
         return rows;
@@ -179,7 +188,8 @@ public sealed partial class MenuController
         return entry.Action?.Kind switch
         {
             "language-expand" => (0, expandedLanguageGroups.Contains(entry.Action.SubjectId)),
-            "language-choose" => (1, null),
+            "language-choose" or "language-ff7-choose" => (1, null),
+            _ when entry.Id == "language-ff7-catalog" => (1, null),
             _ => (0, null)
         };
     }
@@ -193,6 +203,13 @@ public sealed partial class MenuController
             {
                 rows.Add("language-group-" + group.DisplayTag);
                 rows.Add("language-provider-" + LanguageOfferKey(offer));
+            }
+        }
+        if (!Ff7Settings && modService is not null)
+        {
+            foreach (string id in ActiveFf7Languages(Ff7LanguagePackages()))
+            {
+                rows.Add(Ff7LanguageRow(id));
             }
         }
         return rows;
@@ -237,8 +254,6 @@ public sealed partial class MenuController
                 return LanguageText("unknown-engine-version", "The installed Memoria engine version is unknown.");
             case GameLanguageRequirementKind.UnreviewedMapping:
                 return LanguageText("unreviewed-mapping", "The download has no verified mapping to a package language option.");
-            case GameLanguageRequirementKind.JunctionBase:
-                return LanguageText("junction-base", "Junction packages currently require Classic English game data.");
             case GameLanguageRequirementKind.MissingOption:
                 return LanguageText("missing-option", "The installed release does not declare this language option.");
             default:
@@ -269,6 +284,14 @@ public sealed partial class MenuController
 
     private IReadOnlyList<string> LanguageDetails()
     {
+        if (ScreenId == "language-confirm" && selectedFf7Language is not null)
+        {
+            return Ff7LanguageDetails(selectedFf7Language);
+        }
+        if (ScreenId == "language" && SelectedEntry?.Id.StartsWith("language-ff7-", StringComparison.Ordinal) == true)
+        {
+            return Ff7LanguageDetails(SelectedEntry.Action?.Kind == "language-ff7-choose" ? SelectedEntry.Action.SubjectId : null);
+        }
         GameLanguageOffer? offer = FindLanguageOffer(ScreenId == "language-confirm" ? selectedLanguageOffer : SelectedEntry?.Action?.Kind == "language-choose" ? SelectedEntry.Action.SubjectId : null);
         if (offer is null)
         {
@@ -329,8 +352,13 @@ public sealed partial class MenuController
             string cancelHelp = languageChangeCancelling ? LanguageChangeStatus() : LanguageText("cancel-progress", "Cancel the language change.");
             return [new("cancel", cancel, cancelHelp, Action: new("menu-back"), Enabled: !languageChangeCancelling)];
         }
-        GameLanguageOffer? offer = FindLanguageOffer(selectedLanguageOffer);
         List<MenuEntry> entries = [new("cancel", cancel, "", Action: new("menu-back"))];
+        if (selectedFf7Language is { } ff7Id)
+        {
+            AddFf7LanguageConfirmation(entries, ff7Id);
+            return entries;
+        }
+        GameLanguageOffer? offer = FindLanguageOffer(selectedLanguageOffer);
         if (offer is null)
         {
             return entries;
@@ -376,8 +404,24 @@ public sealed partial class MenuController
             case "language-refresh" when ScreenId == "language":
                 modLibrary?.RefreshCatalog();
                 break;
+            case "language-ff7-choose" when ScreenId == "language":
+                if (Ff7LanguageChanges(action.SubjectId).Length == 0)
+                {
+                    break;
+                }
+                selectedLanguageOffer = null;
+                selectedFf7Language = action.SubjectId;
+                languageFailure = null;
+                languageRemovalConfirmed = false;
+                Push("language-confirm");
+                SelectEntry("language-confirm", "cancel");
+                break;
+            case "language-ff7-apply" when ScreenId == "language-confirm" && action.SubjectId == selectedFf7Language && canManageLanguages!():
+                ApplyFf7Language(action.SubjectId);
+                break;
             case "language-choose" when ScreenId == "language" && FindLanguageOffer(action.SubjectId) is { } selected:
                 languageFailure = null;
+                selectedFf7Language = null;
                 if (languageIsCurrent!(selected) && !selected.CanUpdate)
                 {
                     break;

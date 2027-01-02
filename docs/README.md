@@ -35,6 +35,7 @@ Start with [installation and first launch](players/getting-started.md), then use
 - [Native gameplay and startup rules](modding/gameplay-rules.md)
 - [Draw point definitions](modding/draw-points.md)
 | [Angel Wing rules](modding/angel-wing.md) | Status-conditioned spell sequences, targeting preferences and incoming status immunity. |
+| [Guardian Force definitions](modding/gf-definitions.md) | Create GFs, change the original roster and combine battle effects. |
 | [GF ability payload](modding/gf-abilities.md) | Declarative gameplay patches, guards, ordering and producer dependencies. |
 | [GF form payload](modding/gf-forms.md) | Native model and action bindings, level progression, and form package compatibility. |
 | [Controller vibration profiles](modding/vibration-profiles.md) | Two-motor envelopes, bank selection, and package overrides for both PC editions. |

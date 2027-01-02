@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
@@ -13,6 +14,7 @@ internal sealed class NativeBattleHostedModelPackets
     private readonly NativeBattleWorkingMemory?[] banks = new NativeBattleWorkingMemory?[4];
     private readonly int[] cursors = new int[4];
     private readonly PacketReferences?[] packetReferences = new PacketReferences?[4];
+    private readonly ConditionalWeakTable<NativeBattleModelPrimitiveBatch, NativeBattlePlacedModelPrimitives?[]> placements = new();
 
     internal sealed record Snapshot(ImmutableArray<NativeBattleWorkingMemorySnapshot?> Banks, ImmutableArray<int> Cursors);
 
@@ -81,7 +83,16 @@ internal sealed class NativeBattleHostedModelPackets
         bool prepareKnownWrites = primitives.UsesRawRows;
         int knownWriteRuns = 0;
         int knownWriteEnd = start;
-        ImmutableArray<NativeBattlePrimitiveReference>.Builder? placements = primitives.UsesRawRows && !primitives.IsEmpty ? ImmutableArray.CreateBuilder<NativeBattlePrimitiveReference>(primitives.Count) : null;
+        // Raw rows and their sizes are immutable. Reusing addresses never skips this frame's links or physical writes.
+        NativeBattlePlacedModelPrimitives?[]? byBank = primitives.UsesRawRows && !primitives.IsEmpty
+            ? placements.GetValue(primitives, static _ => new NativeBattlePlacedModelPrimitives?[4])
+            : null;
+        NativeBattlePlacedModelPrimitives? placed = byBank?[bank];
+        ImmutableArray<NativeBattlePrimitiveReference>.Builder? addresses = null;
+        if (byBank is not null && (placed is null || placed.ReadPacket(0).ByteOffset != start || placed.ModuleDraw != moduleDraw || placed.TextureSourceOwner != textureSourceOwner))
+        {
+            addresses = ImmutableArray.CreateBuilder<NativeBattlePrimitiveReference>(primitives.Count);
+        }
         for (int index = 0; index < primitives.Count; index++)
         {
             ImmutableArray<NativeBattleGfPacketByteState>? mask = primitives.ReadPhysicalWriteMask(index);
@@ -93,7 +104,7 @@ internal sealed class NativeBattleHostedModelPackets
                 ValidateMask(arbitraryMask, length);
             }
             ValidateRange(end, length);
-            placements?.Add(Reference(bank, end));
+            addresses?.Add(Reference(bank, end));
             end = checked(end + length);
             largestPacket = Math.Max(largestPacket, length);
             if (prepareKnownWrites)
@@ -108,7 +119,11 @@ internal sealed class NativeBattleHostedModelPackets
             return links.ToImmutable();
         }
 
-        NativeBattlePlacedModelPrimitives? placed = placements is null ? null : new(primitives, placements.MoveToImmutable(), moduleDraw, textureSourceOwner);
+        if (addresses is not null)
+        {
+            placed = new(primitives, addresses.MoveToImmutable(), moduleDraw, textureSourceOwner);
+            byBank![bank] = placed;
+        }
 
         // One scratch packet per append. Only the working byte bank retains the encoded writes.
         Span<byte> scratch = largestPacket <= 256 ? stackalloc byte[largestPacket] : new byte[largestPacket];

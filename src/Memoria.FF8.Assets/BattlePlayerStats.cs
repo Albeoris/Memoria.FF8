@@ -41,6 +41,7 @@ public sealed class BattlePlayerStatReader(byte[] kernel)
         }
         rules = rules with
         {
+            InitialWeaponRecord = vitals.Definitions.FindStatPolicy(character.CharacterId) is null ? default : Record(4, NativeCharacterStatPolicy.InitialWeaponId(character.CharacterId), 12).ToArray().ToImmutableArray(),
             NativeStatusPassiveFlags = statusPassiveFlags,
             LevelBasedStatBonuses = vitals.LevelBasedStatBonuses,
             EquippedWeapon = vitals.Definitions.EquipmentStatBonuses is null ? null : checked((byte)weapon),
@@ -50,7 +51,7 @@ public sealed class BattlePlayerStatReader(byte[] kernel)
         return rules;
     }
 
-    private static ImmutableArray<int> ReadGuardianForceElementalDefense(NativeCharacterVitals vitals, ushort assigned)
+    private static ImmutableArray<int> ReadGuardianForceElementalDefense(NativeCharacterVitals vitals, uint assigned)
     {
         if (vitals.Definitions.ElementalDefense is not { } table || assigned == 0)
         {
@@ -59,7 +60,7 @@ public sealed class BattlePlayerStatReader(byte[] kernel)
         int[] contributions = new int[NativeElementalDefenseTable.ElementCount];
         for (int id = 0; id < vitals.GuardianForces.Length; id++)
         {
-            if ((assigned & (1 << id)) == 0)
+            if ((assigned & (1u << id)) == 0)
             {
                 continue;
             }

@@ -27,7 +27,7 @@ public sealed partial class BattleSession
         {
             threshold = checked(threshold * definition.Tuning.MugRateGuardianForceMultiplier);
         }
-        if (actor.IsPlayer && definition.Tuning.GuaranteedMugCharacter == NativeModelId(actor))
+        if (actor.IsPlayer && actor.MagicPoints is null && definition.Tuning.GuaranteedMugCharacter == NativeModelId(actor))
         {
             threshold = byte.MaxValue;
         }

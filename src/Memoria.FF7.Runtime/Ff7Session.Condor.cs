@@ -20,7 +20,7 @@ public sealed partial class Ff7Session
     {
         if (save.Condor is { } snapshot)
         {
-            Condor = new(Ff7CondorResources.Load(installation), snapshot.Request, snapshot.Attack, Progress.Gil, snapshot.RandomSeed, snapshot);
+            Condor = new(Ff7CondorResources.Load(installation), snapshot.Request, snapshot.Attack, Progress.Gil, snapshot.RandomSeed, snapshot with { RecruitFlags = save.Vm.PersistentVariables[0xB3] & 3 });
         }
     }
 
@@ -28,7 +28,9 @@ public sealed partial class Ff7Session
     {
         if (Condor is null)
         {
-            Condor = new(Ff7CondorResources.Load(installation), request, Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 0xA9), Progress.Gil, Progress.BattleRng?.CrtSeed ?? 1);
+            int attack = Ff7CondorRuntime.AttackIndex(Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 0xA9));
+            int recruitFlags = Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 0xB3);
+            Condor = new(Ff7CondorResources.Load(installation), request, attack, Progress.Gil, Progress.BattleRng?.CrtSeed ?? 1, recruitFlags: recruitFlags);
             return;
         }
         Ff7CondorRuntime condor = Condor;
@@ -36,22 +38,25 @@ public sealed partial class Ff7Session
         {
             throw new InvalidDataException("The FFVII Condor module lost its unfinished field departure.");
         }
-        if (advanceClock)
+        if (!condor.Finished)
         {
-            AdvanceNominalClockCallbacks();
+            if (advanceClock)
+            {
+                AdvanceNominalClockCallbacks();
+            }
+            condor.Advance(condorHeld, condorPressed);
+            condorPressed = 0;
+            Host.AdvanceNativeMusicClock();
         }
-        condor.Advance(condorHeld, condorPressed);
-        condorPressed = 0;
-        Host.AdvanceNativeMusicClock();
         if (!condor.Finished)
         {
             return;
         }
         Ff7CondorSnapshot completed = condor.Capture();
         FieldVariables variables = new(Machine.Variables.CopyPersistent(), new byte[256]);
-        variables.WriteByte(FieldBank.Persistent0Byte, 0xAA, 0);
-        variables.WriteByte(FieldBank.Persistent0Byte, 0xAF, checked((byte)completed.Enemies.Length));
-        variables.WriteByte(FieldBank.Persistent0Byte, 0xAB, checked((byte)(completed.NextEnemy - completed.Enemies.Length)));
+        variables.WriteByte(FieldBank.Persistent0Byte, 0xAA, checked((byte)condor.AllyCount));
+        variables.WriteByte(FieldBank.Persistent0Byte, 0xAF, checked((byte)condor.EnemyCount));
+        variables.WriteByte(FieldBank.Persistent0Byte, 0xAB, checked((byte)(completed.NextEnemy - condor.EnemyCount)));
         variables.WriteByte(FieldBank.Persistent0Byte, 0xAC, condor.NativeFieldResult);
         Ff7Progress progress = Progress with { Gil = completed.Funds, BattleRng = (Progress.BattleRng ?? new(new byte[8])) with { CrtSeed = completed.RandomSeed } };
         CompleteMinigameFieldReturn(((FieldMinigameCommand)request.Command).Return, variables, progress, () =>

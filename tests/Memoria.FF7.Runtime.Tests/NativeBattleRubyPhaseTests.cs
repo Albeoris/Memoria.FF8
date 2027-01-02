@@ -55,8 +55,19 @@ internal static class NativeBattleRubyPhaseTests
         void RunThreeSurvivors(SceneFormation formation)
         {
             Ff7Progress progress = original.Progress with { Party = [0, 1, 2] };
-            Ff7BattleSession battle = new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, animations: animations);
-            AdvanceUntil(battle, session => session.Action?.Command.AttackId == 0x3C7 && (Actor(session, 1).Actor.Statuses & Ff7NativeBattleStatuses.Paralysis) != 0);
+            Ff7BattleSession initial = new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, animations: animations);
+            Ff7BattleSnapshot entry = initial.Capture();
+            AdvanceUntil(initial, session => session.Action is { Applied: true, Command.AttackId: 0x3C7 });
+            Check(Actor(initial, 1).Actor.HitPoints == 0 && Actor(initial, 1).Timers.Paralysis is null && (Actor(initial, 1).Actor.Statuses & Ff7NativeBattleStatuses.Paralysis) == 0, "A lethal Ruby strike must clear the defeated actor's Paralysis timer.");
+            for (int index = 0; index < 3; index++)
+            {
+                Ff7BattleActorState actor = entry.Actors[index];
+                uint statuses = actor.Actor.Statuses | Ff7NativeBattleStatuses.Barrier;
+                entry.Actors[index] = actor with { Actor = actor.Actor with { HitPoints = 9999, MaxHitPoints = 9999, Defense = 255, Statuses = statuses }, Timers = Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, statuses) };
+            }
+            Ff7BattleSession battle = new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: entry, animations: animations);
+            AdvanceUntil(battle, session => session.Action is { Applied: true, Command.AttackId: 0x3C7 });
+            Check(Actor(battle, 1).Actor.HitPoints != 0 && (Actor(battle, 1).Actor.Statuses & Ff7NativeBattleStatuses.Paralysis) != 0, $"The surviving actor must be paralyzed. HP={Actor(battle, 1).Actor.HitPoints}, status={Actor(battle, 1).Actor.Statuses:X8}.");
             Check((Actor(battle, 4).Actor.Conditions & 0x300) == 0x300 && (Actor(battle, 5).Actor.Conditions & 8) == 0, "Three available characters must keep Ruby Weapon in its opening phase.");
             Check(Actor(battle, 1).Timers.Paralysis == 20, "Ruby Weapon's original attack must initialize the native twenty-tick Paralysis timer.");
         }

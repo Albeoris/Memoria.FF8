@@ -26,12 +26,12 @@ public sealed partial class BattleSession
             QueueNativeMultiItem(input.ActorId!, multiItem);
             return;
         }
-        QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets, input.DrawCastTargetId, input.StrategicEmergencyCure, input.StrategicRecovery);
+        QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets, input.DrawCastTargetId, input.StrategicEmergencyCure, input.StrategicRecovery, input.LimitLevel, input.GroupMagic, input.SecondSpell);
     }
 
-    private void QueueAction(string actorId, string targetId, BattleAbility ability, int actionId, bool drawCast, IReadOnlyList<string>? magicTargets, string? drawCastTargetId, bool strategicEmergencyCure, bool strategicRecovery = false)
+    private void QueueAction(string actorId, string targetId, BattleAbility ability, int actionId, bool drawCast, IReadOnlyList<string>? magicTargets, string? drawCastTargetId, bool strategicEmergencyCure, bool strategicRecovery = false, byte? limitLevel = null, bool groupMagic = false, BattleSpellSelection? second = null)
     {
-        if (ability is not (BattleAbility.Attack or BattleAbility.Magic or BattleAbility.Item or BattleAbility.Draw or BattleAbility.GuardianForce or BattleAbility.NativeCommand or BattleAbility.LimitBreak))
+        if (ability is not (BattleAbility.Attack or BattleAbility.Magic or BattleAbility.Item or BattleAbility.Draw or BattleAbility.GuardianForce or BattleAbility.NativeCommand or BattleAbility.LimitBreak or BattleAbility.Technique))
         {
             throw new NotSupportedException("This command requires a battle process outside the expanded host.");
         }
@@ -61,7 +61,7 @@ public sealed partial class BattleSession
         }
         if (ability is BattleAbility.NativeCommand or BattleAbility.LimitBreak)
         {
-            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId), 0, null, strategicEmergencyCure, strategicRecovery, ability == BattleAbility.LimitBreak);
+            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId), 0, null, strategicEmergencyCure, strategicRecovery, ability == BattleAbility.LimitBreak, limitLevel);
             return;
         }
         if (ability == BattleAbility.Attack)
@@ -72,6 +72,7 @@ public sealed partial class BattleSession
         BattleCombatant actor = GetActor(actorId);
         byte nativeMenuCommand = ability switch
         {
+            BattleAbility.Technique => 1,
             BattleAbility.Magic => 2,
             BattleAbility.GuardianForce => 3,
             BattleAbility.Item => 4,
@@ -79,19 +80,27 @@ public sealed partial class BattleSession
         };
         RequireUnsealedPlayerCommand(actor, nativeMenuCommand);
         BattleCombatant target = GetActor(targetId);
-        BattleActionDefinition action = FindAction(ability == BattleAbility.Draw ? BattleAbility.Magic : ability, actionId);
-        ImmutableArray<BattleMagicCastInvocation> casts = PreparePlayerMagicTargets(actor, action, targetId, magicTargets);
+        BattleActionDefinition action = ability == BattleAbility.Technique ? actor.TechniqueAction(actionId) : FindAction(ability, actionId);
+        if (ability == BattleAbility.Technique && TechniqueUnavailable(actor, actionId) is { } reason)
+        {
+            throw new InvalidOperationException(reason);
+        }
+        if (groupMagic && actor.MagicPoints?.CanGroup(actionId, second.HasValue ? 1 : magicTargets?.Count ?? 1) != true)
+        {
+            throw new InvalidOperationException("The selected caster has insufficient group casts.");
+        }
+        ImmutableArray<BattleMagicCastInvocation> casts = PreparePlayerMagicTargets(actor, action, targetId, magicTargets, groupMagic, second);
         if (action.NativeAction is { } native)
         {
             ValidateNativeActionContract(native);
             ValidateIndependentGuardianItem(actor, native);
         }
-        if (Outcome != BattleOutcome.Active || HasPendingExpandedTerminal || !IsReadyForCommand(actor) || RequiresNativeCompelledCommand(actor) || !actor.Abilities.Contains(ability) || !(TreatsAsInvincibilityItem(action) ? CanUseInvincibilityItem(actor, action, target) : IsValidSelectedActionTarget(actor, action, target)) || HasStatus(actor, BattleStatusKind.Sleep) || ability is BattleAbility.Magic or BattleAbility.Draw && HasStatus(actor, BattleStatusKind.Silence))
+        if (Outcome != BattleOutcome.Active || HasPendingExpandedTerminal || !IsReadyForCommand(actor) || RequiresNativeCompelledCommand(actor) || (ability == BattleAbility.Technique ? !actor.IsPlayer : !actor.Abilities.Contains(ability)) || !(TreatsAsInvincibilityItem(action) ? CanUseInvincibilityItem(actor, action, target) : IsValidSelectedActionTarget(actor, action, target)) || HasStatus(actor, BattleStatusKind.Sleep) || ability is BattleAbility.Magic or BattleAbility.Draw && HasStatus(actor, BattleStatusKind.Silence))
         {
             throw new InvalidOperationException("Action requires an available command, a ready actor and a valid target.");
         }
-            RequireExpandedAction(action);
-        BattleTargetRequest request = casts.IsDefaultOrEmpty ? BuildActionTargetRequest(actor, target, action) : casts[0].Targets;
+        RequireExpandedAction(action);
+        BattleTargetRequest request = casts.IsDefaultOrEmpty ? BuildActionTargetRequest(actor, target, action, groupMagic) : casts[0].Targets;
         if (strategicRecovery)
         {
             RequireStrategicRecoveryAllowance(actor, action, request, casts.Length);
@@ -99,6 +108,8 @@ public sealed partial class BattleSession
         int? reservedItemSlot = null;
         switch (ability)
         {
+            case BattleAbility.Technique:
+                break;
             case BattleAbility.Magic:
                 if (GetAvailableMagicCasts(actorId, actionId) == 0)
                 {
@@ -108,7 +119,7 @@ public sealed partial class BattleSession
             case BattleAbility.Item:
                 if (IsGuardianCommandBlocked(action.NativeAction))
                 {
-                    throw new InvalidOperationException("Guardian Forces cannot be summoned while another character is in Guardian Form.");
+                    throw new InvalidOperationException("This Guardian Force is unavailable for summoning.");
                 }
                 reservedItemSlot = ConsumeNativeItem(actionId);
                 break;
@@ -123,7 +134,7 @@ public sealed partial class BattleSession
         }
         int magicMode = actor.IsPlayer && casts.Length == 2 && (NativeBattleStatusBits(actor) & 0x60000) == 0x40000 ? 3 : 0;
         BattleAttackCommand queued = new(actorId, targetId, request, ability, actionId, drawCast) { MagicCasts = casts, NativeMagicCastMode = magicMode, ReservedNativeItemSlot = reservedItemSlot, NativeQueuedCommand = ability == BattleAbility.GuardianForce ? (byte)254 : nativeMenuCommand, StrategicEmergencyCure = strategicEmergencyCure };
-        queued = EnsureMagicReservation(actor, queued with { SmartAttack = pendingSmartAttack });
+        queued = EnsureMagicReservation(actor, queued with { SmartAttack = pendingSmartAttack, NativeAction = ability == BattleAbility.Technique ? action.NativeAction : null });
         OnNativePlayerCommandSubmitted(actor, queued.NativeQueuedCommand!.Value);
         if (ability == BattleAbility.GuardianForce)
         {
@@ -131,18 +142,27 @@ public sealed partial class BattleSession
         }
         else
         {
-            actions.Enqueue(queued);
+            EnqueueSelectedAction(actor, queued);
         }
         PrepareQueuedEffectResources(action.NativeAction?.MagicId ?? 0);
         actor.Atb = 0;
         actor.IsBusy = true;
         nativeLimitLevels.Remove(actor.Id);
-        Log("Queued", actorId, targetId, 0, $"{actor.Name}: {ActionName(ability, actionId)} queued.");
+        Log("Queued", actorId, targetId, 0, $"{actor.Name}: {action.Name} queued.");
     }
 
-    private BattleTargetRequest BuildActionTargetRequest(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action)
+    private void EnqueueSelectedAction(BattleCombatant actor, BattleAttackCommand command)
     {
-        if (action.NativeAction?.TargetFlags is byte flags)
+        if (command.Ability == BattleAbility.Technique && actor.Technique(command.ActionId).Jump is { } jump)
+        {
+            actor.AirborneTicks = jump.Duration;
+        }
+        actions.Enqueue(command);
+    }
+
+    private BattleTargetRequest BuildActionTargetRequest(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, bool groupMagic = false)
+    {
+        if (actor.TargetFlags(action, groupMagic) is byte flags)
         {
             return CreatePlayerTargetRequest(actor, target, flags, TreatsAsInvincibilityItem(action) ? BattleTargetReplacement.None : BattleTargetReplacement.UseCurrentBattlePolicy);
         }

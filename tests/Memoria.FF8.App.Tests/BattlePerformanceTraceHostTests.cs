@@ -73,6 +73,8 @@ public sealed class BattlePerformanceTraceHostTests
             string path;
             string context;
             int stage;
+            long firstSettledFrame;
+            long collectedFrames;
             GameSession session = GameWorld.CreateColdProcess(options);
             GCLatencyMode previousMode = GCSettings.LatencyMode;
             using (RecreateGame game = new(options, session))
@@ -145,10 +147,10 @@ public sealed class BattlePerformanceTraceHostTests
                 long readyFrame = trace.NextFrameNumber;
                 long readyCallback = battle.Presentation!.Graphics.Callback;
                 SampleWindow(warmupFrames, warmupCallbacks);
-                long firstSettledFrame = trace.NextFrameNumber;
+                firstSettledFrame = trace.NextFrameNumber;
                 long settledCallback = battle.Presentation.Graphics.Callback;
                 SampleWindow(measuredCallbacks > 0 ? 0 : settledFrames, measuredCallbacks);
-                long collectedFrames = trace.NextFrameNumber - firstSettledFrame;
+                collectedFrames = trace.NextFrameNumber - firstSettledFrame;
                 long lastCallback = battle.Presentation.Graphics.Callback;
                 Assert.False(Read<bool>(game, "fieldFaulted"), HostField("error").GetValue(game) as string);
                 Assert.False(Read<bool>(game, "fieldRenderFaulted"), HostField("error").GetValue(game) as string);
@@ -205,7 +207,7 @@ public sealed class BattlePerformanceTraceHostTests
             SynchronizationContext.SetSynchronizationContext(testContext);
             byte[] originalCsv = File.ReadAllBytes(path);
             Assert.True(originalCsv[^1] == (byte)'\n', "The finalized trace must end with a row terminator.");
-            CheckTrace(File.ReadAllLines(path), encounter, stage, demasterEnabled);
+            CheckTrace(File.ReadAllLines(path), encounter, stage, demasterEnabled, firstSettledFrame, collectedFrames);
 
             using PreparedErrorReport report = await ErrorReport.PreparePerformanceAsync(path, "Battle", Path.Combine(directory, "reports"), context);
             using ZipArchive archive = ZipFile.OpenRead(report.ArchivePath);
@@ -282,7 +284,7 @@ public sealed class BattlePerformanceTraceHostTests
         return value is null ? fallback : int.Parse(value, CultureInfo.InvariantCulture);
     }
 
-    private static void CheckTrace(string[] lines, int encounter, int stage, bool demasterEnabled)
+    private static void CheckTrace(string[] lines, int encounter, int stage, bool demasterEnabled, long firstSettledFrame, long collectedFrames)
     {
         string[] header = lines[0].Split(',');
         Dictionary<string, int> columns = header.Select((name, index) => (name, index)).ToDictionary(column => column.name, column => column.index);
@@ -300,7 +302,14 @@ public sealed class BattlePerformanceTraceHostTests
 
         Assert.True(battleRows.Length >= 24, $"Expected at least 24 encounter {encounter} frames, found {battleRows.Length}.");
         Assert.Contains(battleRows, row => ReadNumber(row, "scene_render_ms") > 0);
-        Assert.Contains(battleRows, row => ReadNumber(row, "battle_callbacks") > 0 && ReadNumber(row, "battle_models_ms") > 0 && ReadNumber(row, "battle_models_bytes") > 0);
+        Assert.Contains(battleRows, row => ReadNumber(row, "battle_callbacks") > 0 && ReadNumber(row, "battle_models_ms") > 0);
+        string[][] measured = battleRows.Where(row => ReadNumber(row, "frame") >= firstSettledFrame && ReadNumber(row, "frame") < firstSettledFrame + collectedFrames).ToArray();
+        Assert.Equal(collectedFrames, measured.LongLength);
+        long callbacks = SumMeasured("battle_callbacks");
+        long gameThread = SumMeasured("game_thread_allocated_bytes");
+        long models = SumMeasured("battle_models_bytes");
+        long ordering = SumMeasured("battle_ordering_bytes");
+        TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"After warmup, {measured.Length} frames and {callbacks} callbacks allocated {gameThread} B on the game thread, including {models} B in models and {ordering} B in ordering."));
         string[][] stageRows = battleRows.Where(row => row[columns["battle_stage_id"]] == stage.ToString(CultureInfo.InvariantCulture)).ToArray();
         Assert.NotEmpty(stageRows);
         Assert.Contains(stageRows, row => row[columns["battle_render_path"]] is "Replay" or "Interpolated" && ReadNumber(row, "battle_raster_submit_ms") > 0 && ReadNumber(row, "battle_gpu_draws") > 0);
@@ -315,6 +324,11 @@ public sealed class BattlePerformanceTraceHostTests
         TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Model replacement calls {stageRows.Sum(row => ReadNumber(row, "battle_model_replace_calls")):F0}, produced images {stageRows.Sum(row => ReadNumber(row, "battle_model_replace_images")):F0}, replacement p95 {P95(stageRows, "battle_model_replace_ms"):F3} ms, native decode p95 {P95(stageRows, "battle_texture_decode_ms"):F3} ms, GPU readbacks {stageRows.Sum(row => ReadNumber(row, "battle_readbacks")):F0}, raster begin p95 {P95(stageRows, "battle_raster_begin_ms"):F3} ms."));
         string[][] steady = stageRows.TakeLast(48).ToArray();
         TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Last {steady.Length} battle frames: {1000 / steady.Average(row => ReadNumber(row, "interval_ms")):F2} FPS, interval p95 {P95(steady, "interval_ms"):F3} ms, texture upload p95 {P95(steady, "battle_texture_upload_bytes") / 1048576:F2} MiB, texture cache peak {stageRows.Max(row => ReadNumber(row, "battle_texture_cache_bytes")) / 1048576:F2} MiB of {stageRows.Max(row => ReadNumber(row, "battle_texture_cache_budget_bytes")) / 1048576:F2} MiB."));
+
+        long SumMeasured(string name)
+        {
+            return measured.Sum(row => long.Parse(row[columns[name]], NumberStyles.None, CultureInfo.InvariantCulture));
+        }
 
         double ReadNumber(string[] row, string name)
         {

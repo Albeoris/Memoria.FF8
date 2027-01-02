@@ -206,6 +206,7 @@ public sealed partial class BattleSession
         level = NativeBattleEnemyLevelRules.ApplyModelLevel(spawned.ModelId, level, definition.LevelRules, definition.FixedEnemyLevels);
         spawned.BindNativeLevel(level);
         spawned.ResetNativeStatusAllocation();
+        ApplyGuardianStatusProtection(spawned);
         ResetNativeDrawAllocation(spawned);
         spawned.CurrentHp = spawned.MaximumHp;
         spawned.Hidden = spawned.SourceDefinition.InitialHidden;
@@ -300,6 +301,7 @@ public sealed partial class BattleSession
         //105/502ED0 -> kind5/48AE20 owns only untargetable, savedKO and active bits.
         actor.Untargetable = true;
         actor.NativeStatus0 |= 1;
+        taunts.Remove(actor.Id);
         actor.IsActive = false;
         Log("NativeModelRemoved", actor.Id, actor.Id, 0, $"{actor.Name} allocation released.");
     }

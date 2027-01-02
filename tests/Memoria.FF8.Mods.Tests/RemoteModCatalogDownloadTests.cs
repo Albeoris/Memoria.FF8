@@ -35,7 +35,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
     {
         Queue<HttpResponseMessage> responses = new([Response(Encoding.UTF8.GetBytes(Document())), Response("<unknown/>"u8.ToArray())]);
         using HttpClient client = new(new Handler(_ => responses.Dequeue()));
-        using RemoteModCatalogCoordinator catalog = new(root, client);
+        using RemoteModCatalogCoordinator catalog = new(root, client, includeSeventhHeaven: false);
         await catalog.RefreshAsync(TestContext.Current.CancellationToken);
         Assert.Single(catalog.Snapshot.Entries);
         await catalog.RefreshAsync(TestContext.Current.CancellationToken);
@@ -45,7 +45,28 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task DownloadDeduplicatesAndComputesLocalDigest()
+    public async Task SeventhHeavenDownloadUsesTheNextMirrorWhenTheProviderRefusesTheRequest()
+    {
+        List<Uri> requests = [];
+        using HttpClient client = new(new Handler(request =>
+        {
+            requests.Add(request.RequestUri!);
+            return requests.Count == 1 ? new(HttpStatusCode.Forbidden) : Response(Package);
+        }));
+        coordinator = new(root, client);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        RemoteModEntry entry = new(SeventhHeavenCatalog.SourceId, Guid.NewGuid(), "Example", "1.0")
+        {
+            Links = ["iros://Unknown/missing", "iros://Url/https$example.test/first.iro", "iros://GDrive/second"]
+        };
+        DownloadJobSnapshot completed = await Finish(coordinator.Enqueue(entry, "test-profile"));
+        Assert.Equal(ModDownloadPhase.ReadyToInstall, completed.Phase);
+        Assert.Equal(Package, await File.ReadAllBytesAsync(completed.ArchivePath!, TestContext.Current.CancellationToken));
+        Assert.Equal([new Uri("https://example.test/first.iro"), new Uri("https://drive.google.com/uc?export=download&id=second")], requests);
+    }
+
+    [Fact]
+    public async Task ThirdPartyDownloadDeduplicatesWithoutComputingALocalDigest()
     {
         int requests = 0;
         using HttpClient client = new(new Handler(_ =>
@@ -61,7 +82,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         DownloadJobSnapshot result = await Finish(id);
         Assert.Equal(ModDownloadPhase.ReadyToInstall, result.Phase);
         Assert.Equal(Package.Length, result.CompletedBytes);
-        Assert.Equal(64, result.Sha256?.Length);
+        Assert.Null(result.Sha256);
         Assert.Equal(Package, await File.ReadAllBytesAsync(result.ArchivePath!, TestContext.Current.CancellationToken));
         Assert.Equal(1, requests);
     }
@@ -114,6 +135,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         coordinator.Resume(id);
         DownloadJobSnapshot result = await Finish(id);
         Assert.Equal(ModDownloadPhase.ReadyToInstall, result.Phase);
+        Assert.Null(result.Sha256);
         Assert.Equal(Package, await File.ReadAllBytesAsync(result.ArchivePath!, TestContext.Current.CancellationToken));
         Assert.Equal(changedIdentity ? 2 : 1, requestCount);
     }
@@ -127,8 +149,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         DownloadJobSnapshot saved = new(id, Entry(), "profile", false, ModDownloadPhase.ReadyToInstall)
         {
             ArchivePath = Path.Combine(directory, "package.download"),
-            CompletedBytes = Package.Length,
-            Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Package)).ToLowerInvariant()
+            CompletedBytes = Package.Length
         };
         string record = Path.Combine(directory, "job.json");
         await File.WriteAllTextAsync(record, System.Text.Json.JsonSerializer.Serialize(saved), TestContext.Current.CancellationToken);
@@ -139,17 +160,42 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         Assert.True(File.Exists(record));
     }
 
-    [Fact]
-    public async Task RecoveredCompleteDownloadValidatesLocallyWithoutNetwork()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoveredThirdPartyDownloadIgnoresLegacyLocalDigestWithoutNetwork(bool legacy)
+    {
+        DownloadJobSnapshot recovered = await RecoverCachedAsync(Package, legacy ? new string('0', 64) : null);
+        Assert.Equal(ModDownloadPhase.ReadyToInstall, recovered.Phase);
+        Assert.False(recovered.InstallAfterDownload);
+        Assert.Null(recovered.Sha256);
+        Assert.Equal(Package, await File.ReadAllBytesAsync(recovered.ArchivePath!, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoveredThirdPartyDownloadRejectsInvalidHeaderOrLength(bool truncated)
+    {
+        byte[] bytes = truncated ? Package[..^1] : new byte[Package.Length];
+        DownloadJobSnapshot recovered = await RecoverCachedAsync(bytes, null);
+        Assert.Equal(ModDownloadPhase.Failed, recovered.Phase);
+        Assert.Equal("invalid-response", recovered.ErrorCode);
+        Assert.Null(recovered.ArchivePath);
+    }
+
+    private async Task<DownloadJobSnapshot> RecoverCachedAsync(byte[] bytes, string? digest)
     {
         Guid id = Guid.NewGuid();
         string directory = Path.Combine(root, id.ToString("N"));
         Directory.CreateDirectory(directory);
         string archive = Path.Combine(directory, "package.download");
-        await File.WriteAllBytesAsync(archive, Package, TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(archive, bytes, TestContext.Current.CancellationToken);
         DownloadJobSnapshot saved = new(id, Entry(), "profile", true, ModDownloadPhase.ReadyToInstall)
         {
-            ArchivePath = archive, CompletedBytes = Package.Length, Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Package)).ToLowerInvariant()
+            ArchivePath = archive,
+            CompletedBytes = Package.Length,
+            Sha256 = digest
         };
         await File.WriteAllTextAsync(Path.Combine(directory, "job.json"), System.Text.Json.JsonSerializer.Serialize(saved), TestContext.Current.CancellationToken);
         using HttpClient client = new(new Handler(_ => throw new InvalidOperationException("Recovery must not use the network.")));
@@ -157,9 +203,33 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
         Assert.Equal(ModDownloadPhase.Paused, Assert.Single(coordinator.Snapshot).Phase);
         coordinator.Resume(id);
-        DownloadJobSnapshot recovered = await Finish(id);
-        Assert.Equal(ModDownloadPhase.ReadyToInstall, recovered.Phase);
-        Assert.False(recovered.InstallAfterDownload);
+        return await Finish(id);
+    }
+
+    [Fact]
+    public async Task Ff9ReleaseAtTheSameUrlMustDownloadTheNewVersion()
+    {
+        int requests = 0;
+        using HttpClient client = new(new Handler(_ => Response(Interlocked.Increment(ref requests) == 1 ? "original"u8.ToArray() : "updated"u8.ToArray())));
+        coordinator = new(root, client);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        RemoteModEntry entry = new(Ff9ModCatalog.SourceId, Guid.NewGuid(), "Table", "1.0")
+        {
+            SingleFileDestination = "StreamingAssets/table.csv",
+            Links = ["Url/https://example.invalid/table.csv"]
+        };
+        Guid id = coordinator.Enqueue(entry, "profile");
+        Assert.Equal(ModDownloadPhase.ReadyToInstall, (await Finish(id)).Phase);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        while (!coordinator.TryRetry(id, entry with { Version = "2.0" }, recheckCompleted: true))
+        {
+            await Task.Delay(20, timeout.Token);
+        }
+        DownloadJobSnapshot updated = await Finish(id);
+        Assert.Equal(ModDownloadPhase.ReadyToInstall, updated.Phase);
+        Assert.False(updated.ReusedArchive);
+        Assert.Equal("updated", await File.ReadAllTextAsync(updated.ArchivePath!, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -254,7 +324,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
             Assert.Equal(modified, request.Headers.IfModifiedSince);
             return requests == 2 ? new HttpResponseMessage(HttpStatusCode.NotModified) : Response("<unknown/>"u8.ToArray());
         }));
-        using RemoteModCatalogCoordinator catalog = new(root, client);
+        using RemoteModCatalogCoordinator catalog = new(root, client, includeSeventhHeaven: false);
         await catalog.RefreshAsync(TestContext.Current.CancellationToken);
         DateTimeOffset? fetched = catalog.Snapshot.FetchedAt;
         Assert.NotNull(fetched);
@@ -271,7 +341,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         {
             File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(20));
         }
-        using RemoteModCatalogCoordinator restored = new(root, client);
+        using RemoteModCatalogCoordinator restored = new(root, client, includeSeventhHeaven: false);
         await restored.InitializeAsync(TestContext.Current.CancellationToken);
         Assert.Single(restored.Snapshot.Entries);
         Assert.Equal(fetched, restored.Snapshot.FetchedAt);
@@ -293,8 +363,8 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
             }
             return Response(Encoding.UTF8.GetBytes(document));
         }));
-        using RemoteModCatalogCoordinator writer = new(root, client);
-        using RemoteModCatalogCoordinator reader = new(root, client);
+        using RemoteModCatalogCoordinator writer = new(root, client, includeSeventhHeaven: false);
+        using RemoteModCatalogCoordinator reader = new(root, client, includeSeventhHeaven: false);
         await writer.RefreshAsync(TestContext.Current.CancellationToken);
         await reader.InitializeAsync(TestContext.Current.CancellationToken);
         string metadata = Path.Combine(root, "catalog.json");
@@ -327,7 +397,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
             Assert.Null(request.Headers.IfModifiedSince);
             return Response(Encoding.UTF8.GetBytes(Document()));
         }));
-        using RemoteModCatalogCoordinator catalog = new(root, client);
+        using RemoteModCatalogCoordinator catalog = new(root, client, includeSeventhHeaven: false);
         await catalog.RefreshAsync(TestContext.Current.CancellationToken);
         foreach (string path in Directory.EnumerateFiles(root, "*.raw"))
         {
@@ -343,14 +413,14 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
     public async Task UnsupportedMetadataFallsBackToRawWithoutInventingFreshness()
     {
         using HttpClient client = new(new Handler(_ => Response(Encoding.UTF8.GetBytes(Document()))));
-        using (RemoteModCatalogCoordinator catalog = new(root, client))
+        using (RemoteModCatalogCoordinator catalog = new(root, client, includeSeventhHeaven: false))
         {
             await catalog.RefreshAsync(TestContext.Current.CancellationToken);
         }
         string metadata = Path.Combine(root, "catalog.json");
         string json = await File.ReadAllTextAsync(metadata, TestContext.Current.CancellationToken);
         await File.WriteAllTextAsync(metadata, json.Replace("\"SchemaVersion\":1", "\"SchemaVersion\":999"), TestContext.Current.CancellationToken);
-        using RemoteModCatalogCoordinator restored = new(root, client);
+        using RemoteModCatalogCoordinator restored = new(root, client, includeSeventhHeaven: false);
         await restored.InitializeAsync(TestContext.Current.CancellationToken);
         Assert.Single(restored.Snapshot.Entries);
         Assert.Null(restored.Snapshot.FetchedAt);
@@ -366,7 +436,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         string changed = Document(second).Replace("</Mods>", $"<Mod><ID>{first}</ID><Name>Broken release</Name></Mod></Mods>");
         Queue<HttpResponseMessage> responses = new([Response(Encoding.UTF8.GetBytes(Document(first))), Response(Encoding.UTF8.GetBytes(changed))]);
         using HttpClient client = new(new Handler(_ => responses.Dequeue()));
-        using (RemoteModCatalogCoordinator catalog = new(root, client))
+        using (RemoteModCatalogCoordinator catalog = new(root, client, includeSeventhHeaven: false))
         {
             await catalog.RefreshAsync(TestContext.Current.CancellationToken);
             await catalog.RefreshAsync(TestContext.Current.CancellationToken);
@@ -375,7 +445,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
             Assert.False(catalog.Snapshot.Entries.Single(entry => entry.Id == second).IsStale);
             Assert.Contains("retained as stale", catalog.Snapshot.Error);
         }
-        using RemoteModCatalogCoordinator restored = new(root, client);
+        using RemoteModCatalogCoordinator restored = new(root, client, includeSeventhHeaven: false);
         await restored.InitializeAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, restored.Snapshot.Entries.Count);
         Assert.True(restored.Snapshot.Entries.Single(entry => entry.Id == first).IsStale);

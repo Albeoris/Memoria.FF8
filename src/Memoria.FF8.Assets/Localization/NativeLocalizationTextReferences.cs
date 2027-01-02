@@ -39,7 +39,7 @@ public sealed class NativeLocalizationTextReferences
 
     private IReadOnlyDictionary<string, string> ReadKernelTexts()
     {
-        KernelData kernel = KernelData.ReadFromArray(resources.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(resources.Source.Language));
+        KernelData kernel = KernelData.ReadFromArray(resources.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(resources.TextLanguage(new("main/kernel.bin"))));
         Dictionary<string, string> texts = new(StringComparer.Ordinal);
         foreach (PropertyInfo collectionProperty in typeof(KernelData).GetProperties().Where(property => typeof(IList).IsAssignableFrom(property.PropertyType)))
         {

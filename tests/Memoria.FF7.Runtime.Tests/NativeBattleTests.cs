@@ -22,19 +22,17 @@ internal static class NativeBattleTests
         SceneEnemyReward enemy = new(10, ReadOnlyMemory<byte>.Empty, 16, 10, 2, [new(3, 64), new(0, 0), new(1, 63), new(-1, 255)], ReadOnlyMemory<byte>.Empty);
         SceneFormation formation = new(300, 0, -1, 0, 0, 0, 0, [], [new(10, Vector3.Zero, 0, 0, 0), new(10, Vector3.Zero, 0, 0, 0)], [enemy], ReadOnlyMemory<byte>.Empty);
         Ff7BattleReward rewards = Ff7DebugVictory.ResolveRewards(formation, random);
-        Check(rewards.Gil == 20 && rewards.Experience == 32 && rewards.AbilityPoints == 4 && rewards.Ff8AbilityPoints == 2, "Every defeated enemy instance must contribute its original AP, with half the total for FFVIII.");
+        Check(rewards.Gil == 20 && rewards.Experience == 32 && rewards.AbilityPoints == 4 && rewards.Ff8AbilityPoints == 0, "Unconfigured enemies must retain their original rewards without granting GF AP.");
         Check(rewards.Items.SequenceEqual(new Ff7RewardItem[] { new(0, 1), new(1, 1) }), "Drop selectors, inclusive zero-rate comparison or first successful slot changed.");
         Check(random.Capture().Indices[0] == 3, "Skipped steal slots must not consume drop randomness.");
-        Ff7BattleReward bossRewards = Ff7DebugVictory.ResolveRewards(formation with { EnemyRewards = [enemy with { AbilityPoints = 75 }] }, new(kernel, new(new byte[8])));
-        Check(bossRewards.AbilityPoints == 150 && bossRewards.Ff8AbilityPoints == 75 && bossRewards.Experience == rewards.Experience && bossRewards.Items.SequenceEqual(rewards.Items), "Boss victory must retain its original AP without changing the other rewards.");
-        Ff7BattleReward partial = Ff7DebugVictory.ResolveRewards(formation, new(kernel, new(new byte[8])), defeated: instance => ReferenceEquals(instance, formation.Enemies[1]));
-        Check(partial.AbilityPoints == 2 && partial.Experience == 16, "An enemy that was not defeated must not contribute to ordinary victory AP.");
-        Ff7BattleReward odd = Ff7DebugVictory.ResolveRewards(formation with { EnemyRewards = [enemy with { AbilityPoints = 5 }] }, new(kernel, new(new byte[8])), defeated: instance => ReferenceEquals(instance, formation.Enemies[0]));
-        Check(odd.AbilityPoints == 5 && odd.Ff8AbilityPoints == 2, "FFVIII conversion must halve the battle total and round down.");
-        Check(new Ff7BattleReward(0, 0, 1, []).Ff8AbilityPoints == 1, "One FFVII AP must yield the minimum one FFVIII AP.");
-        Check(new Ff7BattleReward(0, 0, 2, []).Ff8AbilityPoints == 1, "Two FFVII AP must yield one FFVIII AP.");
-        Ff7BattleReward empty = Ff7DebugVictory.ResolveRewards(formation, new(kernel, new(new byte[8])), defeated: _ => false);
-        Check(empty.AbilityPoints == 0 && empty.Ff8AbilityPoints == 1, "FFVII retains zero AP while the FFVIII victory reward has a minimum of one AP.");
+        Ff7BattleReward repeated = Ff7DebugVictory.ResolveRewards(formation, new(kernel, new(new byte[8])), ff8AbilityPoints: _ => 200);
+        Check(repeated is { AbilityPoints: 4, Ff8AbilityPoints: 400 } && repeated.Items.SequenceEqual(rewards.Items), "Each defeated instance of the same enemy must contribute GF AP without byte overflow or changing materia AP and drops.");
+        Ff7BattleReward partial = Ff7DebugVictory.ResolveRewards(formation, new(kernel, new(new byte[8])), defeated: instance => ReferenceEquals(instance, formation.Enemies[1]), suppressItemDrop: _ => true, ff8AbilityPoints: _ => 7);
+        Check(partial is { AbilityPoints: 2, Ff8AbilityPoints: 7, Experience: 16, Items.Length: 0 }, "Only the defeated enemy must contribute both AP rewards even when its drop was consumed.");
+        Ff7BattleReward zero = Ff7DebugVictory.ResolveRewards(formation with { EnemyRewards = [enemy with { AbilityPoints = 75 }] }, new(kernel, new(new byte[8])), ff8AbilityPoints: _ => 0);
+        Check(zero is { AbilityPoints: 150, Ff8AbilityPoints: 0 }, "An explicit zero GF reward must remain zero regardless of materia AP.");
+        Ff7BattleReward empty = Ff7DebugVictory.ResolveRewards(formation, new(kernel, new(new byte[8])), defeated: _ => false, ff8AbilityPoints: _ => 7);
+        Check(empty is { AbilityPoints: 0, Ff8AbilityPoints: 0 }, "A victory with no defeated enemies must award no AP.");
         enemy = enemy with { Items = [new(-1, 63), new(1, 63), new(-1, 255), new(-1, 255)] };
         random = new(kernel, new(new byte[8]));
         rewards = Ff7DebugVictory.ResolveRewards(formation with { EnemyRewards = [enemy] }, random);
@@ -110,7 +108,7 @@ internal static class NativeBattleTests
             battle.Advance(turnBased: true);
             restored.Advance(turnBased: true);
         }
-        Check(Json(battle) == Json(restored) && battle.Capture().Queue.Slots.Any(entry => entry?.Command is { ActorSlot: >= 4, Callback: 1 }), "The next real callback must execute original enemy AI and retain its command and RNG after restore.");
+        Check(Json(battle) == Json(restored) && battle.Action?.Command is { ActorSlot: >= 4, Callback: 1 }, "The next real callback must dispatch the enemy attack with the same command and RNG after restore.");
 
         Ff7BattleSession classic = Create(waiting);
         classic.Advance();
@@ -396,6 +394,19 @@ internal static class NativeBattleTests
         BattlePackedClip idle = model.BodyClips[0];
         int packedSize = BinaryPrimitives.ReadUInt16LittleEndian(idle.PackedData.Span[2..]);
         ExpectInvalid(() => BattleClipDecoder.Decode(idle with { PackedData = idle.PackedData[..(5 + packedSize)] }));
+
+        BattleModelData pedestal = BattleModelData.Read(ReadMember("jcaa"), ReadMember("jcda"));
+        int[] pedestalCounts = [13, 19, 26, 2, 6, 11];
+        Check(pedestal.BodyClips.Count == pedestalCounts.Length, "The original pedestal clip directory changed.");
+        for (int index = 0; index < pedestalCounts.Length; index++)
+        {
+            BattlePackedClip clip = pedestal.BodyClips[index];
+            IReadOnlyList<BattleClipFrame> frames = BattleClipDecoder.Decode(clip);
+            BattleClipFrame last = frames[^1];
+            BattleRotationWords joint = new(0, (short)(index == 0 ? -1 : 0), 0);
+            Check(frames.Count == pedestalCounts[index] && last is { X: 0, Y: -2, Z: 190 } && last.Rotations.SequenceEqual([default, joint]), $"Pedestal clip {index} did not complete its native final delta.");
+            ExpectInvalid(() => BattleClipDecoder.Decode(clip with { PackedData = clip.PackedData[..^4] }));
+        }
     }
 
     private static string ClipHash(BattlePackedClip clip)

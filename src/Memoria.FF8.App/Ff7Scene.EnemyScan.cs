@@ -1,3 +1,4 @@
+using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Rendering;
@@ -35,6 +36,11 @@ internal sealed partial class Ff7Scene
     {
         localizeGuestSystemText = localizeOrigin;
         guestSystemTextLanguage = originLanguage;
+        if (installation.Localizer is Mods.Localization.Ff7Localization translation)
+        {
+            ConfigureSystemTextLocalization((key, original) => translation.Find(key) ?? original, () => translation.Language);
+            return;
+        }
         ConfigureSystemTextLocalization((key, original) =>
         {
             string? language = originLanguage();
@@ -161,7 +167,7 @@ internal sealed partial class Ff7Scene
         {
             canvas.Fill(layout.Bounds, new(0, 0, 0));
         }
-        DrawScanResult(canvas, theme, layout, textScale, scan, DrawModel);
+        DrawScanResult(canvas, theme, layout, textScale, scan, ScanPresentation, DrawModel);
         return true;
 
         void DrawModel(UiRect bounds)
@@ -173,38 +179,61 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    private void DrawScanResult(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7TargetScan scan, Action<UiRect>? drawModel = null)
+    // A configured FFVIII directory is optional until a host actually opens its resources.
+    internal Ff7ScanPresentation ScanPresentation => new(localizeSystemText, installation.Localizer, sharedOriginGameplayResources is not null || OriginGameplayResources is not null);
+
+    internal static void DrawScanResult(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7TargetScan scan, Ff7ScanPresentation presentation, Action<UiRect>? drawModel = null)
     {
         var elements = new List<TargetScanResistance>(9);
         int[] hostOrder = [0, 1, 2, 3, 4, 7, 6, 8, 5];
         foreach (int index in hostOrder)
         {
-            elements.Add(Ff7ScanElement(index, scan.ElementResistances[index], localizeSystemText));
+            elements.Add(presentation.Element(index, scan.ElementResistances[index]));
         }
 
         List<TargetScanResistance> statuses = [];
         for (int index = 0; index < TargetScanScreen.Statuses.Length; index++)
         {
-            int id = (int)TargetScanScreen.Statuses[index];
-            uint mask = id < 16 ? Ff7GuestBattleStatuses.ToHostStatuses((ushort)(1 << id), 0) : Ff7GuestBattleStatuses.ToHostStatuses(0, 1u << (id - 16));
+            uint mask = ScanStatusMask(index);
             if (mask != 0)
             {
-                statuses.Add(TargetScanScreen.Status(index, (scan.StatusImmunities & mask) != 0 ? 100 : 0, localizeSystemText));
+                statuses.Add(presentation.Status(index, mask, scan.StatusImmunities));
             }
         }
 
         TargetScanData data = new(scan.Title, scan.Name, scan.Description, scan.Level, scan.Hp, scan.MaximumHp, scan.Strength, scan.Vitality, scan.Speed, scan.Magic, scan.Spirit, scan.Evasion, elements, statuses);
-        TargetScanScreen.Draw(canvas, theme, layout, textScale, data, localizeSystemText, drawModel);
+        TargetScanScreen.Draw(canvas, theme, layout, textScale, data, presentation.Localize, drawModel);
     }
 
-    private static TargetScanResistance Ff7ScanElement(int hostIndex, int percent, Func<string, string, string>? localize)
+    private static uint ScanStatusMask(int index)
     {
-        return hostIndex switch
+        int id = (int)TargetScanScreen.Statuses[index];
+        return id < 16 ? Ff7GuestBattleStatuses.ToHostStatuses((ushort)(1 << id), 0) : Ff7GuestBattleStatuses.ToHostStatuses(0, 1u << (id - 16));
+    }
+
+    internal readonly record struct Ff7ScanPresentation(Func<string, string, string>? Localize = null, IFf7TextLocalizer? Localizer = null, bool UseFf8Icons = false)
+    {
+        public TargetScanResistance Element(int hostIndex, int percent)
         {
-            5 => new(SystemTextCatalog.Translate(localize, "battle.scan.gravity", "Gravity"), null, percent),
-            7 => TargetScanScreen.Element(5, percent, localize),
-            8 => TargetScanScreen.Element(7, percent, localize),
-            _ => TargetScanScreen.Element(hostIndex, percent, localize)
-        };
+            TargetScanResistance row = hostIndex switch
+            {
+                5 => new(SystemTextCatalog.Translate(Localize, "battle.scan.gravity", "Gravity"), null, percent),
+                7 => TargetScanScreen.Element(5, percent, Localize),
+                8 => TargetScanScreen.Element(7, percent, Localize),
+                _ => TargetScanScreen.Element(hostIndex, percent, Localize)
+            };
+            return Present(row, Localizer?.Find(Ff7TextKeys.Executable("element", hostIndex)) ?? row.Name);
+        }
+
+        public TargetScanResistance Status(int index, uint mask, uint immunities)
+        {
+            TargetScanResistance row = TargetScanScreen.Status(index, (immunities & mask) != 0 ? 100 : 0, Localize);
+            return Present(row, StatusName(mask, row.Name, Localizer));
+        }
+
+        private TargetScanResistance Present(TargetScanResistance row, string name)
+        {
+            return row with { Name = name, Icon = UseFf8Icons ? row.Icon : null };
+        }
     }
 }

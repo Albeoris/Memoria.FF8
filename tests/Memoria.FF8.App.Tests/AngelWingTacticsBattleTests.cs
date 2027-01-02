@@ -397,7 +397,7 @@ public sealed class AngelWingTacticsBattleTests
         }
     }
 
-    private static void WriteTacticsPackage(string mods, string rules, bool enabled)
+    internal static void WriteTacticsPackage(string mods, string rules, bool enabled)
     {
         string package = Path.Combine(mods, "Memoria", "fixture-tactics");
         Directory.CreateDirectory(Path.Combine(package, "gameplay"));

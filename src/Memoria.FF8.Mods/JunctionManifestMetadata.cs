@@ -26,6 +26,7 @@ public sealed record JunctionOptionValue(string Setting, string Name, int Value)
 
 public sealed record JunctionManifestMetadata
 {
+    public int ResourcePriority { get; init; }
     public Guid? Id { get; init; }
     public string? Version { get; init; }
     public string? Author { get; init; }
@@ -34,18 +35,29 @@ public sealed record JunctionManifestMetadata
     public bool? EnableFfmpegVideos { get; init; }
     public string? VideoExtension { get; init; }
     public bool? UseExternalMusic { get; init; }
+    public bool ExternalOpeningMusic { get; init; }
+    public IReadOnlyList<SeventhHeavenMarker> SeventhHeavenMarkers { get; internal init; } = [];
+    public bool? AdvancedBlinking { get; init; }
+    public bool? ExternalSfx { get; init; }
+    public bool? CenterExternalSfx { get; init; }
+    public bool? Footsteps { get; init; }
+    public bool? AnimatedFieldTextures { get; init; }
+    public IReadOnlyList<string> DisabledAnimatedFields { get; init; } = [];
     public string? ExternalMusicPath { get; init; }
     public string? ExternalMusicExtension { get; init; }
     public string? PsfBiosPath { get; init; }
     public IReadOnlyDictionary<string, string> PresentationHints { get; init; } = new Dictionary<string, string>();
     public IReadOnlyDictionary<string, int> Options { get; init; } = new Dictionary<string, int>();
     public IReadOnlyList<JunctionOptionValue> OptionValues { get; init; } = [];
+    public string? TextLanguage { get; init; }
     public IReadOnlyList<string> GameLanguages { get; init; } = [];
     public IReadOnlyList<JunctionGameplayOverride> GameplayOverrides { get; init; } = Array.Empty<JunctionGameplayOverride>();
     internal IReadOnlyList<JunctionHextSection> ReviewedHextSections { get; init; } = [];
     public IReadOnlyList<JunctionBehavior> Behaviors { get; init; } = Array.Empty<JunctionBehavior>();
     public IReadOnlyList<JunctionSettingConstraint> SettingConstraints { get; init; } = Array.Empty<JunctionSettingConstraint>();
     public IReadOnlyList<Guid> RequiredMods { get; init; } = Array.Empty<Guid>();
+    internal IReadOnlyDictionary<Guid, string> RequirementLabels { get; init; } = new Dictionary<Guid, string>();
+    public IReadOnlyDictionary<Guid, string> RequiredMinimumVersions { get; init; } = new Dictionary<Guid, string>();
     public IReadOnlyList<Guid> ForbiddenMods { get; init; } = Array.Empty<Guid>();
     public IReadOnlyList<Guid> Before { get; init; } = Array.Empty<Guid>();
     public IReadOnlyList<Guid> After { get; init; } = Array.Empty<Guid>();
@@ -53,11 +65,12 @@ public sealed record JunctionManifestMetadata
     internal IReadOnlyList<string> DeclaredLibraries { get; init; } = [];
     internal IReadOnlyList<string> SelectedLibraries { get; init; } = [];
     internal bool RequiresProfileAdmission { get; init; }
+    internal const string ProfileAdmissionMessage = "This Junction package requires a verified compatibility adapter matching its version and patches before its resources can be used.";
 }
 
 public static partial class JunctionModImporter
 {
-    private static JunctionManifestMetadata ReadManifestMetadata(XElement root)
+    private static JunctionManifestMetadata ReadManifestMetadata(XElement root, ManifestMode mode)
     {
         Guid? id = null;
         string? identity = ReadIdentityText(root, "ID");
@@ -67,6 +80,8 @@ public static partial class JunctionModImporter
         }
         List<JunctionSettingConstraint> settings = [];
         List<Guid> required = [];
+        Dictionary<Guid, string> labels = [];
+        Dictionary<Guid, string> minimumVersions = [];
         List<Guid> forbidden = [];
         List<Guid> before = [];
         List<Guid> after = [];
@@ -84,10 +99,27 @@ public static partial class JunctionModImporter
                 {
                     throw Unsupported(requirement);
                 }
-                RequireAttributes(requirement, "ModID");
+                bool allowMinimum = requirement.Name == "Require" && mode != ManifestMode.SeventhHeaven;
+                RequireAttributes(requirement, allowMinimum ? ["ModID", "MinVersion"] : ["ModID"]);
                 RequireLeaf(requirement);
                 Guid target = ParseModId(RequiredAttribute(requirement, "ModID"));
                 (requirement.Name == "Require" ? required : forbidden).Add(target);
+                if (requirement.Name == "Require" && requirement.Value.Trim() is { Length: > 0 and <= 160 } label && !label.Any(char.IsControl))
+                {
+                    labels.TryAdd(target, label);
+                }
+                if (requirement.Attribute("MinVersion") is { } attribute)
+                {
+                    string minimum = attribute.Value.Trim().Replace(',', '.');
+                    if (!JunctionModVersion.IsValid(minimum))
+                    {
+                        throw new InvalidDataException($"Invalid Junction minimum version for required mod {target}.");
+                    }
+                    if (!minimumVersions.TryGetValue(target, out string? previous) || JunctionModVersion.TryCompare(minimum, previous) > 0)
+                    {
+                        minimumVersions[target] = minimum;
+                    }
+                }
             }
         }
         foreach (XElement constraints in root.Elements("OrderConstraints"))
@@ -120,6 +152,8 @@ public static partial class JunctionModImporter
             ContainsMusic = ReadInformationFlag(root, "ContainsMusic"),
             SettingConstraints = settings.AsReadOnly(),
             RequiredMods = Array.AsReadOnly(required.Distinct().ToArray()),
+            RequirementLabels = labels.AsReadOnly(),
+            RequiredMinimumVersions = minimumVersions.AsReadOnly(),
             ForbiddenMods = Array.AsReadOnly(forbidden.Distinct().ToArray()),
             Before = Array.AsReadOnly(before.Distinct().ToArray()),
             After = Array.AsReadOnly(after.Distinct().ToArray())
@@ -177,14 +211,22 @@ public static partial class JunctionModImporter
         return new(string.IsNullOrWhiteSpace(myId) ? null : myId, myValue is null ? null : Parse(myValue), ParseModId(Read("ModID", true)!), theirId, require is null ? null : Parse(require), element.Elements("Forbid").Select(child => Parse(child.Value.Trim())).ToArray());
     }
 
-    private static JunctionManifestMetadata ReadResourceSettings(XElement root, IReadOnlyDictionary<string, int> options, JunctionManifestMetadata metadata, List<string> diagnostics, List<string>? inertNativeDirectives)
+    private static JunctionManifestMetadata ReadResourceSettings(XElement root, IReadOnlyDictionary<string, int> options, JunctionManifestMetadata metadata, List<string> diagnostics, List<string>? inertNativeDirectives, bool seventhHeaven)
     {
+        if (seventhHeaven && SeventhHeavenMusic.TryReadConfiguration(root, options, ref metadata))
+        {
+            return metadata;
+        }
         Dictionary<string, string> selected = new(StringComparer.Ordinal);
         Dictionary<string, string> hints = new(StringComparer.Ordinal);
         foreach (XElement setting in root.Elements("FFNxConfig").Elements())
         {
-            RequireLeaf(setting);
             string name = setting.Name.LocalName;
+            bool fieldList = seventhHeaven && setting.Name == "disable_animated_textures_on_field";
+            if (!fieldList)
+            {
+                RequireLeaf(setting);
+            }
             if (inertNativeDirectives is not null && setting.Name.Namespace == XNamespace.None && name is "ff8_fps_limiter" or "use_external_sfx")
             {
                 RequireAttributes(setting);
@@ -201,14 +243,18 @@ public static partial class JunctionModImporter
                 continue;
             }
             bool hint = name is "ff8_use_gamepad_icons" or "internal_resolution_scale" or "enable_bilinear";
-            if (setting.Name.Namespace != XNamespace.None || !hint && name is not ("enable_ffmpeg_videos" or "ffmpeg_video_ext" or "use_external_music" or "external_music_path" or "external_music_ext" or "he_bios_path"))
+            bool recognized = seventhHeaven
+                ? name is "use_external_music" or "external_music_path" or "external_music_ext" or "use_external_sfx" or "ff7_advanced_blinking" or "external_audio_number_of_channels" or "external_sfx_always_centered" or "ff7_footsteps" or "enable_animated_textures" or "use_animated_textures_v2" or "disable_animated_textures_on_field" or "enable_uncrop"
+                : hint || name is "game_language" or "enable_ffmpeg_videos" or "ffmpeg_video_ext" or "use_external_music" or "external_music_path" or "external_music_ext" or "he_bios_path";
+            if (setting.Name.Namespace != XNamespace.None || !recognized)
             {
-                throw new NotSupportedException($"Unsupported Junction FFNx setting: {setting.Name}.");
+                throw new NotSupportedException($"Unsupported FFNx setting: {setting.Name}.");
             }
             bool active = true;
             foreach (XAttribute attribute in setting.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration))
             {
-                if (attribute.Name.Namespace != XNamespace.None || !options.TryGetValue(attribute.Name.LocalName, out int actual) || !int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int expected))
+                if (attribute.Name.Namespace != XNamespace.None || seventhHeaven && !options.Keys.Contains(attribute.Name.LocalName, StringComparer.Ordinal)
+                    || !options.TryGetValue(attribute.Name.LocalName, out int actual) || !int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int expected))
                 {
                     throw Unsupported(setting);
                 }
@@ -216,7 +262,22 @@ public static partial class JunctionModImporter
             }
             string value = setting.Value.Trim();
             bool? flag = null;
-            if (name is "external_music_path" or "he_bios_path")
+            if (fieldList)
+            {
+                if (setting.Elements().Any(child => child.Name != "item" || child.HasElements || child.HasAttributes || !ValidFieldName(child.Value.Trim())) || setting.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+                {
+                    throw Unsupported(setting);
+                }
+                value = string.Join(",", setting.Elements().Select(item => item.Value.Trim()));
+            }
+            else if (name == "external_audio_number_of_channels")
+            {
+                if (value is not ("1" or "2"))
+                {
+                    throw Unsupported(setting);
+                }
+            }
+            else if (name is "external_music_path" or "he_bios_path")
             {
                 value = NormalizePath(value);
                 if (value.StartsWith("data/", StringComparison.OrdinalIgnoreCase))
@@ -236,6 +297,19 @@ public static partial class JunctionModImporter
                     throw new NotSupportedException($"Unsupported external music extension: {value}.");
                 }
             }
+            else if (name == "game_language")
+            {
+                value = value switch
+                {
+                    "1" => "en",
+                    "2" => "fr",
+                    "3" => "de",
+                    "4" => "es",
+                    "5" => "it",
+                    "6" => "ja",
+                    _ => throw new InvalidDataException($"Unsupported Junction game language number: {value}.")
+                };
+            }
             else if (name == "internal_resolution_scale")
             {
                 if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int scale) || scale < 0)
@@ -253,6 +327,25 @@ public static partial class JunctionModImporter
             {
                 continue;
             }
+            if (seventhHeaven)
+            {
+                // Only settings already satisfied by the built-in resource providers are supported.
+                bool supported = name switch
+                {
+                    "enable_uncrop" => flag == false || setting.Attributes().Count() == 1,
+                    "use_external_sfx" => flag == true,
+                    "external_audio_number_of_channels" => value == "2",
+                    "ff7_advanced_blinking" or "ff7_footsteps" or "external_sfx_always_centered" or "enable_animated_textures" or "use_animated_textures_v2" or "disable_animated_textures_on_field" => true,
+                    "use_external_music" => flag == true,
+                    "external_music_path" => value.Equals("music/vgmstream", StringComparison.OrdinalIgnoreCase),
+                    "external_music_ext" => value == "ogg",
+                    _ => false
+                };
+                if (!supported)
+                {
+                    throw new NotSupportedException($"Unsupported active 7th Heaven FFNx setting: {name}.");
+                }
+            }
             if (selected.TryGetValue(name, out string? previous))
             {
                 if (previous != value)
@@ -262,7 +355,29 @@ public static partial class JunctionModImporter
                 continue;
             }
             selected.Add(name, value);
-            if (hint)
+            if (seventhHeaven && name is not ("use_external_music" or "external_music_path" or "external_music_ext"))
+            {
+                if (name == "enable_uncrop" && flag == true)
+                {
+                    hints.Add(name, value);
+                    diagnostics.Add($"FFVII uses the original 4:3 viewport. Disable uncropping with option.{setting.Attributes().Single().Name.LocalName} before enabling this package.");
+                }
+                metadata = name switch
+                {
+                    "ff7_advanced_blinking" => metadata with { AdvancedBlinking = flag },
+                    "use_external_sfx" => metadata with { ExternalSfx = flag },
+                    "external_sfx_always_centered" => metadata with { CenterExternalSfx = flag },
+                    "ff7_footsteps" => metadata with { Footsteps = flag },
+                    "enable_animated_textures" => metadata with { AnimatedFieldTextures = flag },
+                    "disable_animated_textures_on_field" => metadata with { DisabledAnimatedFields = value.Split(',', StringSplitOptions.RemoveEmptyEntries) },
+                    _ => metadata
+                };
+            }
+            else if (name == "game_language")
+            {
+                metadata = metadata with { TextLanguage = value };
+            }
+            else if (hint)
             {
                 hints.Add(name, value);
                 diagnostics.Add($"Junction FFNx setting {name}={value} is retained as a driver presentation hint. The engine uses its own renderer and input presentation; this setting does not override user preferences.");
@@ -296,7 +411,16 @@ public static partial class JunctionModImporter
                 }
             }
         }
+        if (seventhHeaven && selected.TryGetValue("use_animated_textures_v2", out string? v2) && v2 != selected.GetValueOrDefault("enable_animated_textures"))
+        {
+            throw new NotSupportedException("Inconsistent FFVII field animation settings.");
+        }
         return metadata with { PresentationHints = hints };
+    }
+
+    private static bool ValidFieldName(string value)
+    {
+        return value.Length is > 0 and <= 20 && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
     }
 
     private static Guid ParseModId(string value)

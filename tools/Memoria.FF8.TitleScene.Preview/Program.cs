@@ -87,6 +87,9 @@ internal sealed record PreviewOptions(int Width, int Height, double Time, string
                 case "--ff7":
                     options = options with { Style = TitleSceneStyle.FinalFantasyVII };
                     break;
+                case "--ff9":
+                    options = options with { Style = TitleSceneStyle.FinalFantasyIX };
+                    break;
                 case "--crest":
                     options = options with { CrestOnly = true };
                     break;
@@ -135,7 +138,7 @@ internal sealed record PreviewOptions(int Width, int Height, double Time, string
                     options = options with { SequenceStep = step };
                     break;
                 default:
-                    throw new ArgumentException($"Unknown argument: {argument}. Options: --ff7 --meteor-lighting full|key|rim|fill|key-rim --wordmark text --resolution WxH --time seconds --output path.png --benchmark --background-only --sequence 2..240 --step seconds.");
+                    throw new ArgumentException($"Unknown argument: {argument}. Options: --ff7 --ff9 --meteor-lighting full|key|rim|fill|key-rim --wordmark text --resolution WxH --time seconds --output path.png --benchmark --background-only --sequence 2..240 --step seconds.");
             }
         }
         if (options.MeteorLighting is not null && options.Style != TitleSceneStyle.FinalFantasyVII)

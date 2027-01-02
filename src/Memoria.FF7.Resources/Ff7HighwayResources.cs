@@ -12,7 +12,7 @@ public sealed class Ff7HighwayResources : IDisposable
 
     public PcHighwayCourse ReadCourse(bool arcade) => PcHighwayCourse.Read(ReadMember(archive, "aaaa.adr"), ReadMember(archive, "baaa.bin"), arcade);
 
-    public PcTexture ReadTexture(string name) => PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()));
+    public PcTexture ReadTexture(string name) => archive.ReadTexture(archive.Find(name).Single());
 
     public Ff7FieldModelResources ReadModel(PcFieldModelDescriptor descriptor) => Ff7FieldModelResources.Load(archive, descriptor);
 
@@ -27,15 +27,7 @@ public sealed class Ff7HighwayResources : IDisposable
     public static LgpArchive Open(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        string archiveName = installation.Language switch
-        {
-            "en" or "ja" => "high-us.lgp",
-            "de" => "high-ge.lgp",
-            "fr" => "high-fr.lgp",
-            "es" => "high-sp.lgp",
-            _ => throw new NotSupportedException($"FFVII highway archive for language '{installation.Language}' is unsupported.")
-        };
-        return LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", archiveName));
+        return installation.OpenArchive("high");
     }
 
     private static byte[] ReadMember(LgpArchive archive, string name)

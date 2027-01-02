@@ -10,6 +10,41 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class Ff7BattleRenderingTests
 {
     [Fact]
+    public void FlashSubmitsOneShadedQuadBetweenTwoTrailSamples()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original resources for the FFVII Flash arena.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[300];
+        Ff7BattleRenderer renderer = new(archive, formation.LocationId);
+        SceneCameraPlacement camera = new(new(0, 0, 5000), default);
+        Ff7BattleSecondaryState effects = Ff7BattleSecondaryEffects.ScheduleTrail(new(), 0, [0xFF, 0xE8, 3, 0xFE, 0xFE, 0, 8, 8]);
+        effects = Sample(effects, -120);
+        Capture first = new();
+        renderer.Render(first, 320, 240, new(camera, []) { SecondaryEffects = effects });
+        effects = Sample(effects, 120);
+        List<Vector4> colors = [];
+        Capture second = new((vertex, material) =>
+        {
+            if (material.Texture is null && material.Blend == TriangleBlend.Add && !material.DepthWrite)
+            {
+                colors.Add(vertex.Color);
+            }
+        });
+        renderer.Render(second, 320, 240, new(camera, []) { SecondaryEffects = effects });
+        Assert.Equal(first.Triangles + 2, second.Triangles);
+        Assert.Equal(first.Textured, second.Textured);
+        Assert.True(colors.Count >= 2);
+        Assert.All(colors.TakeLast(2), color => Assert.True(Vector4.Distance(color, new Vector4(168, 224, 3, 255) / 255f) < 0.00001f));
+
+        static Ff7BattleSecondaryState Sample(Ff7BattleSecondaryState state, int y)
+        {
+            return Ff7BattleSecondaryEffects.Advance(state, (_, _, local) => new(500 + local.Z, y, 0), _ => throw new InvalidOperationException(), () => throw new InvalidOperationException());
+        }
+    }
+
+    [Fact]
     public void OriginalArmedActorBoundsUseTheCapturedPoseForEachCamera()
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -268,7 +303,7 @@ public sealed class Ff7BattleRenderingTests
         using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
         byte[] Read(string suffix) => battle.ReadEntry(Assert.Single(battle.Find(prefix + suffix)));
         BattleModelData baseModel = BattleModelData.Read(Read("aa"), Read("da"));
-        BattleLimitAnimation limit = Ff7BattleLimitAnimationResources.Load(magic, attack);
+        BattleLimitAnimation limit = Ff7PcExecutableData.LoadBattleLimitAnimations(installation).Load(magic, attack);
         BattleModelData model = limit.ApplyTo(baseModel);
         Assert.Equal(firstClipFrames, BattleClipDecoder.Decode(model.BodyClips[0x2C]).Count);
         Assert.Equal(firstClipFrames, BattleClipDecoder.Decode(model.WeaponClips[0x2C]).Count);

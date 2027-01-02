@@ -7,6 +7,7 @@ namespace Albeoris.Games.FF8.TextEncoding.Internal;
 /// </summary>
 internal sealed class TextDecoder
 {
+    private static readonly Lazy<Codepage> Western = new(Codepage.LoadEuropean);
     private readonly Codepage _codepage;
     private readonly FF8Encoding _owner;
 
@@ -45,7 +46,7 @@ internal sealed class TextDecoder
                 index++;
                 count--;
             }
-            else if (_codepage.IsMultipage && b >= 0x18 && b <= 0x1C)
+            else if (_codepage.IsMultipage && (b is >= 0x18 and <= 0x1C or 0x1F))
             {
                 result += 1;
                 index += 2;
@@ -112,6 +113,18 @@ internal sealed class TextDecoder
 
     private Boolean TryReadJapaneseEscape(Byte b, Byte[] bytes, ref Int32 byteIndex, ref Int32 byteCount, out Char result)
     {
+        // FFNx mixed-font text embeds a western glyph after the Japanese escape.
+        if (b == 0x1F)
+        {
+            if (byteCount == 0)
+            {
+                throw new FormatException("Missing western glyph after 0x1F.");
+            }
+            result = Western.Value[bytes[byteIndex++]];
+            byteCount--;
+            return true;
+        }
+
         if (b == 0x18)
         {
             throw new FormatException("Byte 0x18 is reserved and cannot start a character.");

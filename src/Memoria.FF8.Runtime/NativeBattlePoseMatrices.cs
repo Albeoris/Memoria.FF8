@@ -20,8 +20,13 @@ public sealed record NativeBattleBoneAnchorProducer(NativeBattleActionMatrix? Ma
 /// <summary>508C90 bone matrices and502170/571400 model anchors, with native WORD stores and biased-double matrix conversion.</summary>
 public static partial class NativeBattlePoseMatrices
 {
-    private sealed record Rig(short Scale, ImmutableArray<NativeBattleRigBone> Bones);
+    private sealed record Rig(short Scale, ImmutableArray<NativeBattleRigBone> Bones)
+    {
+        internal readonly ConditionalWeakTable<NativeBattleDecodedPose, LocalPose> Poses = new();
+    }
+
     private static readonly ConditionalWeakTable<NativeBattlePoseSource, Rig> Rigs = new();
+
     private readonly record struct Matrix(short[] Rotation, int X = 0, int Y = 0, int Z = 0);
 
     [InlineArray(9)]
@@ -30,7 +35,12 @@ public static partial class NativeBattlePoseMatrices
         private short element;
     }
 
-    public static ImmutableArray<short> RotationWords(NativeBattleVector rotation) => Rotation(rotation).Rotation.ToImmutableArray();
+    public static ImmutableArray<short> RotationWords(NativeBattleVector rotation)
+    {
+        RotationBuffer words = default;
+        WriteRotation(rotation, words);
+        return ImmutableArray.Create<short>(words[..]);
+    }
 
     public static NativeBattleVector RotateVector(NativeBattleVector rotation, NativeBattleVector vector)
     {
@@ -45,10 +55,16 @@ public static partial class NativeBattlePoseMatrices
         {
             return local with { Z = mirror ? unchecked((short)-local.Z) : local.Z };
         }
-        Matrix matrix = Scale(new(source.Rotation.ToArray(), source.X, source.Y, source.Z), [source.Scale, source.Scale, source.Scale]);
+        return TransformScaledPoint(source, source.Scale, source.X, source.Y, source.Z, local, mirror);
+    }
+
+    private static NativeBattleVector TransformScaledPoint(NativeBattleActionMatrix matrix, int scale, int originX, int originY, int originZ, NativeBattleVector local, bool mirror)
+    {
+        Span<short> rotation = stackalloc short[9];
+        ScaleRotation(matrix.Rotation.AsSpan(), [scale, scale, scale], rotation);
         short x = mirror ? unchecked((short)-local.X) : local.X;
-        (int dx, int dy, int dz) = ApplyRounded(matrix, x, local.Y, local.Z);
-        return new(unchecked((short)(matrix.X + dx)), unchecked((short)(matrix.Y + dy)), unchecked((short)(matrix.Z + dz)));
+        (int dx, int dy, int dz) = ApplyRoundedRotation(rotation, x, local.Y, local.Z);
+        return new(unchecked((short)(originX + dx)), unchecked((short)(originY + dy)), unchecked((short)(originZ + dz)));
     }
 
     public static NativeBattleModuleAnchor ReadAnchor(NativeBattleGraphicsModel model, NativeBattlePoseSource source)
@@ -67,21 +83,38 @@ public static partial class NativeBattlePoseMatrices
 
     public static NativeBattleVector ReadBone(NativeBattleGraphicsModel model, NativeBattlePoseSource source, byte selector, short fraction, bool actionBinding)
     {
-        NativeBattleBoneAnchorProducer producer = ResolveBoneAnchor502170(model, source, selector, fraction, actionBinding);
-        if (!producer.Enabled)
+        Span<short> rotation = stackalloc short[9];
+        BoneAnchor anchor = ResolveBoneAnchor502170(model, source, selector, fraction, actionBinding, rotation);
+        if (!anchor.Enabled)
         {
-            return producer.DisabledPosition;
+            return anchor.DisabledPosition;
         }
-        NativeBattleFullMacVertex mac = NativeBattleGfMatrices.TransformMac460840(producer.Matrix!, new(0, 0, producer.Distance));
-        return new(unchecked((short)mac.X), unchecked((short)mac.Y), unchecked((short)mac.Z));
+        // 460840 followed by the low WORD stores. This consumer does not publish the MAC flags.
+        (int dx, int dy, int dz) = ApplyRoundedRotation(rotation, 0, 0, anchor.Distance);
+        return new(unchecked((short)(anchor.X + dx)), unchecked((short)(anchor.Y + dy)), unchecked((short)(anchor.Z + dz)));
+    }
+
+    private readonly record struct BoneAnchor(bool Enabled, NativeBattleVector DisabledPosition, short Distance = 0, int X = 0, int Y = 0, int Z = 0)
+    {
+        internal NativeBattleBoneAnchorProducer Publish(ReadOnlySpan<short> rotation)
+        {
+            NativeBattleActionMatrix? matrix = Enabled ? new(ImmutableArray.Create(rotation), X, Y, Z, 4096) : null;
+            return new(matrix, Distance, DisabledPosition);
+        }
     }
 
     public static NativeBattleBoneAnchorProducer ResolveBoneAnchor502170(NativeBattleGraphicsModel model, NativeBattlePoseSource source, byte selector, short fraction, bool actionBinding = false)
     {
+        Span<short> rotation = stackalloc short[9];
+        return ResolveBoneAnchor502170(model, source, selector, fraction, actionBinding, rotation).Publish(rotation);
+    }
+
+    private static BoneAnchor ResolveBoneAnchor502170(NativeBattleGraphicsModel model, NativeBattlePoseSource source, byte selector, short fraction, bool actionBinding, Span<short> rotation)
+    {
         NativeBattleModelTransform transform = model.Transform ?? throw new NotSupportedException("Native502170 requires its model transform owner.");
         if ((model.Flags0 & 2) == 0)
         {
-            return new(null, 0, transform.Position28);
+            return new(false, transform.Position28);
         }
         NativeBattleSequenceState state = model.SequenceState ?? throw new NotSupportedException("Native502170 requires a decoded model pose.");
         ImmutableArray<NativeBattleActionMatrix> bones = NativeBattleBodyBoneMatrices.Require(model, source);
@@ -128,7 +161,7 @@ public static partial class NativeBattlePoseMatrices
         NativeBattleActionMatrix retained = bones[bone];
         short parent = ReadWord(source.Skeleton, 16 + bone * 48);
         short length = parent < 0 ? (short)0 : ReadWord(source.Skeleton, 18 + bone * 48);
-        return ComposeBoneAnchor502170(model, transform, retained, length, fraction);
+        return ComposeBoneAnchor502170(model, transform, retained, length, fraction, rotation);
     }
 
     internal static NativeBattleBoneAnchorProducer ResolveRetainedBoneAnchor502170(NativeBattleGraphicsModel model, ReadOnlySpan<byte> record, short fraction)
@@ -142,16 +175,17 @@ public static partial class NativeBattlePoseMatrices
         known.Fill(true);
         NativeBattleActionMatrix retained = NativeBattlePackedMatrix32.ReadMatrix(record[16..], known);
         short length = BinaryPrimitives.ReadInt16LittleEndian(record) < 0 ? (short)0 : BinaryPrimitives.ReadInt16LittleEndian(record[2..]);
-        return ComposeBoneAnchor502170(model, transform, retained, length, fraction);
+        Span<short> rotation = stackalloc short[9];
+        return ComposeBoneAnchor502170(model, transform, retained, length, fraction, rotation).Publish(rotation);
     }
 
-    private static NativeBattleBoneAnchorProducer ComposeBoneAnchor502170(NativeBattleGraphicsModel model, NativeBattleModelTransform transform, NativeBattleActionMatrix retained, short length, short fraction)
+    private static BoneAnchor ComposeBoneAnchor502170(NativeBattleGraphicsModel model, NativeBattleModelTransform transform, NativeBattleActionMatrix retained, short length, short fraction, Span<short> rotation)
     {
         NativeBattleActionMatrix cached = model.GeometryWorldMatrix ?? throw new NotSupportedException("Native502170 requires its retained502AB0 model matrix.");
-        Matrix world = new(cached.Rotation.ToArray(), cached.X, cached.Y, cached.Z);
-        Matrix selected = Compose(world, new(retained.Rotation.ToArray(), retained.X, retained.Y, retained.Z));
+        (int dx, int dy, int dz) = ApplyRoundedRotation(cached.Rotation.AsSpan(), retained.X, retained.Y, retained.Z);
+        MultiplyRotation(cached.Rotation.AsSpan(), retained.Rotation.AsSpan(), rotation);
         int distance = fraction * length >> 12;
-        return new(new(selected.Rotation.ToImmutableArray(), selected.X, selected.Y, selected.Z, 4096), unchecked((short)distance), transform.Position28);
+        return new(true, transform.Position28, unchecked((short)distance), unchecked(dx + cached.X), unchecked(dy + cached.Y), unchecked(dz + cached.Z));
     }
 
     public static NativeBattleVector TransformCameraPoint(NativeBattleGraphicsModel model, NativeBattlePoseSource? source, byte lowNibble, NativeBattleVector local, bool mirror)
@@ -162,22 +196,18 @@ public static partial class NativeBattlePoseMatrices
         }
         NativeBattleModelTransform transform = model.Transform ?? throw new NotSupportedException("Native actor-relative camera requires its position/scale WORD owners.");
         NativeBattleActionMatrix cached = model.GeometryWorldMatrix ?? throw new NotSupportedException("Native actor-relative camera requires its retained502AB0 model matrix.");
-        Matrix matrix = new(cached.Rotation.ToArray(), cached.X, cached.Y, cached.Z);
+        int scale = unchecked(2 * transform.Scale38 * transform.Scale154) >> 12;
         if (lowNibble != 15)
         {
             NativeBattleVector bone = (model.Flags0 & 2) == 0 ? transform.Position28 : ReadBone(model, source ?? throw new NotSupportedException("Native active actor-relative bone camera requires its skeleton owner."), (byte)(0xF0 | lowNibble), 2048);
-            matrix = matrix with { X = bone.X, Y = bone.Y, Z = bone.Z };
+            return TransformScaledPoint(cached, scale, bone.X, bone.Y, bone.Z, local, mirror);
         }
-        int scale = unchecked(2 * transform.Scale38 * transform.Scale154) >> 12;
-        matrix = Scale(matrix, [scale, scale, scale]);
-        short x = mirror ? unchecked((short)-local.X) : local.X;
-        (int dx, int dy, int dz) = ApplyRounded(matrix, x, local.Y, local.Z);
-        return new(unchecked((short)(matrix.X + dx)), unchecked((short)(matrix.Y + dy)), unchecked((short)(matrix.Z + dz)));
+        return TransformScaledPoint(cached, scale, cached.X, cached.Y, cached.Z, local, mirror);
     }
 
-    private static Matrix[] BoneMatrices(NativeBattlePoseSource source, NativeBattleDecodedPose pose)
+    private static Rig ReadRig(NativeBattlePoseSource source)
     {
-        Rig rig = Rigs.GetValue(source, static current =>
+        return Rigs.GetValue(source, static current =>
         {
             ImmutableArray<NativeBattleRigBone>.Builder bones = ImmutableArray.CreateBuilder<NativeBattleRigBone>(current.BoneCount);
             for (int index = 0; index < current.BoneCount; index++)
@@ -192,6 +222,11 @@ public static partial class NativeBattlePoseMatrices
             }
             return new(ReadWord(current.Skeleton, 2), bones.MoveToImmutable());
         });
+    }
+
+    private static Matrix[] BoneMatrices(NativeBattlePoseSource source, NativeBattleDecodedPose pose)
+    {
+        Rig rig = ReadRig(source);
         return BoneMatrices(rig.Scale, rig.Bones, pose, validateParents: false);
     }
 
@@ -239,18 +274,29 @@ public static partial class NativeBattlePoseMatrices
         return result;
     }
 
-    private static Matrix ModelMatrix(NativeBattleGraphicsModel model, NativeBattleModelTransform transform, NativeBattleActionMatrix root, NativeBattleModelScaleVector? pointedScale)
+    private static NativeBattleActionMatrix ModelMatrix(NativeBattleGraphicsModel model, NativeBattleModelTransform transform, NativeBattleActionMatrix root, NativeBattleModelScaleVector? pointedScale)
     {
-        Matrix rotation = Rotation(new(model.Rotation12 ?? throw new NotSupportedException("Native model lacks rotationWORD12."), model.Rotation14 ?? throw new NotSupportedException("Native model lacks rotationWORD14."), model.Rotation16 ?? throw new NotSupportedException("Native model lacks rotationWORD16.")));
+        Span<short> rotation = stackalloc short[9];
+        WriteRotation(new(model.Rotation12 ?? throw new NotSupportedException("Native model lacks rotationWORD12."), model.Rotation14 ?? throw new NotSupportedException("Native model lacks rotationWORD14."), model.Rotation16 ?? throw new NotSupportedException("Native model lacks rotationWORD16.")), rotation);
         NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Native502AB0 requires its resource-header displacement WORDs.");
         //502AB0 rotates the resource-local displacement before model scaling and root-pivot correction.
-        var (offsetX, offsetY, offsetZ) = ApplyRounded(rotation, sequence.Header36, sequence.Header38, sequence.Header40);
+        var (offsetX, offsetY, offsetZ) = ApplyRoundedRotation(rotation, sequence.Header36, sequence.Header38, sequence.Header40);
         ReadOnlySpan<int> scale = [transform.Scale154 * transform.Scale148.X >> 12, transform.Scale154 * transform.Scale148.Y >> 12, transform.Scale154 * transform.Scale148.Z >> 12];
-        var (beforeX, _, beforeZ) = ApplyRounded(rotation, root.X, root.Y, root.Z);
-        Matrix scaled = pointedScale is { } vector ? Scale(rotation, [vector.X, vector.Y, vector.Z]) : rotation;
-        scaled = Scale(scaled, scale);
-        var (afterX, _, afterZ) = ApplyRounded(scaled, root.X, root.Y, root.Z);
-        return scaled with { X = unchecked(transform.Position28.X + offsetX + beforeX - afterX), Y = unchecked(transform.Position28.Y + transform.Vertical34 + offsetY), Z = unchecked(transform.Position28.Z + offsetZ + beforeZ - afterZ) };
+        var (beforeX, _, beforeZ) = ApplyRoundedRotation(rotation, root.X, root.Y, root.Z);
+        if (pointedScale is { } vector)
+        {
+            ScaleRotation(rotation, [vector.X, vector.Y, vector.Z], rotation);
+        }
+        ScaleRotation(rotation, scale, rotation);
+        var (afterX, _, afterZ) = ApplyRoundedRotation(rotation, root.X, root.Y, root.Z);
+        int x = unchecked(transform.Position28.X + offsetX + beforeX - afterX);
+        int y = unchecked(transform.Position28.Y + transform.Vertical34 + offsetY);
+        int z = unchecked(transform.Position28.Z + offsetZ + beforeZ - afterZ);
+        if (model.GeometryWorldMatrix is { Scale: 4096 } previous && previous.X == x && previous.Y == y && previous.Z == z && previous.Rotation.AsSpan().SequenceEqual(rotation))
+        {
+            return previous;
+        }
+        return new(ImmutableArray.Create<short>(rotation), x, y, z, 4096);
     }
 
     private static Matrix Rotation(NativeBattleVector rotation)

@@ -5,7 +5,8 @@ namespace Memoria.FF7.Formats;
 public sealed record Ff7BattleSilkLine(int Age, Ff7BattleBraverPoint Start, Ff7BattleBraverPoint End);
 public sealed record Ff7BattleSilkLinePool
 {
-    public IReadOnlyList<Ff7BattleSilkLine?> Slots { get; init; } = new Ff7BattleSilkLine?[200];
+    public IReadOnlyList<Ff7BattleSilkLine?> Slots { get; init; } = EmptySlots;
+    internal static readonly IReadOnlyList<Ff7BattleSilkLine?> EmptySlots = Array.AsReadOnly(new Ff7BattleSilkLine?[200]);
     public short Direction { get; init; } = 1;
 }
 
@@ -19,6 +20,21 @@ public sealed record Ff7BattlePrimarySilkSpriteDraw(Ff7BattleBraverPoint Positio
 
 public static partial class Ff7BattlePrimaryEffects
 {
+    private sealed partial class PrimaryPass
+    {
+        private Ff7BattleSilkLine?[]? silkSegments;
+
+        public Ff7BattleSilkLine?[] WritableSilkSegments()
+        {
+            if (silkSegments is null)
+            {
+                silkSegments = SilkLines.Slots.ToArray();
+                SilkLines = SilkLines with { Slots = silkSegments };
+            }
+            return silkSegments;
+        }
+    }
+
     public static Ff7BattlePrimaryState ScheduleSilk(Ff7BattlePrimaryState state, ushort targets, int attacker, int primaryTarget, int owner = 0)
     {
         if (targets == 0 || (targets & ~0x03F7) != 0)
@@ -30,7 +46,7 @@ public static partial class Ff7BattlePrimaryEffects
             throw new ArgumentOutOfRangeException(nameof(primaryTarget));
         }
         PrimaryPass pass = new(state, null);
-        pass.SilkLines = pass.SilkLines with { Slots = new Ff7BattleSilkLine?[200] };
+        pass.SilkLines = pass.SilkLines with { Slots = Ff7BattleSilkLinePool.EmptySlots };
         pass.Allocate(new Ff7BattlePrimarySilkGroup(targets, attacker, primaryTarget) { Owner = owner });
         return pass.Finish(state.Tick, preserveReceipts: true);
     }
@@ -93,7 +109,7 @@ public static partial class Ff7BattlePrimaryEffects
                 }
                 return controller.Age == 49 ? null : controller with { Age = controller.Age + 1 };
             case Ff7BattlePrimarySilkLines lines:
-                Ff7BattleSilkLine?[] slots = pass.SilkLines.Slots.ToArray();
+                Ff7BattleSilkLine?[] slots = pass.WritableSilkSegments();
                 byte brightness = (byte)((lines.Age < 32 ? 128 : (40 - lines.Age) * 16) >> 1);
                 for (int index = 0; index < slots.Length; index++)
                 {
@@ -104,10 +120,9 @@ public static partial class Ff7BattlePrimaryEffects
                     pass.Emit(new Ff7BattlePrimarySilkLineDraw(line.Start, line.End, brightness));
                     slots[index] = line.Age == 9 ? null : line with { Age = line.Age + 1 };
                 }
-                pass.SilkLines = pass.SilkLines with { Slots = slots };
                 return lines.Age == 39 ? null : lines with { Age = lines.Age + 1 };
             case Ff7BattlePrimarySilkStrand strand:
-                Ff7BattleSilkLine?[] segments = pass.SilkLines.Slots.ToArray();
+                Ff7BattleSilkLine?[] segments = pass.WritableSilkSegments();
                 int free = Array.FindIndex(segments, line => line is null);
                 Ff7BattleBraverPoint start = SilkStrandPoint(strand);
                 if (strand.Age < 10)
@@ -125,7 +140,6 @@ public static partial class Ff7BattlePrimaryEffects
                 if (free >= 0)
                 {
                     segments[free] = new(0, start, SilkStrandPoint(strand));
-                    pass.SilkLines = pass.SilkLines with { Slots = segments };
                 }
                 return strand.Age == 39 ? null : strand with { Age = strand.Age + 1 };
             case Ff7BattlePrimarySilkSprite sprite:

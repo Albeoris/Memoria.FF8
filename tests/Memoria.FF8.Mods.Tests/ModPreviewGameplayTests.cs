@@ -51,7 +51,50 @@ public sealed class ModPreviewGameplayTests
     }
 
     [Fact]
-    public async Task Ff7EnemyExtensionsUseTypedGrowthAndDrawWithoutAnInstallation()
+    public async Task Ff7GuestPreviewDescribesPartialOverridesWithoutOtherPackages()
+    {
+        await using PreviewFixture fixture = new();
+        fixture.Write(Ff7EnemyExtensionMods.GuestBalancePath, """{"schemaVersion":1,"armorRanks":{"4":22},"junctionMaxima":{"hp":3500},"rankExponents":{"str":1.25}}""");
+        ModPackage package = new("Memoria/fixture", "Fixture", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, fixture.PackagePath);
+        ModPreviewDocument document = await fixture.Open(package);
+        ModPreviewComparison result = await fixture.Compare(document, Assert.Single(document.Entries));
+        Assert.Contains("Armor 4  ·  Rank 22", result.After.Text);
+        Assert.Contains("HP  ·  Junction maximum 3500", result.After.Text);
+        Assert.Contains("STR  ·  Rank exponent 1.25", result.After.Text);
+        Assert.DoesNotContain("MAG", result.After.Text);
+        Assert.DoesNotContain("Guest EXP", result.After.Text);
+        Assert.DoesNotContain("GF EXP", result.After.Text);
+    }
+
+    [Theory]
+    [InlineData("""{"schemaVersion":1,"experienceCurve":{"characterId":0,"levelOffset":1}}""", "Guest EXP  ·  FFVII curve for character 0, level offset +1")]
+    [InlineData("""{"schemaVersion":1,"experienceCurve":null}""", "Guest EXP  ·  FFVII experience curve disabled.")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":0,"baseExperience":500}}""", "GF EXP  ·  FFVII curve for character 0, base EXP 500")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":null}""", "GF EXP  ·  FFVII experience curve disabled.")]
+    public async Task Ff7GuestPreviewDescribesExperienceCurveOverride(string json, string expected)
+    {
+        await using PreviewFixture fixture = new();
+        fixture.Write(Ff7EnemyExtensionMods.GuestBalancePath, json);
+        ModPackage package = new("Memoria/fixture", "Fixture", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, fixture.PackagePath);
+        ModPreviewDocument document = await fixture.Open(package);
+        ModPreviewComparison result = await fixture.Compare(document, Assert.Single(document.Entries));
+        Assert.Contains(expected, result.After.Text);
+    }
+
+    [Fact]
+    public async Task Ff7GuestPreviewDescribesOffensivePercentageBonusScalingOnItsOwn()
+    {
+        await using PreviewFixture fixture = new();
+        fixture.Write(Ff7EnemyExtensionMods.GuestBalancePath, """{"schemaVersion":1,"offensiveBonusPercent":50}""");
+        ModPackage package = new("Memoria/fixture", "Fixture", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, fixture.PackagePath);
+        ModPreviewDocument document = await fixture.Open(package);
+        ModPreviewComparison result = await fixture.Compare(document, Assert.Single(document.Entries));
+        Assert.Contains("Str Bonus and Mag Bonus grant 50% of their usual level-based increase.", result.After.Text);
+        Assert.DoesNotContain("base stats", result.After.Text);
+    }
+
+    [Fact]
+    public async Task Ff7EnemyExtensionsShowGrowthDrawAndSeparateGuardianApWithoutAnInstallation()
     {
         await using PreviewFixture fixture = new();
         fixture.Write("ff7/gameplay/enemy-extensions/fixture.json", """
@@ -63,6 +106,8 @@ public sealed class ModPreviewGameplayTests
                   "enemyId": 12,
                   "scanDescription": "A fixture enemy.",
                   "growth": { "hp": [1000000, 1000000, 0, 0] },
+                  "rewardGrowth": { "ap": [1000000, 1000000, 0, 0] },
+                  "ff8AbilityPoints": 0,
                   "drawTiers": [{ "minimumDelta": 5, "slots": [{ "magicId": 1, "resistance": 15 }, { "magicId": 66, "resistance": 0 }] }]
                 }
               ]
@@ -76,6 +121,8 @@ public sealed class ModPreviewGameplayTests
         ModPreviewComparison result = await fixture.Compare(document, entry);
         Assert.Contains("Enemy 12", result.Before.Text);
         Assert.Contains("HP  ·  200% of base", result.After.Text);
+        Assert.Contains("AP  ·  200% of base", result.After.Text);
+        Assert.Contains("GF AP  ·  0", result.After.Text);
         Assert.Contains("Draw at +5 levels  ·  Magic 1 (15 resistance), Guardian Force 2", result.After.Text);
     }
 

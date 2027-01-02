@@ -24,7 +24,7 @@ public sealed class Ff7BattleLaserCannonTests
         int impactCount = 0;
         for (int frame = 0; frame <= 15; frame++)
         {
-            Ff7BattlePrimaryContext context = Context(muzzle.Position, frame >= 7 ? contact.Position : destination.Position);
+            Ff7BattlePrimaryContext context = Context(frame > 3 ? Vector3.Zero : muzzle.Position, frame >= 7 ? contact.Position : destination.Position);
             state = Ff7BattlePrimaryEffects.Advance(state, context);
             if (cold is not null)
             {
@@ -39,7 +39,15 @@ public sealed class Ff7BattleLaserCannonTests
                 Assert.Equal(muzzle, beam.Source);
                 Assert.Equal(destination, beam.Target);
                 Assert.Equal(frame - 3, beam.Frame);
+                Ff7BattlePrimaryLaserCannonFlareDraw flare = Assert.Single(state.Draws.OfType<Ff7BattlePrimaryLaserCannonFlareDraw>());
+                Assert.Equal(3, flare.Slot);
+                Assert.Equal(muzzle, flare.Position);
+                Assert.Equal((frame - 3) % 3, flare.Frame);
                 beamCount++;
+            }
+            else
+            {
+                Assert.DoesNotContain(state.Draws, draw => draw is Ff7BattlePrimaryLaserCannonFlareDraw);
             }
             if (frame is >= 7 and <= 14)
             {
@@ -56,7 +64,9 @@ public sealed class Ff7BattleLaserCannonTests
             if (frame == 3)
             {
                 Assert.Equal(new Ff7BattlePrimaryPositionedSound(0x3A, -1, 0x84, RawPan: true), Assert.Single(state.PositionedSounds));
-                cold = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.Serialize(state))!;
+                Ff7BattlePrimaryCallback?[] slots = state.Slots.ToArray();
+                slots[3] = Assert.IsType<Ff7BattlePrimaryLaserCannonFlare>(slots[3]) with { Position = null };
+                cold = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.Serialize(state with { Slots = slots }))!;
             }
             else
             {
@@ -71,7 +81,7 @@ public sealed class Ff7BattleLaserCannonTests
     }
 
     [Fact]
-    public void InstalledLaserCannonUsesOriginalBeamAndImpactTextures()
+    public void InstalledLaserCannonUsesOriginalBeamFlareAndImpactTextures()
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original resources for FFVII Laser Cannon presentation checks.");
@@ -95,11 +105,14 @@ public sealed class Ff7BattleLaserCannonTests
         for (int frame = 0; frame <= 14; frame++)
         {
             state = Ff7BattlePrimaryEffects.Advance(state, context);
-            if (frame is 4 or 8)
+            if (frame is 3 or 4 or 5 or 6 or 8)
             {
-                Ff7BattlePrimaryDraw draw = frame == 4
-                    ? Assert.Single(state.Draws.OfType<Ff7BattlePrimaryLaserCannonBeamDraw>())
-                    : Assert.Single(state.Draws.OfType<Ff7BattlePrimaryLaserCannonImpactDraw>());
+                Ff7BattlePrimaryDraw draw = frame switch
+                {
+                    6 => Assert.Single(state.Draws.OfType<Ff7BattlePrimaryLaserCannonBeamDraw>()),
+                    8 => Assert.Single(state.Draws.OfType<Ff7BattlePrimaryLaserCannonImpactDraw>()),
+                    _ => Assert.Single(state.Draws.OfType<Ff7BattlePrimaryLaserCannonFlareDraw>())
+                };
                 renderer.Render(gpu, 320, 240, new(camera, []) { PrimaryEffects = state with { Draws = [draw] } });
                 Assert.True(baseline.Zip(GpuTestDevice.Read(gpu.Target)).Count(pair => pair.First.PackedValue != pair.Second.PackedValue) > 2, $"No original Laser Cannon pixels at callback {frame}.");
             }
@@ -137,6 +150,33 @@ public sealed class Ff7BattleLaserCannonTests
                 Assert.Equal(1, vertex.ReciprocalW);
             });
             Assert.Equal(TriangleBlend.Add, packets[0].Material.Blend);
+            Ff7BattleRenderFrame combined = new(camera, [])
+            {
+                PrimaryEffects = new()
+                {
+                    HideScene = true,
+                    Draws = [draw, new Ff7BattlePrimaryLaserCannonFlareDraw(draw.Source, frame % 3), new Ff7BattlePrimaryLaserCannonImpactDraw(draw.Target, frame)]
+                }
+            };
+            renderer.Render(capture, 1280, 800, combined);
+            renderer.Render(capture, 1280, 800, combined);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int repeat = 0; repeat < 128; repeat++)
+            {
+                renderer.Render(capture, 1280, 800, combined);
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.Equal(0, allocated);
+
+            foreach ((int width, int height) in new[] { (640, 480), (1280, 800), (1920, 1080) })
+            {
+                renderer.Render(capture, width, height, new(camera, []) { PrimaryEffects = new() { HideScene = true, Draws = [draw] } });
+                float scale = height / 240f;
+                Vector2 margin = new((width - scale * 320) / 2, 0);
+                Assert.Equal(2, capture.Packets.Count);
+                Assert.True(Vector2.Distance(packets[0].A.Position * scale + margin, capture.Packets[0].A.Position) < 0.001f);
+                Assert.True(Vector2.Distance(packets[1].B.Position * scale + margin, capture.Packets[1].B.Position) < 0.001f);
+            }
         }
     }
 
@@ -146,6 +186,7 @@ public sealed class Ff7BattleLaserCannonTests
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
+            Packets.Clear();
         }
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)

@@ -1,6 +1,6 @@
 # Experimental FINAL FANTASY VII gameplay
 
-The launcher's FINAL FANTASY VII tab configures a separate installed resource directory. Keep FINAL FANTASY VIII selected in its own tab, select the FINAL FANTASY VII installation, then choose **Start FFVII debug**. The shared engine opens the original FFVII title with New Game and Continue, bypassing the FFVIII startup presentation. The validated story route reaches the world map after leaving Midgar. Exhaustive autoplay deliberately stops at unreviewed interactions or area frontiers; installation detection does not certify full-game traversal or original-save compatibility.
+Select your installation in the launcher's FINAL FANTASY VII tab, then choose **Start FFVII debug**. The shared engine opens the FFVII title with New Game and Continue. The menu pointer and the anti-aliasing preview use FFVII's own menu atlas and Cloud's battle model. The validated story route reaches the world map after leaving Midgar. Exhaustive autoplay stops at unreviewed interactions or area frontiers.
 
 World presentation reads the original surface, underwater and snow resources and their story-dependent model profiles. World FPS supports 30, 60 and 120 FPS. The higher rates interpolate committed camera, placement, skeletal poses, vehicle tilt, propellers and particles while native simulation retains its original callback rate. Graphics settings, including MSAA, controls, audio, movement speed and fast-forward use the shared preferences. Config → Combat exposes the current FFVII game's encounter policy and random encounters independently of scripted battles.
 
@@ -12,13 +12,13 @@ Select **Resource language** in the FFVII tab or pass `--ff7-resource-language e
 
 Memoria verifies the SHA-256 of `ff7/resources/ff7_1.02/ff7_en` for current Steam/GOG and of the root `ff7_en.exe` for English Steam 2013. Both modules supply the same tables at the same virtual addresses. Both editions use the digital three-disc media handler. RecompLauncher has a separate entry for each edition because Easy Setup checks one file per input.
 
-For a source checkout, set both installation variables to your selected directories and run from the product directory:
+For a source checkout, set `MEMORIA_FF7_GAME_DIR` to your FFVII installation and run the following command from the product directory.
 
 ```powershell
-dotnet run --project src/Memoria.FF8.App -- --game-dir "$env:MEMORIA_FF8_GAME_DIR" --ff7-game-dir "$env:MEMORIA_FF7_GAME_DIR" --ff7-debug
+dotnet run --project src/Memoria.FF8.App -- --ff7-debug
 ```
 
-This uses your current shared settings and control profile. Add `--crossover-state '<combined save path>'` to resume a supported combined standalone instead of the title.
+This uses your current shared settings and control profile. To travel between worlds or load saves containing FFVIII progress or character mappings, also set `MEMORIA_FF8_GAME_DIR` or pass `--game-dir` with the FFVIII installation. Add `--crossover-state '<combined save path>'` to resume a combined session.
 
 Use `--crossover-save` to select the combined Memoria save destination, and `--crossover-state` to load a combined save. These saves preserve independent FFVII and FFVIII state payloads. They do not import original FFVII save files. The Debug Menu **World switch** requires the outgoing game's actual save permission. First FFVII entry starts its original New Game; subsequent visits resume its suspended session, while return to FFVIII restores its retained continuation. The shared save menu also lists FFVII-only Memoria slots: loading one from an eligible FFVIII session retains that session for the return trip and prepares FFVII before committing the switch. A failed destination load leaves the current world intact. Diagnostic snapshots do not enable World switch.
 
@@ -47,7 +47,9 @@ FFVII keeps its own VM, story, inventory, RNG, script PCs and save permissions. 
 
 Appearance profiles retain native target idle/walk/run bindings and retarget admitted source actions through anatomical bindings and the common pose pipeline. Profiles are versioned, older identifiers remain supported and exact rig/allocation validation stays strict. Recognized authored bind-relative repairs do not emulate out-of-allocation reads. Catalog membership is not a guarantee of artistic contact quality, all model variants or combat compatibility.
 
-The character mapping enables full combat when switching to FFVII. Each occupied mapped FFVII party slot can use a different FFVIII guest, up to all three slots. Each guest reads equipment, HP, junctions and stock from their own character record in the suspended FFVIII save. FFVIII's item inventory and random streams are shared by the guests. A restored encounter keeps the combat owners recorded when it began.
+The character mapping enables full combat when switching to FFVII. Each occupied mapped FFVII party slot can use a different FFVIII guest, up to all three slots. Each guest reads their weapon, HP, junctions and stock from their own character record in the suspended FFVIII save. FFVIII's item inventory and random streams are shared by the guests. A restored encounter keeps the combat owners and rules recorded when it began.
+
+Guests use the [FFVII Enemy Integration package](../../Mods/Memoria/FF7EnemyIntegration/README.md) even when enemy extensions are disabled. The mapped resident's armor serves as a bracelet. Its rank scales the nine stat Junctions and weapon upgrades, and limits the active elemental and status defense slots. FFVII armor statistics and materia effects do not apply to the guest. The effective FFVIII level is capped at the resident's reference level plus one. The reference level follows the resident's FFVII EXP curve, including victory EXP earned by surviving guests in that slot. It can advance even when all three party members are guests. The calculation leaves the resident's EXP and the guest's earned level intact.
 
 FFVII battles use the common battle HUD and popup windows. FFVII party members show MP below HP and spell costs in the Magic list's right column. The FFVIII guest uses their spell stock in that column.
 
@@ -73,7 +75,11 @@ The Battle ATB mode in Config → Combat applies to both battle systems. Classic
 
 A crossover encounter uses the suspended FFVIII campaign's enemy and character level caps. The party level bonus applies to enemies that declare level scaling. Fixed enemy levels retain their original value up to the cap, including when enemy extensions are disabled.
 
-Each eligible FFVIII guest receives the FFVII victory's EXP subtotal. A guest divides that subtotal equally among their junctioned Guardian Forces, rounding down before scaling and awarding each share to a living Guardian Force. FFVIII AP starts at half of the FFVII AP, rounded down with a minimum of 1 in an encounter that grants rewards. The guest rewards use the FFVIII campaign's New Game+ multipliers when present and round to the nearest point with halves rounded up. The saved Experience gains setting can suppress character EXP independently of Guardian Force EXP and AP. Native FFVII rewards remain in their own progression records.
+For each eligible guest, the bundled [`experienceCurve`](../modding/ff7-enemy-extensions.md#ffviii-guest-balance) maps the guest's earned FFVIII level and fraction of the current EXP bar onto Cloud's curve one level lower, down to level 1. The engine adds the FFVII victory EXP on that curve and converts the gain back to FFVIII EXP before applying the guest's personal bonus and the campaign or New Game+ multiplier. The fractional remainder follows the FFVIII character across slot changes. The effective battle level and the FFVII slot's reference level play no part in this conversion.
+
+For each guest, divide the original FFVII victory EXP by the number of junctioned Guardian Forces, including knocked-out GFs. Only living GFs receive EXP. The bundled `guardianExperienceCurve` advances Cloud's curve from each GF's own FFVIII level and fractional progress, with no offset. Scale the unrounded share by `500 / native GF EXP per level` before advancing the curve. Convert the gain back to FFVIII GF EXP, apply GF bonuses and the campaign or New Game+ multiplier, then carry each GF's fractional remainder into the next battle. The guest's level and personal EXP bonuses have no effect on this calculation.
+
+Each defeated enemy contributes the fixed `ff8AbilityPoints` captured in its [enemy extension](../modding/ff7-enemy-extensions.md). Preview and settlement use the same total. Each eligible GF receives that total independently, including when multiple GFs share a character. The New Game+ AP multiplier rounds to the nearest point with halves rounded up. The saved Experience gains setting can suppress character EXP independently of Guardian Force EXP and AP. FFVII materia still receives the native FFVII AP reward with its own growth rules.
 
 ### Mixed damage and statuses
 
@@ -102,9 +108,28 @@ The ordinary menu opens to Final Fantasy VII with Item, Magic, Materia, Equip, S
 
 FFVII Item and Magic support single-target recovery for resident party members. Other items and spells remain visible for browsing. Equip changes compatible weapons and armor and returns displaced materia with their AP. Accessories can be browsed or removed when permitted. Limit shows learned techniques and allows setting a learned level. Confirmation resets its gauge, and support for executing individual Limit techniques still depends on the battle implementation.
 
+Select **Equip → guest → Bracelet** to compare the current armor with a compatible piece in FFVII inventory. Confirming swaps that resident's armor and returns displaced materia. Current HP can fall to a lower maximum. A stronger bracelet does not heal the guest. **Status** shows the bracelet, rank, effective level, defense slot limits and resulting FFVIII stats. Switch to the FFVIII menu for **Junction**. Its classic and dashboard layouts show the same rank, and manual previews and Auto use the same scaled bonuses as combat. A weaker bracelet leaves excess defensive assignments saved but inactive. A stronger bracelet still requires the corresponding GF abilities.
+
 Native party vitals caches are published on entry without healing beyond the original upper clamp. Field scripts pause while native real play time and music continue. Shops use original FFVII stock, item/materia/gear, Gil, AP prices and exactly-once receipts through the existing common shop layout. Their native fade callbacks stay at60Hz independently of UI FPS. Confirmed Exit and Cancel retain distinct native sounds.
 
+### Fort Condor and the final party selection
+
+At Fort Condor, move to an open position and press Confirm to hire a unit. Choose the offer with Left or Right and confirm its price. Aim fixed weapons before finishing placement. Press Cancel during deployment to open the start prompt. The default answer keeps deployment open. Starting with an empty garrison allows the enemy to reach the shed and trigger the field's battle.
+
+During combat, select a defender, choose an order and confirm the destination or target. Use Start to pause and pan, Back for the overview, and the shoulder buttons or triggers to adjust speed. The prompts follow the current bindings.
+
+The final party menu can request one, two or three groups. Fill the indicated number of places in each, including a two-person final group when requested. A guest occupies the place of their mapped member. When the battle offers a change, choose whether to stay or switch. Auto-play accepts. Switching retains damage to each enemy group and the party's expenses. It grants no victory rewards.
+
+### Installed checks
+
 Original assets are read from user-selected installations. No original game files or resource export/import workflow are included.
+
+Set both `MEMORIA_FF7_GAME_DIR` and `MEMORIA_FF8_GAME_DIR` to exercise every installed battle language with FFVIII guests. The App checks run enemy openings with one and three guests, restore the encounter and exercise a guest weapon turn where a target exists. The Runtime check resolves each usable enemy attack against both kinds of recipient.
+
+```powershell
+dotnet run --project tests/Memoria.FF8.App.Tests -c Release -- --filter-class "*Ff7GuestFormationTests"
+dotnet run --project tests/Memoria.FF7.Runtime.Tests -c Release -- "native opening combat damage"
+```
 
 Run focused checks from the product directory:
 

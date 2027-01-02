@@ -9,6 +9,18 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff7FieldInterpolationTests
 {
+    [Theory]
+    [InlineData(-300, -90, 160, 40)]
+    [InlineData(28, -35, -28, 35)]
+    [InlineData(300, 90, -160, -40)]
+    public void ProjectedFocusUsesTheTriggerRectangleBeforeConvertingToFieldScroll(int x, int y, short scrollX, short scrollY)
+    {
+        PcFieldCamera camera = new(Vector3.UnitX * 4096, Vector3.UnitY * 4096, Vector3.UnitZ * 4096, 0, new Vector3(0, 0, 100), 0, 100);
+        PcFieldTriggers triggers = new("camera", 0, 0, -320, -160, 320, 160, [], [], [], []);
+        Ff7Actor actor = new() { Slot = 0, Entity = 1, Model = 0, X4096 = x << 12, Y4096 = y << 12 };
+        Assert.Equal((scrollX, scrollY), new Ff7NativeCamera(camera, triggers).Follow(actor, 0));
+    }
+
     [Fact]
     public void TheFreePlayerRendersAFullMovementLoopAfterAScriptedHold()
     {

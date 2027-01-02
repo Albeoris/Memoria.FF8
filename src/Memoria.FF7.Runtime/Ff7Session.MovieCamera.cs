@@ -14,7 +14,7 @@ public sealed partial class Ff7Session
 
     public Ff7MovieResources ReadMovieResources(int movieId)
     {
-        return Ff7MovieResources.Load(installation, movieId, executable, NativeMovieDisc);
+        return Ff7MovieResources.Load(CurrentResources, movieId, executable, NativeMovieDisc);
     }
 
     private Ff7MovieResources NativeMovieResources()

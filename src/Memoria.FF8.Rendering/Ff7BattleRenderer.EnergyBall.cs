@@ -23,9 +23,9 @@ public sealed partial class Ff7BattleRenderer
             19 => "moto.rsd",
             _ => throw new InvalidDataException("FFVII Energy Ball has an unsupported original model descriptor.")
         };
-        Ff7BattleEffectModel model = energyBallModels[draw.Model] ??= Ff7BattleEffectModel.Read(MagicArchive(), EnergyBallPath, descriptor);
+        Ff7BattleEffectModel model = energyBallModels[draw.Model] ??= Ff7BattleEffectModel.Read(MagicArchive(), EnergyBallPath, descriptor, vertexScale: draw.Model == 19 ? 50 : 25);
         Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
-        DrawModel(renderer, model.Mesh, model.Textures, transform, view, new() { Cull = true }, colorBlend: new ModelColorBlend(0, 0, 0, draw.Alpha));
+        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new ModelColorBlend(0, 0, 0, draw.Alpha), effectBlendMode: 1);
     }
 
     private void DrawEnergyBallSprite(ITriangleRenderer renderer, Ff7BattlePrimaryEnergyBallSpriteDraw draw, CameraView view)

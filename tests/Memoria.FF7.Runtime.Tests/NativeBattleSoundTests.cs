@@ -8,9 +8,43 @@ internal static class NativeBattleSoundTests
     public static void Run()
     {
         DelayedScriptSound();
+        CameraPan();
         ImpactAndEscape();
+        ChannelGain();
         InstalledInputs();
         ReactionCallbacks();
+    }
+
+    private static void CameraPan()
+    {
+        SceneCameraPlacement camera = new(default, new(0, 0, 1000));
+        Check(Ff7NativeBattleSound.ProjectPointPan(camera, new(200, 0, 1280)) == 96, "A standard battle lens must use the native 512-unit projection.");
+        camera = camera with { FocalLength = 256 };
+        Check(Ff7NativeBattleSound.ProjectPointPan(camera, new(200, 0, 1280)) == 80, "Point pan ignored the active battle lens.");
+        Check(Ff7NativeBattleSound.ProjectPointPan(camera, new(200, 0, -1280)) == 48, "The point projector must retain signed nonzero depth.");
+        Check(Ff7NativeBattleSound.ProjectScreenX(camera, new(200, 0, 1280), actor: true) == 200, "The actor joint must use the active battle lens.");
+        Check(Ff7NativeBattleSound.ProjectScreenX(camera, new(200, 0, -1280), actor: true) == -1, "The actor projector must reject nonpositive depth.");
+        camera = camera with { FocalLength = 128 };
+        short screenX = Ff7NativeBattleSound.ProjectScreenX(camera, new(230, 0, 1280), actor: true);
+        Check(screenX == 183 && Ff7NativeBattleSound.ActorPan(screenX) == 72 && Ff7NativeBattleSound.ProjectPointPan(camera, new(230, 0, 1280)) == 73, "Changing the lens must preserve distinct actor and effect pan rounding.");
+    }
+
+    private static void ChannelGain()
+    {
+        Ff7BattleSoundUpdate gain = Ff7NativeBattleSound.SetChannelGain(Ff7BattleSoundState.Empty, 5, byte.MaxValue, 6);
+        Check(gain.Sounds.Single() is { Channel: 5, ChannelGain: 127, ChannelGainDuration: 6 }, "The final resident channel must keep its gain ramp.");
+        foreach (int channel in new[] { 0, 6 })
+        {
+            try
+            {
+                Ff7NativeBattleSound.SetChannelGain(gain.State, channel, 0);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                continue;
+            }
+            throw new InvalidOperationException($"Battle sound gain must reject channel {channel} before publishing a receipt.");
+        }
     }
 
     private static void DelayedScriptSound()
@@ -144,6 +178,13 @@ internal static class NativeBattleSoundTests
                 ExpectInvalid(() => new Ff7BattleSession(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: invalid, animations: animations));
                 invalid = snapshot with { Sounds = new([], 1), SoundRequests = [new(1, 26, 64), new(1, 18, 64)] };
                 ExpectInvalid(() => new Ff7BattleSession(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: invalid, animations: animations));
+                Ff7BattleSoundReceipt release = Ff7NativeBattleSound.Release(Ff7BattleSoundState.Empty, 26, 15).Sounds.Single();
+                Ff7BattleSoundReceipt gain = Ff7NativeBattleSound.SetChannelGain(Ff7BattleSoundState.Empty, 1, 32).Sounds.Single();
+                foreach (Ff7BattleSoundReceipt corrupt in new[] { release with { ReleaseQueueBank = -1 }, release with { ReleaseQueueBank = 16 }, release with { PlayCached = true }, gain with { PlayCached = true }, gain with { ReleaseQueueBank = 1 } })
+                {
+                    invalid = snapshot with { Sounds = new([], 1), SoundRequests = [corrupt] };
+                    ExpectInvalid(() => new Ff7BattleSession(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: invalid, animations: animations));
+                }
                 invalid = snapshot with { SoundProjectedX = [160] };
                 ExpectInvalid(() => new Ff7BattleSession(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: invalid, animations: animations));
             }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Albeoris.Games.FF8.Jsm.Core;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.Rendering;
@@ -21,6 +22,7 @@ internal sealed partial class WorldMapScene : IDisposable
     private readonly IReadOnlyDictionary<int, int> replacements;
     private readonly byte storyByte;
     private WorldTerrainRenderer? renderer;
+    internal ICrossoverAppearance? AppearanceProvider { get; set; }
     private readonly WorldPresentation presentation = new();
     private bool disposed;
     private bool rebound;
@@ -834,6 +836,7 @@ internal sealed partial class WorldMapScene : IDisposable
             MapDisplayMode = MapDisplayMode(State),
             MapProcessMode = State.EventUi?.ScriptMode ?? throw new NotSupportedException("World map presentation requires the current native process mode."),
             MapFrame = mainLoopCounter,
+            AvatarAppearance = frame.AvatarVisible && frame.AvatarModel is not null && State.NativeFootRuntime is { } foot ? SampleFoot(foot.EntityType, frame.AnimationId, mainLoopCounter, AppearanceProvider) : null,
             NativeMainLoopCounter = mainLoopCounter,
             WorldDiscNumber = session.State.DiscProcess?.SavedDisc204,
             EntryFadeStrength = BattleReturnFadeStrength
@@ -845,6 +848,24 @@ internal sealed partial class WorldMapScene : IDisposable
             frame = frame with { MapLocations = markers.Locations, MapVehicles = markers.Vehicles };
         }
         return renderer.Render(frame, replacements);
+    }
+
+    internal static CrossoverActorMesh? SampleFoot(int entity, int animation, long frame, ICrossoverAppearance? provider)
+    {
+        if (provider is null || !NativeWorldEntityTypes.IsSupportedFoot(entity))
+        {
+            return null;
+        }
+        // The script's controlled shape is independent of the order of the battle party.
+        int character = entity switch
+        {
+            0 => (int)CharacterId.Squall,
+            1 => (int)CharacterId.Laguna,
+            2 => (int)CharacterId.Zell,
+            6 => (int)CharacterId.Selphie,
+            _ => throw new NotSupportedException($"Unknown world character shape {entity}.")
+        };
+        return provider.HasCharacter(character) ? provider.Sample(character, animation == 1 ? CrossoverMotion.Running : CrossoverMotion.Standing, frame) : null;
     }
 
     private WorldRenderFrame PrepareRenderFrame(WorldState state)

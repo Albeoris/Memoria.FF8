@@ -86,6 +86,12 @@ public sealed partial class MenuController
         var selected = pages[Math.Clamp(_magazineIndex, 0, pages.Length - 1)];
         var layout = selected.Layout ?? throw new NotSupportedException("Magazine page lacks its original layout and artwork descriptors.");
         string? fontFamily = _readPreferences?.Invoke().UiFontFamily;
-        return new MagazinePageElement(layout, fontFamily) { Id = "magazine-page" };
+        string DuelPrompt(int bit)
+        {
+            ControlAction button = KeyboardInput.NativeButtonAction((ushort)(1 << bit));
+            (ControlAction source, ControlDevice device) = CurrentControls.DuelPromptSource(button, CurrentControlDevice);
+            return ButtonPromptText.Mark(CurrentBindingText(source, device));
+        }
+        return new MagazinePageElement(layout, fontFamily, _readControls is null ? null : DuelPrompt) { Id = "magazine-page" };
     }
 }

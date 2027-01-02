@@ -18,6 +18,7 @@ internal static class NativeRowChangeTests
         expected.NextByte();
         Ff7BattleActionReceipt hit = Ff7NativeBattleActionResolver.Resolve(stats, vitals, stats, vitals, Ff7BattleDamageAction.FromAttack(record), record, actual);
         Check(hit.ToggleTargetRow && hit.SuppressNumericPopup && !hit.Damage.Missed && hit.Damage.Damage == 0 && hit.Source == vitals && hit.Target == vitals, "A zero-power phase4 action must retain its hit, no-number flag and row intent without numerical/status mutation.");
+        Check(Ff7NativeBattleModelReaction.RowChangeSelector(4, 0, 0x40, hit.ToggleTargetRow) is null, "A rear enemy must never receive a party row reaction.");
         Ff7BattleAttack powered = record with { Power = 16 };
         Ff7BattleActionReceipt poweredHit = Ff7NativeBattleActionResolver.Resolve(stats, vitals, stats, vitals, Ff7BattleDamageAction.FromAttack(powered), powered, Random());
         Check(!poweredHit.SuppressNumericPopup, "An authored powered row action must retain its numeric popup.");
@@ -93,6 +94,8 @@ internal static class NativeRowChangeTests
             {
                 foreach (bool oldRow in new[] { false, true })
                 {
+                    // The mask refresh promotes Hell Rider, the sole enemy, before the queued attack runs.
+                    bool beforeContact = target < 3 && oldRow;
                     Ff7BattleSnapshot queued = start with
                     {
                         Layout = layout,
@@ -110,7 +113,7 @@ internal static class NativeRowChangeTests
                         cold.Advance(waitForCommand: true);
                         if (!prepared && warm.Action is { Applied: false })
                         {
-                            Check(((warm.Actors.Single(actor => actor.Actor.Slot == target).Actor.Conditions & 0x40) != 0) == oldRow, "Row must not publish before contact.");
+                            Check(((warm.Actors.Single(actor => actor.Actor.Slot == target).Actor.Conditions & 0x40) != 0) == beforeContact, $"Electromag must preserve party rows and refresh enemy placement before contact in layout {layout}, slot {target}, initial row {oldRow}.");
                             cold = Restore(warm.Capture());
                             prepared = true;
                         }
@@ -122,7 +125,7 @@ internal static class NativeRowChangeTests
                     }
                     bool changes = layout <= 2 && target < 3;
                     Ff7BattleAiActor after = warm.Actors.Single(actor => actor.Actor.Slot == target).Actor;
-                    Check(prepared && applied && warm.Action is null && ((after.Conditions & 0x40) != 0) == (oldRow ^ changes), $"Original Electromag row guard/publication failed: layout={layout}, target={target}, old={oldRow}.");
+                    Check(prepared && applied && warm.Action is null && ((after.Conditions & 0x40) != 0) == (beforeContact ^ changes), $"Original Electromag row guard/publication failed: layout={layout}, target={target}, old={oldRow}.");
                     Check(warm.LastHit!.NativeResultMarker == (changes ? (sbyte?)(0x31 + (oldRow ? 1 : 0)) : null), "Native row marker must encode the old row and obey the slot/layout guard.");
                     Check(warm.LastHit.SuppressNumericPopup, "Original zero-power Electromag must preserve the native no-number popup flag through contact.");
                     Check(after.HitPoints == queued.Actors.Single(actor => actor.Actor.Slot == target).Actor.HitPoints && after.Statuses == queued.Actors.Single(actor => actor.Actor.Slot == target).Actor.Statuses, "Row changes must preserve HP and saved statuses.");

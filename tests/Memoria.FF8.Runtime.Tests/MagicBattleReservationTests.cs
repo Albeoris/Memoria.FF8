@@ -6,6 +6,60 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class MagicBattleReservationTests
 {
     [Theory]
+    [InlineData(false, 0u, 1, 0u)]
+    [InlineData(true, 0x20000u, 2, 0x20u)]
+    [InlineData(false, 0x40000u, 3, 0x40u)]
+    [InlineData(true, 0x40000u, 3, 0u)]
+    public void BloodMagicPaysForEachCompletedCastWithoutSpendingStockOrTickets(bool infinite, uint status, int casts, uint passive)
+    {
+        BattleSession battle = Create(infinite: infinite, stock: 1, transient: status, passive: passive, bloodMagic: true);
+        Assert.True(battle.UsesBloodMagic("caster"));
+        Assert.False(battle.QuoteMagic("caster", 2).Allowed);
+        Assert.Equal(casts, battle.GetPlayerMagicCastCounts("caster", 1).Max());
+        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", casts).ToArray());
+        Assert.Empty(battle.MagicVitals!.MagicSystem.Reservations);
+        BattleSession restored = battle.ForkForContinuation();
+        Advance(battle);
+        Advance(restored);
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "caster");
+        Assert.Equal(caster.MaximumHp - casts * (caster.MaximumHp * 30 / 100), caster.CurrentHp);
+        Assert.Equal(Enumerable.Range(0, casts).SelectMany(_ => new[] { "enemy", "caster" }), battle.Events.Where(item => item.Kind == "Damage").Select(item => item.TargetId));
+        Assert.Equal(1, battle.MagicVitals!.GetMagicCount(4, 1));
+        Assert.Equal(0, battle.MagicVitals.MagicSystem.SharedBattleMasks[1]);
+        Assert.Empty(battle.MagicVitals.MagicSystem.Reservations);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(battle.Capture()), System.Text.Json.JsonSerializer.Serialize(restored.Capture()));
+    }
+
+    [Fact]
+    public void LethalBloodMagicPaysAfterImpactAndInterruptsTriple()
+    {
+        BattleSession battle = Create(stock: 1, transient: 0x40000, bloodMagic: true);
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "caster");
+        caster.CurrentHp = BattleBloodMagic.Cost(caster.MaximumHp);
+        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]);
+        Advance(battle);
+        Assert.Equal(["enemy", "caster"], battle.Events.Where(item => item.Kind == "Damage").Select(item => item.TargetId));
+        Assert.Equal(0, caster.CurrentHp);
+        Assert.False(caster.IsAlive);
+        Assert.Equal(1, battle.MagicVitals!.GetMagicCount(4, 1));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BloodMagicRestoresHealthBeforePayingForCureOrDrain(bool drain)
+    {
+        BattleSession battle = Create(stock: 1, bloodMagic: true, cure: !drain, drain: drain);
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "caster");
+        caster.CurrentHp = 1;
+        battle.QueueAction("caster", drain ? "enemy" : "caster", BattleAbility.Magic, 1);
+        Advance(battle);
+        Assert.Equal(["Healing", "Damage"], battle.Events.Where(item => item.TargetId == "caster" && item.Kind is "Damage" or "Healing").Select(item => item.Kind));
+        Assert.Equal(caster.MaximumHp - caster.MaximumHp * 30 / 100, caster.CurrentHp);
+        Assert.Equal(1, battle.MagicVitals!.GetMagicCount(4, 1));
+    }
+
+    [Theory]
     [InlineData(false, 2, 2)]
     [InlineData(false, 1, 1)]
     [InlineData(true, 34, 2)]
@@ -285,15 +339,31 @@ public sealed class MagicBattleReservationTests
         Assert.Empty(battle.QueuedActions);
     }
 
-    private static BattleSession Create(bool infinite = true, int stock = 100, uint transient = 0, int enemyHp = 60000, bool unlimited = false, uint passive = 0, BattleDrawPolicy? drawPolicy = null, int drawResistance = 0, int? magic = null, bool statusSupportSpell = false)
+    private static BattleSession Create(bool infinite = true, int stock = 100, uint transient = 0, int enemyHp = 60000, bool unlimited = false, uint passive = 0, BattleDrawPolicy? drawPolicy = null, int drawResistance = 0, int? magic = null, bool statusSupportSpell = false, bool bloodMagic = false, bool cure = false, bool drain = false)
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Modes(MagicSystemFixture.Stock(MagicSystemFixture.Create(), 0, 1, stock), shared: true, infinite: infinite);
         vitals = vitals with { MagicSystem = vitals.MagicSystem with { UnlimitedMagic = unlimited } };
         vitals = MagicJunctionPolicy.Assign(vitals, 4, 0, 1);
+        if (bloodMagic)
+        {
+            ImmutableArray<NativeGuardianForceAbilityExtension> extensions = EngineGuardianAbilities.Bind([], [EngineGuardianAbilities.BloodMagic]);
+            NativeGuardianForceAbilityExtension ability = Assert.Single(extensions);
+            vitals = vitals with { Definitions = vitals.Definitions with { AbilityExtensions = extensions }, MenuDefinitions = vitals.MenuDefinitions with { Extensions = extensions } };
+            NativeCharacterVital caster = vitals.Records[4];
+            vitals.Records[4] = caster with { Junction = caster.Junction with { Commands = (uint)ability.Ability } };
+        }
         BattleNativeAction spell = new(2, 1, 1, 1) { Name = "Spell", MagicId = 1, AttackType = 2, Power = 255, HitCount = 1, TargetFlags = 0x50, AttackFlags = 1, DamagePresentation = 0, Element = 0, ElementPercent = null, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, RawRecord = [], SupplementalRecord = [] };
         if (statusSupportSpell)
         {
             spell = spell with { Power = 0, TargetFlags = 0x10, StatusAttack = 255, Statuses1 = 2 };
+        }
+        if (cure)
+        {
+            spell = spell with { AttackType = 3, TargetFlags = 0x10 };
+        }
+        if (drain)
+        {
+            spell = spell with { StatusAttack = 100, Statuses1 = 0x8000 };
         }
         byte[] character = new byte[36];
         for (int offset = 12; offset < 36; offset += 4)
@@ -318,12 +388,12 @@ public sealed class MagicBattleReservationTests
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeActions = [spell],
-            ActionDefinitions = [new(BattleAbility.Magic, 1, "Spell", BattleActionEffect.Native, 0, statusSupportSpell, DrawResist: drawResistance) { NativeAction = spell }],
+            ActionDefinitions = [new(BattleAbility.Magic, 1, "Spell", BattleActionEffect.Native, 0, statusSupportSpell || cure, DrawResist: drawResistance) { NativeAction = spell }],
             DrawPolicy = drawPolicy,
             Combatants =
             [
-                new() { Id = "caster", Name = "Caster", IsPlayer = true, ModelId = 1, MagicRecordId = 4, MaximumHp = maximumHp, CurrentHp = maximumHp, InitialAtb = BattleSession.AtbMaximum, Magic = magic ?? 100, Abilities = statusSupportSpell ? [BattleAbility.Magic] : [BattleAbility.Attack, BattleAbility.Magic], NativePlayerStatRules = rules, NativeStatusResistances = new byte[40], NativeGrowth = growth, NativeCommandSlots = [1, 2, 0, 0], NativeStatus1 = transient },
-                new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = enemyHp, CurrentHp = enemyHp, ElementDefenses = [800, 800, 800, 800, 800, 800, 800, 800] }
+                new() { Id = "caster", Name = "Caster", IsPlayer = true, ModelId = 1, MagicRecordId = 4, MaximumHp = maximumHp, CurrentHp = maximumHp, InitialAtb = BattleSession.AtbMaximum, Magic = magic ?? 100, Abilities = statusSupportSpell ? [BattleAbility.Magic] : [BattleAbility.Attack, BattleAbility.Magic], NativePlayerStatRules = rules, NativeStatusResistances = new byte[40], NativeGrowth = growth, NativeCommandSlots = [1, 2, 0, 0], NativeStatus1 = transient, NativeDeathCount = 0 },
+                new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = enemyHp, CurrentHp = enemyHp, NativeStatusResistances = new byte[40], ElementDefenses = [800, 800, 800, 800, 800, 800, 800, 800] }
             ]
         });
     }

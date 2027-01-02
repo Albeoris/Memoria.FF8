@@ -55,8 +55,8 @@ public sealed partial class StrategicAutoPlayPartyTests
         foreach (NativeCharacterVitals actual in new[] { prepared, Prepare(prepared) })
         {
             Assert.Equal(available ? 190 : 100, DefenseRules(actual, 0, kernel).ProjectStatusResistances(actual.GetMagicInventory(0))[(int)NativeStatusId.Petrify]);
-            Assert.Equal(available ? 5 : 1, actual.Records[0].Junction.GuardianForces);
-            Assert.Equal(available ? 0 : 4, actual.Records[2].Junction.GuardianForces);
+            Assert.Equal(available ? 5u : 1u, actual.Records[0].Junction.GuardianForces);
+            Assert.Equal(available ? 0u : 4u, actual.Records[2].Junction.GuardianForces);
             Assert.Equal(available ? 100 : 71, actual.GetMagicCount(0, 3));
             Assert.Equal(available ? 100 : 76, actual.GetMagicCount(0, 4));
             Assert.Equal(available ? 48 : 77, actual.GetMagicCount(2, 3));

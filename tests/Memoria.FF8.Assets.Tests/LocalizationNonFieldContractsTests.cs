@@ -60,6 +60,19 @@ public sealed class LocalizationNonFieldContractsTests
     }
 
     [Fact]
+    public void NamedicCanShareOneTerminatorForAnEmptySuffixAfterPadding()
+    {
+        var encoding = FF8Encoding.CreateJapanese(FF8TextLanguage.JP);
+        byte[] bytes = [3, 0, 8, 0, 12, 0, 12, 0, 0, 0, 0, 0, 0];
+        Assert.Equal(["", "", ""], NamedicBin.ReadStrings(bytes, encoding));
+        bytes[10] = 4;
+        Assert.Throws<InvalidDataException>(() => NamedicBin.ReadStrings(bytes, encoding));
+        bytes[10] = 0;
+        bytes[6] = 11;
+        Assert.Throws<InvalidDataException>(() => NamedicBin.ReadStrings(bytes, encoding));
+    }
+
+    [Fact]
     public void NamedicAcceptsOnlyBoundedZeroAlignmentPadding()
     {
         var encoding = FF8Encoding.CreateEuropean(FF8TextLanguage.EN);

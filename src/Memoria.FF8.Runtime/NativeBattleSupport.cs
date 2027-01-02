@@ -17,9 +17,35 @@ public sealed record NativeBattleSupportState([property: JsonRequired] bool Entr
 
 public sealed partial class BattleSession
 {
-    private NativeBattleSupportState? nativeSupport;
+    private sealed class NativeSupportClock
+    {
+        internal bool EntryInitialized { get; set; }
+        internal ushort Cooldown { get; set; }
+        internal byte GilgameshUsed { get; set; }
+        internal byte? SelectedAction { get; set; }
+        internal BattleTargetRequest? SelectedTargets { get; init; }
 
-    public bool HasNativeGilgameshSupport => nativeSupport is not null &&
+        internal NativeBattleSupportState Capture()
+        {
+            return new(EntryInitialized, Cooldown, GilgameshUsed) { SelectedAction = SelectedAction, SelectedTargets = SelectedTargets };
+        }
+    }
+
+    private NativeSupportClock? nativeSupport;
+
+    private bool AllowsAutomaticSummon(GuardianAutoSummon kind)
+    {
+        if (definition.MagicVitals is not { } vitals || vitals.GetAutomaticGuardianId(kind) is not int id)
+        {
+            return true;
+        }
+        // HP and acquisition can change during battle. The entry record owns the passive toggle.
+        return !vitals.IsGuardianRemoved(id) && !vitals.GuardianForces[id].AutoSummonDisabled &&
+            (vitals.GetGuardianDefinition(id)?.OncePerBattle != true || !HasUsedGuardianForceSummon(id) && !IsLimitedGuardianReserved(id)) &&
+            guardianForces.TryGetValue(id, out BattleGuardianForceVital? guardian) && guardian is { Acquired: true, HitPoints: > 0 };
+    }
+
+    public bool HasNativeGilgameshSupport => nativeSupport is not null && AllowsAutomaticSummon(GuardianAutoSummon.Gilgamesh) &&
         (definition.NativeSavedBattleFlagsKnownMask & NativeBattleSupportPolicy.GilgameshUnlock) != 0 &&
         NativeBattleSupportPolicy.HasGilgameshUnlock(CurrentNativeSavedBattleFlags(), HasAcquiredGuardianForce);
 
@@ -40,7 +66,7 @@ public sealed partial class BattleSession
         }
         const byte entryFlags = NativeBattleSupportPolicy.OdinUnlock | NativeBattleSupportPolicy.GilgameshUnlock;
         if ((definition.NativeSavedBattleFlagsKnownMask & entryFlags) != entryFlags || definition.NativeSavedBattleFlags is null ||
-            !NativeBattleSupportPolicy.HasOdinUnlock(CurrentNativeSavedBattleFlags(), HasAcquiredGuardianForce) || IsGuardianSummonOccupied ||
+            !AllowsAutomaticSummon(GuardianAutoSummon.Odin) || !NativeBattleSupportPolicy.HasOdinUnlock(CurrentNativeSavedBattleFlags(), HasAcquiredGuardianForce) || IsGuardianSummonOccupied ||
             !allies.Any(actor => actor.IsActive && actor.Slot.HasValue) || !enemies.Any(actor => actor.IsAlive && !actor.Untargetable) || CheckNativeOdinTargets() != true)
         {
             return null;
@@ -51,7 +77,7 @@ public sealed partial class BattleSession
 
     private void InitializeNativeSupportState()
     {
-        nativeSupport = definition.NativeSupportRules is null ? null : new(false, 0, 0);
+        nativeSupport = definition.NativeSupportRules is null ? null : new();
     }
 
     private void RestoreNativeSupport(NativeBattleSupportState? saved)
@@ -60,7 +86,14 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Native support callback state differs from its original battle-local owners.");
         }
-        nativeSupport = saved;
+        nativeSupport = saved is null ? null : new NativeSupportClock
+        {
+            EntryInitialized = saved.EntryInitialized,
+            Cooldown = saved.Cooldown,
+            GilgameshUsed = saved.GilgameshUsed,
+            SelectedAction = saved.SelectedAction,
+            SelectedTargets = saved.SelectedTargets
+        };
     }
 
     private void ValidateNativeSupportEntryOwner()
@@ -94,17 +127,19 @@ public sealed partial class BattleSession
         byte flags = NativeSupportFlags(0x0A);
         bool hasGuardianLevel = HasAcquiredGuardianForce;
         //47CCB0 case3 calls482E00,4831F0,482F70 in this order.
-        if (NativeBattleSupportPolicy.RollOdin(flags, hasGuardianLevel, IsGuardianSummonOccupied, NativeOdinTargetsEligible, NextRandomByte))
+        if (AllowsAutomaticSummon(GuardianAutoSummon.Odin) && NativeBattleSupportPolicy.RollOdin(flags, hasGuardianLevel, IsGuardianSummonOccupied, NativeOdinTargetsEligible, NextRandomByte))
         {
             QueueNativeAutomaticGuardian(0);
         }
         byte gilgameshUsed = 0;
-        if (NativeBattleSupportPolicy.RollGilgamesh(flags, hasGuardianLevel, IsGuardianSummonOccupied, false, true, NextRandomByte) is byte gilgamesh)
+        if (AllowsAutomaticSummon(GuardianAutoSummon.Gilgamesh) && NativeBattleSupportPolicy.RollGilgamesh(flags, hasGuardianLevel, IsGuardianSummonOccupied, false, true, NextRandomByte) is byte gilgamesh)
         {
             QueueNativeAutomaticGuardian(gilgamesh);
             gilgameshUsed = 1;
         }
-        nativeSupport = nativeSupport! with { EntryInitialized = true, Cooldown = definition.NativeSupportRules!.Cooldown, GilgameshUsed = gilgameshUsed };
+        nativeSupport.EntryInitialized = true;
+        nativeSupport.Cooldown = definition.NativeSupportRules!.Cooldown;
+        nativeSupport.GilgameshUsed = gilgameshUsed;
     }
 
     private bool NativeOdinTargetsEligible() => CheckNativeOdinTargets() ?? throw new NotSupportedException("Native Odin admission requires the monster's actual40-byte resistance bank.");
@@ -134,8 +169,8 @@ public sealed partial class BattleSession
 
     private void QueueNativeAutomaticGuardian(byte id)
     {
-        NativeBattleSupportState state = nativeSupport ?? throw new InvalidOperationException("Native automatic support lacks its battle-local selector owner.");
-        nativeSupport = state with { SelectedAction = id };
+        NativeSupportClock state = nativeSupport ?? throw new InvalidOperationException("Native automatic support lacks its battle-local selector owner.");
+        state.SelectedAction = id;
         QueueExpandedAutomaticGuardian(id);
     }
 

@@ -780,7 +780,7 @@ public sealed partial class BattleSession
 
     private int StrategicDrawCapacity(BattleCombatant actor, int spell)
     {
-        if (magicVitals is not null && actor.MagicRecordId is int row)
+        if (magicVitals is not null && actor.LoadoutRow is int row)
         {
             return magicVitals.SupportsStockedSpell(spell) && magicVitals.GetMagicCapacity(row, spell) == 0 ? 100 - magicVitals.GetMagicCount(row, spell) : 0;
         }
@@ -791,6 +791,7 @@ public sealed partial class BattleSession
     private bool CanUseStrategicCommand(BattleCombatant actor, BattleAbility ability, byte nativeCommand)
     {
         return actor.Abilities.Contains(ability) && !IsPlayerCommandSealed(actor, nativeCommand) &&
+            (ability != BattleAbility.Magic || !UsesBloodMagic(actor.Id) || actor.CurrentHp > BattleBloodMagic.Cost(actor.MaximumHp)) &&
             (ability is not (BattleAbility.Magic or BattleAbility.Draw) || !HasStatus(actor, BattleStatusKind.Silence));
     }
 
@@ -982,7 +983,7 @@ public sealed partial class BattleSession
         foreach (BattleActionDefinition choice in choices)
         {
             if (preserveHealthJunctions && choice is { Ability: BattleAbility.Magic, NativeAction: { AttackType: 2, Power: 0 } } &&
-                actor.MagicRecordId is int row && magicVitals is { } vitals &&
+                actor.LoadoutRow is int row && magicVitals is { } vitals &&
                 vitals.Records[row].Junction.MagicJunctions is [var hp, _, var vitality, ..] && (choice.Id == hp || choice.Id == vitality))
             {
                 continue;
@@ -1170,7 +1171,17 @@ public sealed partial class BattleSession
         BattleStatusPresentation removable = ReadRemovableRecoveryStatuses(target.Id, action);
         if (!target.IsAlive)
         {
-            return (removable.Saved & 1) != 0 ? target.MaximumHp * (native.AttackType == 6 ? 2.0 : 1.25) : 0;
+            if ((removable.Saved & 1) == 0)
+            {
+                return 0;
+            }
+            if (native.AttackType == 5 && definition.FormulaRules?.Revival is { } revival &&
+                (native.KernelSection == 1 && revival.Magic || native.KernelSection == 7 && revival.Items))
+            {
+                bool doubled = native.Command is 4 or 13 && actor.IsPlayer && (actor.NativePlayerStatRules?.NativeStatusPassiveFlags & 2) == 2;
+                return (double)target.MaximumHp + RevivedHp(native, target.MaximumHp, doubled);
+            }
+            return target.MaximumHp * (native.AttackType == 6 ? 2.0 : 1.25);
         }
         int missingHp = target.MaximumHp - target.CurrentHp;
         bool injured = urgentOnly && UsesRedGiantRecoveryPolicy
@@ -1321,7 +1332,7 @@ public sealed partial class BattleSession
                 5 or 6 => ForecastMagicHit(actor, target, native, actor.Magic, NativeMagicDamageSpirit(target, saved, statuses), statuses, 128),
                 21 => target.MaximumHp * native.Power / 16,
                 32 => target.MaximumHp * NativePercentageHealingPower(actor, native.Power) / 16,
-                25 => actor.MaximumHp - ReadNativeRecoverSourceHp(actor),
+                25 => MissingHpHealing(actor, target, native.Power),
                 _ => 0
             };
             return StrategicDamageScore(target, damage, damage >= target.CurrentHp ? 0.5 : 0);
@@ -1338,8 +1349,9 @@ public sealed partial class BattleSession
             int spirit = NativeMagicDamageSpirit(target, saved, statuses);
             int damage = native.AttackType switch
             {
+                _ when native.Extension is { } extension => ExtensionDamage(extension, actor, target, PrepareNativeFormulaOperands(actor, native).Power, previewRoll: 128),
                 7 or 8 or 20 => ReadNativePercentageDamage(actor, target, native, PrepareNativeFormulaOperands(actor, native).Power, action.Level).Damage,
-                11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128),
+                11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128, varianceRadius: definition.NativeDamageStages?.DamageVarianceRadius),
                 26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => ForecastMagicHit(actor, target, native, actor.Magic, spirit, statuses, 128),
                 27 => 100 * native.Power - (native.Hit ?? 255),
                 28 => target.CurrentHp - 1,

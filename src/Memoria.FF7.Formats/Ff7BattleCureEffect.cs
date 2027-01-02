@@ -7,25 +7,55 @@ public enum Ff7BattleCureKind
     Cure,
     Ether,
     Antidote,
-    PhoenixDown
+    PhoenixDown,
+    HiPotion,
+    XPotion,
+    TurboEther,
+    Elixir,
+    Regen,
+    Howling
 }
 
 public sealed record Ff7BattleCureTarget(int Slot, int PreviousBone = 0);
 public sealed record Ff7BattleCureParticle(short X, short Y, short Z, int Scale, int Frame = 0, byte AtlasY = 0)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte PaletteIndex { get; init; }
+
     public int FrameCount => AtlasY == 0x80 ? 8 : 9;
+
+    public ushort Clut(Ff7BattleCureKind kind) => kind switch
+    {
+        Ff7BattleCureKind.Cure => 0x7807,
+        Ff7BattleCureKind.HiPotion => 0x7847,
+        Ff7BattleCureKind.XPotion => 0x7947,
+        Ff7BattleCureKind.Ether => 0x7A47,
+        Ff7BattleCureKind.TurboEther => 0x7907,
+        Ff7BattleCureKind.Howling => 0x7A07,
+        Ff7BattleCureKind.Antidote or Ff7BattleCureKind.Regen => 0x7887,
+        Ff7BattleCureKind.PhoenixDown => 0x78C7,
+        Ff7BattleCureKind.Elixir => Ff7BattleCureEffect.ElixirPalettes[PaletteIndex],
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
 }
 public sealed record Ff7BattleCureState(int Frame, IReadOnlyList<Ff7BattleCureTarget> Targets, IReadOnlyList<Ff7BattleCureParticle> Particles, Ff7BattleCureKind Kind = Ff7BattleCureKind.Cure)
 {
     public Ff7BattlePrimaryState? Primary { get; init; }
-    public bool Completed => Frame >= Ff7BattleCureEffect.ImpactFrame(Kind) + (Targets.Count >= 5 ? (Targets.Count - 1) * 10 : 0) && Particles.Count == 0;
+    public bool Completed => Frame >= Ff7BattleCureEffect.ImpactFrame(Kind) + (Targets.Count - 1) * Ff7BattleCureEffect.TargetInterval(Kind, Targets.Count) && Particles.Count == 0;
 }
 
 public sealed record Ff7BattleCureUpdate(Ff7BattleCureState State, ushort ImpactTargets);
 
 public static class Ff7BattleCureEffect
 {
+    internal static ReadOnlySpan<ushort> ElixirPalettes => [0x7807, 0x7847, 0x7947, 0x7887, 0x78C7];
+
     public static Ff7BattleCureState Start(ushort targetMask, Ff7BattleCureKind kind = Ff7BattleCureKind.Cure)
+    {
+        return CreateState(targetMask, kind) with { Primary = Ff7BattlePrimaryEffects.ScheduleCure(new(), targetMask, kind) };
+    }
+
+    public static Ff7BattleCureState CreateState(ushort targetMask, Ff7BattleCureKind kind = Ff7BattleCureKind.Cure)
     {
         if (targetMask == 0 || (targetMask & ~0x03F7) != 0)
         {
@@ -40,7 +70,7 @@ public static class Ff7BattleCureEffect
                 targets.Add(new(slot));
             }
         }
-        return new(-1, targets.AsReadOnly(), [], kind) { Primary = Ff7BattlePrimaryEffects.ScheduleCure(new(), targetMask, kind) };
+        return new(-1, targets.AsReadOnly(), [], kind);
     }
 
     public static Ff7BattleCureUpdate Advance(Ff7BattleCureState state, Func<int, int> boneCount, Func<int, int, Vector3> bonePosition, Func<int> nextVisualRandom)
@@ -62,6 +92,8 @@ public static class Ff7BattleCureEffect
     {
         return kind == Ff7BattleCureKind.Antidote ? 15 : 29;
     }
+
+    internal static int TargetInterval(Ff7BattleCureKind kind, int count) => kind != Ff7BattleCureKind.Howling && count >= 5 ? 10 : 0;
 
     internal static int Offset(Ff7BattleCureKind kind, int random)
     {

@@ -10,9 +10,11 @@ public sealed partial class Ff7Session
     private IReadOnlyList<KernelSection>? battleKernel;
     private readonly object battleArchiveSync = new();
     private LgpArchive? battleArchive;
+    private Ff7Installation? battleResources;
+    public Ff7Installation BattleResources => Battle is null ? CurrentResources : battleResources ?? CurrentResources;
     private LgpArchive? battleMagicArchive;
     private bool battleArchivesDisposed;
-    private Ff7BattleAnimationResources? battleAnimations;
+    private BattleAnimationSource? battleAnimationSource;
     private Ff7BattleSystemMessages? battleSystemMessages;
     private Ff7BattleCommandResources? battleCommandResources;
     private IReadOnlyList<Ff7BattleAttack>? battleLimits;
@@ -78,10 +80,11 @@ public sealed partial class Ff7Session
     {
         FieldBattleCommand command = request.Command as FieldBattleCommand ?? throw new InvalidDataException("FFVII combat requires an owned battle request.");
         SceneFormation formation = GetBattleFormation(command.Formation);
+        ushort flags = Host.Process.BattleRequestFlags ?? unchecked((ushort)(Host.Process.BattleMode2 != 0 ? Host.Process.BattleMode2 : Host.Process.BattleMode));
+        flags |= Host.StartingEncounterInitiative;
         if (!Progress.FullCombatEnabled)
         {
-            bool isBossBattle = Ff7BattleAnimationResources.HasBossDeath(formation, GetBattleArchive(ref battleArchive, Ff7ResourceRole.BattleArchive));
-            Progress = Ff7DebugVictory.Apply(Progress, formation, battleKernel!, FieldGeneration, request.Id, guestStoryCharacters: GuestFieldVitals?.StoryCharacters);
+            Progress = Ff7DebugVictory.ApplyRequest(Progress, formation, battleKernel!, FieldGeneration, request.Id, flags, guestStoryCharacters: GuestFieldVitals?.StoryCharacters);
             return new(true);
         }
         if (Battle is not null)
@@ -89,8 +92,6 @@ public sealed partial class Ff7Session
             throw new InvalidOperationException("An FFVII field battle already owns this session.");
         }
         LoadBattlePresentationResources();
-        ushort flags = Host.Process.BattleRequestFlags ?? unchecked((ushort)(Host.Process.BattleMode2 != 0 ? Host.Process.BattleMode2 : Host.Process.BattleMode));
-        flags |= Host.StartingEncounterInitiative;
         int track = !Host.Process.BattleMusicSuppressed && Host.Process.NextBattleMusicTrack >= 0 ? Host.ResolveNativeMusicTrack(Host.Process.NextBattleMusicTrack) : 0;
         Battle = CreateBattle(formation, request.Id, flags, Host.Process.BattleRequestMode, track, Machine.Variables);
         return new(false);
@@ -103,7 +104,7 @@ public sealed partial class Ff7Session
         {
             IReadOnlyList<int>? guestCharacters = GuestFieldVitals?.StoryCharacters;
             HashSet<int>? guestSlots = guestCharacters is { Count: > 0 } ? Enumerable.Range(0, Progress.Party.Length).Where(slot => guestCharacters.Contains(Progress.Party[slot])).ToHashSet() : null;
-            return new(formation, Progress, battleKernel!, executable.NativeMateriaStatModifiers, requestId, flags, animations: battleAnimations, limits: battleLimits, beatRushSymbols: beatRushSymbols, requestMode: requestMode, musicTrack: track > 0 ? track : null, bigShotChargeRotation: previousFormation?.BigShotChargeRotation ?? battleBigShotChargeRotation, bigShotCounterRotation: previousFormation?.BigShotCounterRotation ?? battleBigShotCounterRotation, searchScopeScaleCounter: previousFormation?.SearchScopeScaleCounter ?? battleSearchScopeScaleCounter, cameraScripts: LoadBattleCameraScripts(Ff7NativeAtb.ResolveLayout(formation.Layout, formation.BattleFlags, (flags & 4) != 0)), cameraPresentationCounter: previousFormation?.Camera?.Scripts.PresentationCounter ?? battleCameraPresentationCounter, silkDirection: previousFormation?.SilkDirection ?? battleSilkDirection, enemyExtensions: enemyExtensions, enemyExtensionPartyLevels: previousFormation is null && openingGuests is not { Count: > 0 } ? enemyExtensionPartyLevels?.Invoke() : null, initialSaveBank1: Ff7BattleSession.CaptureNativeSaveBank(variables), previousFormation: previousFormation, systemMessages: battleSystemMessages, commandResources: battleCommandResources, enemyLevelRules: enemyExtensionLevelRules?.Invoke(), guestEquipmentSlots: guestSlots, openingGuests: openingGuests, japaneseText: installation.Language == "ja");
+            return new(formation, Progress, battleKernel!, executable.NativeMateriaStatModifiers, requestId, flags, animations: battleAnimationSource!.Create(), limits: battleLimits, beatRushSymbols: beatRushSymbols, requestMode: requestMode, musicTrack: track > 0 ? track : null, bigShotChargeRotation: previousFormation?.BigShotChargeRotation ?? battleBigShotChargeRotation, bigShotCounterRotation: previousFormation?.BigShotCounterRotation ?? battleBigShotCounterRotation, searchScopeScaleCounter: previousFormation?.SearchScopeScaleCounter ?? battleSearchScopeScaleCounter, cameraScripts: LoadBattleCameraScripts(Ff7NativeAtb.ResolveLayout(formation.Layout, formation.BattleFlags, (flags & 4) != 0)), cameraPresentationCounter: previousFormation?.Camera?.Scripts.PresentationCounter ?? battleCameraPresentationCounter, silkDirection: previousFormation?.SilkDirection ?? battleSilkDirection, enemyExtensions: enemyExtensions, enemyExtensionPartyLevels: previousFormation is null && openingGuests is not { Count: > 0 } ? enemyExtensionPartyLevels?.Invoke() : null, initialSaveBank1: Ff7BattleSession.CaptureNativeSaveBank(variables), previousFormation: previousFormation, systemMessages: battleSystemMessages, commandResources: battleCommandResources, enemyLevelRules: enemyExtensionLevelRules?.Invoke(), guestEquipmentSlots: guestSlots, openingGuests: openingGuests, japaneseText: installation.Language == "ja", installation: installation, battleVisitors: ReadBattleVisitors?.Invoke(Progress.Party));
         }
         catch
         {
@@ -118,6 +119,7 @@ public sealed partial class Ff7Session
     private void AdvanceBattle(bool waitForCommand, bool confirmLimit, bool escapeHeld, bool turnBased)
     {
         Ff7BattleSession battle = Battle!;
+        battle.ElapsedSeconds = Clock.ElapsedSeconds;
         battle.Advance(waitForCommand, confirmLimit, escapeHeld, turnBased);
         if (!battle.FormationTransitionReady)
         {
@@ -165,7 +167,7 @@ public sealed partial class Ff7Session
         return true;
     }
 
-    private void RestoreBattle(Ff7BattleSnapshot snapshot)
+    private void RestoreBattle(Ff7BattleSnapshot snapshot, IReadOnlyList<Ff7BattleVisitor>? visitors)
     {
         SceneFormation formation = GetBattleFormation(snapshot.FormationId);
         if (snapshot.InitialFormationId is int initial)
@@ -188,7 +190,7 @@ public sealed partial class Ff7Session
             }
         }
         LoadBattlePresentationResources();
-        Battle = new(formation, Progress, battleKernel!, executable.NativeMateriaStatModifiers, snapshot.RequestId, snapshot: snapshot, animations: battleAnimations, limits: battleLimits, beatRushSymbols: beatRushSymbols, cameraScripts: LoadBattleCameraScripts(snapshot.Layout), cameraPresentationCounter: battleCameraPresentationCounter, silkDirection: battleSilkDirection, initialSaveBank1: Ff7BattleSession.CaptureNativeSaveBank(BattleVariables()), systemMessages: battleSystemMessages, commandResources: battleCommandResources, japaneseText: installation.Language == "ja");
+        Battle = new(formation, Progress, battleKernel!, executable.NativeMateriaStatModifiers, snapshot.RequestId, snapshot: snapshot, animations: battleAnimationSource!.Create(), limits: battleLimits, beatRushSymbols: beatRushSymbols, cameraScripts: LoadBattleCameraScripts(snapshot.Layout), cameraPresentationCounter: battleCameraPresentationCounter, silkDirection: battleSilkDirection, initialSaveBank1: Ff7BattleSession.CaptureNativeSaveBank(BattleVariables()), systemMessages: battleSystemMessages, commandResources: battleCommandResources, japaneseText: installation.Language == "ja", installation: installation, battleVisitors: visitors);
     }
 
     private FieldVariables BattleVariables() => World is { PendingBattle: { } request } world ? world.PrepareBattleVariables(request) : Machine.Variables;
@@ -203,16 +205,28 @@ public sealed partial class Ff7Session
         return scripts;
     }
 
+    // Archive readers and immutable tables live with the session. Decoded actors, actions
+    // and clips belong to one formation and can be collected as soon as it is released.
+    private sealed class BattleAnimationSource(Ff7Installation installation, LgpArchive models, LgpArchive magic)
+    {
+        private readonly Ff7BattlePlacementTables placement = Ff7PcExecutableData.LoadBattlePlacement(installation);
+        private readonly IReadOnlyList<short[]> jumps = Ff7PcExecutableData.LoadBattleJumpDeltas(installation);
+        private readonly IReadOnlyList<Ff7BattleHitmarkDefinition> hitmarks = Ff7PcExecutableData.LoadBattleHitmarks(installation, magic);
+        private readonly Ff7BattleActorModelResources actors = Ff7PcExecutableData.LoadBattleActorModelResources(installation);
+
+        public Ff7BattleAnimationResources Create() => new(models, placement, magic, jumps, hitmarks, actors);
+    }
+
     private void LoadBattlePresentationResources()
     {
         FlushNativePartyStatistics();
         LgpArchive models = GetBattleArchive(ref battleArchive, Ff7ResourceRole.BattleArchive);
         LgpArchive magic = GetBattleArchive(ref battleMagicArchive, Ff7ResourceRole.MagicArchive);
-        battleAnimations ??= new(models, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation, magic), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
+        battleAnimationSource ??= new(installation, models, magic);
         battleSystemMessages ??= Ff7BattleSystemMessages.Load(installation);
         battleCommandResources ??= Ff7BattleCommandResources.Load(installation);
         battleLimits ??= Ff7PcExecutableData.LoadBattleLimits(installation);
-        beatRushSymbols ??= Ff7PcExecutableData.LoadBeatRushReel(installation);
+        beatRushSymbols ??= Ff7PcExecutableData.LoadTifaReels(installation);
     }
 
     /// <summary>Acquires a battle model reader that can be disposed independently of the session.</summary>
@@ -226,7 +240,20 @@ public sealed partial class Ff7Session
         lock (battleArchiveSync)
         {
             ObjectDisposedException.ThrowIf(battleArchivesDisposed, this);
-            return archive ??= LgpArchive.Open(installation.GetRequired(role).Path);
+            if (role == Ff7ResourceRole.BattleArchive)
+            {
+                Ff7Installation selected = BattleResources;
+                if (!ReferenceEquals(selected, battleResources))
+                {
+                    LgpArchive loaded = selected.OpenArchive(role);
+                    archive?.Dispose();
+                    archive = loaded;
+                    battleResources = selected;
+                    battleAnimationSource = null;
+                }
+                return archive!;
+            }
+            return archive ??= installation.OpenArchive(role);
         }
     }
 
@@ -308,7 +335,7 @@ public sealed partial class Ff7Session
             Ff7BattleOutcome.Defeat => Progress,
             _ => throw new InvalidOperationException("The battle has no terminal outcome.")
         };
-        return new PreparedBattleResult(this, battle, result);
+        return new PreparedBattleResult(this, battle, battle.PublishEnemyGroup(result));
     }
 
     public sealed class PreparedBattleResult

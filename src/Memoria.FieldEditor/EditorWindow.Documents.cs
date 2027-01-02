@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -49,8 +48,7 @@ internal sealed partial class EditorWindow
 
     private async Task OpenInitialAsync()
     {
-        profiles = profileStore.Load();
-        RefreshProfiles();
+        LoadProfiles();
         frameTimer.Start();
         if (options.GameDirectory is { Length: > 0 } directory)
         {
@@ -109,8 +107,7 @@ internal sealed partial class EditorWindow
         assets = selectedAssets;
         gameDirectory = path;
         fieldCatalog = catalog;
-        mod = null;
-        ResetDocuments();
+        await ChangePackageAsync(null, keepDrafts: false);
         FrameMessage(T("Choose a field by its name or number.", "Выберите поле по имени или номеру."));
         refreshing = true;
         fields.ItemsSource = fieldCatalog;
@@ -119,29 +116,58 @@ internal sealed partial class EditorWindow
         SetStatus(T("Original game resources are ready.", "Ресурсы оригинальной игры загружены."));
     }
 
-    private async Task ChooseFieldAsync()
+    private Task ChooseFieldAsync() => OpenSelectedFieldAsync(null);
+
+    private Task SwitchFieldAsync(int fieldId, Guid? profileId = null)
+    {
+        FieldChoice next = fieldCatalog.FirstOrDefault(field => field.Id == fieldId)
+            ?? throw new InvalidOperationException(T($"Field {fieldId} is unavailable in this installation.", $"В этой установке нет поля {fieldId}."));
+        SetFieldSelection(next);
+        return OpenSelectedFieldAsync(profileId);
+    }
+
+    private void SetFieldSelection(FieldChoice? choice)
+    {
+        refreshing = true;
+        fields.ItemsSource = fieldCatalog;
+        fields.SelectedItem = choice;
+        refreshing = false;
+    }
+
+    private async Task OpenSelectedFieldAsync(Guid? profileId)
     {
         if (fields.SelectedItem is not FieldChoice entry || assets is not { } selected || document?.Field.Id == entry.Id)
         {
             return;
         }
-        if (!await ConfirmSourceBufferAsync())
+        EditorDocument? opened = null;
+        try
         {
-            refreshing = true;
-            fields.SelectedItem = fieldCatalog.FirstOrDefault(field => field.Id == document?.Field.Id);
-            refreshing = false;
-            return;
+            if (!await ConfirmSourceBufferAsync())
+            {
+                return;
+            }
+            if (!documents.TryGetValue(entry.Id, out opened))
+            {
+                ShowLoading(T("Reading the field scripts…", "Читаем сценарии поля…"), 0);
+                EditorMod? target = mod;
+                opened = await Task.Run(() => new EditorDocument(new EditorField(selected, entry.Id), target), lifetime.Token);
+            }
         }
-        if (!documents.TryGetValue(entry.Id, out EditorDocument? opened))
+        finally
         {
-            ShowLoading(T("Reading the field scripts…", "Читаем сценарии поля…"), 0);
-            EditorMod? target = mod;
-            opened = await Task.Run(() => new EditorDocument(new EditorField(selected, entry.Id), target), lifetime.Token);
-            documents.Add(entry.Id, opened);
+            if (opened is null)
+            {
+                SetFieldSelection(fieldCatalog.FirstOrDefault(field => field.Id == document?.Field.Id));
+            }
         }
         RememberSourceView();
         RememberFieldCamera();
-        document = opened;
+        Project.Select(opened);
+        if (profileId is Guid id)
+        {
+            RefreshProfiles(id);
+        }
         if (gameDirectory is { } installation)
         {
             try
@@ -230,7 +256,6 @@ internal sealed partial class EditorWindow
         if (chosen.ObjectId is int id)
         {
             SelectActor(selected, id);
-            questionAfter = false;
         }
         sourceNavigationPending = true;
         sourceOperation = null;
@@ -340,24 +365,84 @@ internal sealed partial class EditorWindow
         };
     }
 
+    private async Task ChangePackageAsync(EditorMod? target, bool keepDrafts)
+    {
+        // Copies and newly attached drafts keep the editing context, never the previous test.
+        bool restartPreview = keepDrafts && session is not null;
+        if (session is not null)
+        {
+            await StopHostAsync();
+        }
+        testSourceView = null;
+        if (keepDrafts)
+        {
+            Project.Attach(target ?? throw new InvalidOperationException("Choose a package for these drafts."));
+        }
+        else
+        {
+            Project.Open(target);
+            ResetDocuments();
+        }
+        try
+        {
+            await testSession.ResetAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The start is already invalidated. Keep the new package usable and retry cleanup on the next launch.
+            ReportError(T("Could not remove the previous test copy. ", "Не удалось удалить копию предыдущего теста. ") + exception.Message);
+        }
+        if (restartPreview)
+        {
+            await StartPreviewAsync();
+        }
+    }
+
     private void ResetDocuments()
     {
-        documents.Clear();
+        testContentLanguage = null;
+        ClearError();
+        RefreshProfiles();
+        fieldCameras.Clear();
+        lastScene.Clear();
+        sceneBranches.Clear();
+        selectedQuestionLines.Clear();
+        selectedSceneSteps.Clear();
+        pendingNpcReply = null;
+        selectedScene = null;
+        pendingPick = null;
+        lastPick = null;
+        previewNpcs = [];
+        sourceMap = null;
         ClearDecorationSelection();
         sourceViews.Clear();
         shownSource = null;
         authoredSelection = null;
-        document = null;
         handler = null;
         site = null;
         pendingSource = null;
         pendingFor = null;
+        sourceBase = null;
+        loadedSource = "";
+        sourceEditor.Text = "";
+        codeSearch.Text = "";
+        searchBar.IsVisible = false;
         RefreshDocument();
+    }
+
+    private async Task OpenPackageAsync(EditorMod target)
+    {
+        int? field = document?.Field.Id;
+        await ChangePackageAsync(target, keepDrafts: false);
+        if (field.HasValue)
+        {
+            await SwitchFieldAsync(field.Value);
+        }
     }
 
     private EditorDocument[] UnsavedDocuments()
     {
-        return documents.Values.Where(item => item.IsDirty || pendingSource is not null && pendingFor == item).OrderBy(item => item.Field.Id).ToArray();
+        return Project.Unsaved(pendingSource is null ? null : pendingFor, HasPendingNpcReply);
     }
 
     private async Task<bool> ConfirmDiscardAsync()
@@ -387,13 +472,16 @@ internal sealed partial class EditorWindow
         {
             return true;
         }
-        bool discard = await EditorDialogs.ConfirmAsync(this, text, T("Unapplied source", "Неприменённый исходник"), T("Apply the source to the current field or discard the text before leaving it.", "Примените исходник к текущему полю или сбросьте текст перед переходом."), T("Discard text", "Сбросить текст"));
-        if (discard)
+        bool? apply = await EditorDialogs.PendingSourceAsync(this, text);
+        if (apply == true)
         {
-            pendingSource = null;
-            pendingFor = null;
+            await ApplySourceAsync();
         }
-        return discard;
+        else if (apply == false)
+        {
+            await RestoreSourceAsync();
+        }
+        return apply.HasValue;
     }
 
     private async Task OpenModAsync()
@@ -404,9 +492,7 @@ internal sealed partial class EditorWindow
             return;
         }
         EditorMod target = EditorMod.Open(directory);
-        mod = target;
-        ResetDocuments();
-        await ChooseFieldAsync();
+        await OpenPackageAsync(target);
     }
 
     private async Task NewModAsync()
@@ -447,14 +533,12 @@ internal sealed partial class EditorWindow
             {
                 item.Attach(created);
             }
-            mod = created;
+            await ChangePackageAsync(created, keepDrafts: true);
             await DraftPackageChangedAsync();
         }
         else
         {
-            mod = created;
-            ResetDocuments();
-            await ChooseFieldAsync();
+            await OpenPackageAsync(created);
         }
         RefreshToolbar();
     }
@@ -483,20 +567,14 @@ internal sealed partial class EditorWindow
             {
                 await NewModAsync();
             }
-            else if (await EditorDialogs.PickFolderAsync(this, T("Choose the target package folder", "Выберите папку целевого пакета")) is { } folder && document is { } draft)
+            else if (await EditorDialogs.PickFolderAsync(this, T("Choose the target package folder", "Выберите папку целевого пакета")) is { } folder && document is not null)
             {
                 EditorMod target = EditorMod.Open(folder);
                 EditorDocument[] merged = await Task.Run(() => documents.Values.Select(item => item.MergeInto(target)).ToArray(), lifetime.Token);
-                mod = target;
-                foreach (EditorDocument item in merged)
-                {
-                    if (alternateFields.Remove(documents[item.Field.Id]))
-                    {
-                        alternateFields.Add(item);
-                    }
-                    documents[item.Field.Id] = item;
-                }
-                document = documents[draft.Field.Id];
+                Project.Adopt(target, merged);
+                sourceViews.Clear();
+                shownSource = null;
+                await ChangePackageAsync(target, keepDrafts: true);
                 await DraftPackageChangedAsync();
                 if (showingCode)
                 {
@@ -508,8 +586,8 @@ internal sealed partial class EditorWindow
         {
             return;
         }
-        EditorDocument[] fieldsToWrite = all ? UnsavedDocuments() : [selected];
-        bool restartPreview = stagedRoot is null && host is not null;
+        EditorDocument[] fieldsToWrite = all ? UnsavedDocuments() : EditorDocument.FieldsToSave(selected, documents.Values);
+        bool restartPreview = session is { IsStaged: false };
         if (restartPreview)
         {
             await StopHostAsync();
@@ -526,7 +604,7 @@ internal sealed partial class EditorWindow
             }
         }
         RefreshDocument();
-        SetStatus(all ? T($"Saved fields: {fieldsToWrite.Length}.", $"Сохранено полей: {fieldsToWrite.Length}.") : T("Field changes saved to the mod package.", "Правки поля сохранены в пакете мода."));
+        SetStatus(all || fieldsToWrite.Length > 1 ? T($"Saved fields: {fieldsToWrite.Length}.", $"Сохранено полей: {fieldsToWrite.Length}.") : T("Field changes saved to the mod package.", "Правки поля сохранены в пакете мода."));
     }
 
     private async Task CopyModAsync()
@@ -540,27 +618,43 @@ internal sealed partial class EditorWindow
         {
             return;
         }
-        EditorMod copy = await Task.Run(() => current.CopyTo(root), lifetime.Token);
-        foreach (EditorDocument item in documents.Values)
+        await CopyModToAsync(current, root);
+    }
+
+    private Task UndoAsync() => MoveHistoryAsync(backwards: true);
+
+    private Task RedoAsync() => MoveHistoryAsync(backwards: false);
+
+    private async Task MoveHistoryAsync(bool backwards)
+    {
+        EnsureVisualEdit();
+        if (document is not { } selected || !selected.HasHistory(backwards))
         {
-            item.RedirectCopy(copy);
+            return;
         }
-        mod = copy;
-        RefreshToolbar();
-        SetStatus(T("Editable mod copy selected.", "Выбрана редактируемая копия мода."));
-    }
-
-    private async Task UndoAsync()
-    {
-        EnsureVisualEdit();
-        document?.Undo();
-        await DraftChangedAsync();
-    }
-
-    private async Task RedoAsync()
-    {
-        EnsureVisualEdit();
-        document?.Redo();
+        EditorDocument[] blockers = selected.BlockingFields(backwards);
+        if (blockers.Length > 0)
+        {
+            string explanation = backwards
+                ? T("Undo newer edits on these fields before undoing the shared change.", "Сначала отмените более поздние правки на этих полях. Затем можно отменить общее изменение.")
+                : T("Redo earlier edits on these fields before redoing the shared change.", "Сначала повторите предыдущие правки на этих полях. Затем можно повторить общее изменение.");
+            ComboBox blocked = new() { Name = "HistoryFields", ItemsSource = blockers.Select(item => $"{item.Field.Name} · {item.Field.Id}").ToArray(), SelectedIndex = 0 };
+            StackPanel form = EditorDialogs.FormColumn(Copy(explanation), blocked);
+            form.MaxWidth = 440;
+            if (await EditorDialogs.FormAsync(this, text, T("Shared change", "Общее изменение"), form, () => blocked.SelectedIndex >= 0, T("Open field", "Открыть поле")))
+            {
+                await SwitchFieldAsync(blockers[blocked.SelectedIndex].Field.Id);
+            }
+            return;
+        }
+        if (backwards)
+        {
+            selected.Undo();
+        }
+        else
+        {
+            selected.Redo();
+        }
         await DraftChangedAsync();
     }
 
@@ -598,11 +692,24 @@ internal sealed partial class EditorWindow
         }
         bool original = sourceMode.SelectedIndex == 1;
         string? pending = !original && pendingFor == selected ? pendingSource : null;
-        string code = pending ?? await Task.Run(() => selected.Source(original), lifetime.Token);
+        string code;
+        if (pending is null)
+        {
+            (sourceMap, code) = await Task.Run(() =>
+            {
+                EditorSourceMap map = EditorSourceMap.Read(selected, original, out string exported);
+                return (map, exported);
+            }, lifetime.Token);
+        }
+        else
+        {
+            code = pending;
+            sourceMap = null;
+        }
         RememberSourceView();
         var key = (selected, original);
         refreshing = true;
-        sourceEditor.IsReadOnly = original || playing;
+        sourceEditor.IsReadOnly = operationRunning || original || playing;
         if (!StringComparer.Ordinal.Equals(sourceEditor.Text, code))
         {
             sourceEditor.Text = code;
@@ -626,85 +733,35 @@ internal sealed partial class EditorWindow
 
     private void HighlightHandler()
     {
-        if (handler is null || sourceEditor.Text is not { } code || pendingSource is not null)
+        if (document is not { } selected || sourceEditor.Text is not { } code || sourceMap is null)
         {
             return;
         }
-        MatchCollection declarations = Regex.Matches(code, @"(?m)^[\t ]*field\.(?:Script|RawScript)\(", RegexOptions.CultureInvariant);
-        int ordinal = handler.Pointer.Index;
-        int position = ordinal < declarations.Count ? declarations[ordinal].Index : -1;
-        int bodyEnd = ordinal + 1 < declarations.Count ? declarations[ordinal + 1].Index : code.IndexOf("    private static void Cutscene_", Math.Max(0, position), StringComparison.Ordinal);
-        bodyEnd = bodyEnd < 0 ? code.Length : bodyEnd;
-        if (selectedScene is { } scene)
+        int? operation = sourceOperation ?? site?.Operation ?? handler?.Script.Start;
+        if (questionAfter && site is { } anchor)
         {
-            int scenePosition = code.IndexOf($"private static void Cutscene_{scene}(", StringComparison.Ordinal);
-            position = scenePosition >= 0 ? scenePosition : position;
+            operation = anchor.Operation + 1;
         }
-        else if (position >= 0)
+        if (selectedScene is { } scene && selected.Field.ReadScenes().FirstOrDefault(candidate => candidate.Key == scene) is { } target && sourceOperation is null)
         {
-            Match role = Regex.Match(code[position..bodyEnd], @"field\.CutsceneRole\(""(?<id>[^""]+)"", \(\) => (?<method>\w+)\(", RegexOptions.CultureInvariant);
-            if (role.Success && code.IndexOf($"private static void {role.Groups["method"].Value}(", bodyEnd, StringComparison.Ordinal) is int rolePosition && rolePosition >= 0)
-            {
-                position = rolePosition;
-                int next = code.IndexOf("    private static void ", rolePosition + 1, StringComparison.Ordinal);
-                bodyEnd = next < 0 ? code.Length : next;
-            }
+            operation = target.Start;
         }
-        if (position >= 0 && bodyEnd > position)
+        int? offset = operation is int op ? sourceMap.Offset(op, questionAfter || authoredCodeLine.HasValue, authoredCodeLine) : null;
+        if (SelectedNpc is { } npc)
         {
-            if (sourceOperation is int operation && (sourceMode.SelectedIndex == 1 || document?.HasPayload != true) && FindSourceOperation(code[position..bodyEnd], ordinal, operation) is int anchor)
-            {
-                position += anchor;
-            }
-            else if (questionAfter && sourceMode.SelectedIndex == 0 && code.IndexOf("field.Ask(", position, bodyEnd - position, StringComparison.Ordinal) is int ask && ask >= 0)
-            {
-                position = ask;
-            }
-            else if (site is { } selected && FindSourceSite(code[position..bodyEnd], selected) is int relative)
-            {
-                position += relative;
-            }
+            offset = sourceMap.ActorOffset(npc.Name);
         }
-        if (position >= 0)
+        if (offset is int position)
         {
-            int line = code.LastIndexOf('\n', position) + 1;
+            int line = code.AsSpan(0, position).LastIndexOf('\n') + 1;
             SelectSourceRange(line, code.IndexOf('\n', position) is int end && end >= 0 ? end : code.Length);
+        }
+        else if (operation.HasValue || SelectedNpc is not null)
+        {
+            SetStatus(T("This selection has no command in this source version.", "В этой версии кода нет команды для выбранного объекта."));
         }
         sourceNavigationPending = false;
         sourceOperation = null;
-    }
-
-    private static int? FindSourceOperation(string body, int script, int operation)
-    {
-        int position = body.IndexOf($"field.Label(\"L{operation}\")", StringComparison.Ordinal);
-        if (position < 0)
-        {
-            position = body.IndexOf($"field.Cutscene(\"Control_{script}_{operation}\"", StringComparison.Ordinal);
-        }
-        return position >= 0 ? position : null;
-    }
-
-    private int? FindSourceSite(string body, EditorSite selected)
-    {
-        string? command = selected.Kind switch
-        {
-            EditorSiteKind.Place => "SetPosition",
-            EditorSiteKind.Move => "MoveTo|RunTo|FieldMoveTo",
-            EditorSiteKind.Direction => "SetDirection",
-            EditorSiteKind.Dialogue => "ShowMessage",
-            EditorSiteKind.Model => "SetModel",
-            EditorSiteKind.Animation => "PlayAnimation",
-            EditorSiteKind.Turn => "TurnToPlayer|TurnLeft|TurnRight",
-            _ => null
-        };
-        if (command is null || document is not { } selectedDocument)
-        {
-            return null;
-        }
-        MatchCollection lines = Regex.Matches(body, $@"\bfield\.(?:{command})\(", RegexOptions.CultureInvariant);
-        EditorSite[] peers = selectedDocument.Field.Sites.Where(item => item.ScriptPointer == selected.ScriptPointer && item.Kind == selected.Kind).OrderBy(item => item.Operation).ToArray();
-        int index = Array.IndexOf(peers, selected);
-        return index >= 0 && lines.Count == peers.Length ? lines[index].Index : null;
     }
 
     private void SelectSourceRange(int start, int end)
@@ -766,9 +823,13 @@ internal sealed partial class EditorWindow
             RefreshToolbar();
             return;
         }
+        bool newlyPending = pendingSource is null || pendingFor != document;
         pendingSource = working;
         pendingFor = document;
-        RefreshToolbar();
+        if (newlyPending)
+        {
+            RefreshToolbar();
+        }
     }
 
     private async Task ApplySourceAsync()
@@ -789,20 +850,9 @@ internal sealed partial class EditorWindow
         {
             sourceMode.SelectedIndex = 0;
             await NavigateWorkspaceAsync(EditorWorkspaceMode.Code);
-            Match lineNumber = Regex.Match(exception.Message, @"(?:\((?<line>\d+),\d+\)|\bline (?<line>\d+)\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-            if (lineNumber.Success && int.TryParse(lineNumber.Groups["line"].Value, CultureInfo.InvariantCulture, out int line) && line > 0)
+            if (SourceErrorLine(exception.Message) is int line)
             {
-                int index = 0;
-                for (int current = 1; current < line && index >= 0; current++)
-                {
-                    int newline = code.IndexOf('\n', index);
-                    index = newline < 0 ? -1 : newline + 1;
-                }
-                if (index >= 0)
-                {
-                    int end = code.IndexOf('\n', index);
-                    SelectSourceRange(index, end < 0 ? code.Length : end);
-                }
+                SelectSourceLine(line);
             }
             sourceEditor.Focus();
             throw;
@@ -845,11 +895,23 @@ internal sealed partial class EditorWindow
         }
     }
 
+    internal async Task DisposeSessionsAsync()
+    {
+        try
+        {
+            await StopHostAsync();
+        }
+        finally
+        {
+            await testSession.ResetAsync();
+        }
+    }
+
     private async Task CloseEditorAsync()
     {
         try
         {
-            if (!await ConfirmDiscardAsync())
+            if (!await FlushNpcReplyAsync() || !await ConfirmDiscardAsync())
             {
                 return;
             }
@@ -859,12 +921,7 @@ internal sealed partial class EditorWindow
             lifetime.Cancel();
             try
             {
-                await StopHostAsync();
-                if (testBaselineRoot is { } baseline)
-                {
-                    testBaselineRoot = null;
-                    await Task.Run(() => RemoveStaging(baseline));
-                }
+                await DisposeSessionsAsync();
             }
             finally
             {

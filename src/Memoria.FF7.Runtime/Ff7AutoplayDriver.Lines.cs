@@ -104,11 +104,8 @@ public sealed partial class Ff7AutoplayDriver
         {
             return Approach(target, triangle, run);
         }
-        string? previousContext = navigationTalkContactContext;
-        Func<Ff7Actor, bool>? previousGoal = navigationTalkContactGoal;
-        bool previousRequiresSearch = navigationTalkContactRequiresSearch;
-        navigationTalkContactContext = $"native-line-semantic:2:{kind}:{session.FieldGeneration}:{line.Entity}:{line.X1}:{line.Y1}:{line.Z1}:{line.X2}:{line.Y2}:{line.Z2}";
-        navigationTalkContactGoal = actor =>
+        string context = $"native-line-semantic:2:{kind}:{session.FieldGeneration}:{line.Entity}:{line.X1}:{line.Y1}:{line.Z1}:{line.X2}:{line.Y2}:{line.Z2}";
+        bool Reached(Ff7Actor actor)
         {
             Ff7Actor controlled = actor with { MoveSpeed = unchecked((ushort)session.GetPlayerMovementSpeed(run)) };
             Ff7NativeMoveResult Preview(Ff7AutoplayInput input)
@@ -117,18 +114,8 @@ public sealed partial class Ff7AutoplayDriver
                 return session.Host.Movement!.StepDirection(controlled, unchecked((byte)(direction.Direction + session.Field.Triggers.ControlDirection)), session.Host.Process.Actors, session.Host.Process.BlockedTriangles, false, session.Host.Process.LineBlocked);
             }
             return kind == Ff7AutoPlayTargetKind.LinePush ? ChooseNativeLinePushInput(controlled, line, session.Host.Movement!, Preview, (_, step) => AllowsPlannedMove(controlled, step)) is not null : ChooseNativeLineCrossing(controlled, line, Preview, (_, step) => AllowsPlannedMove(controlled, step)) is not null;
-        };
-        navigationTalkContactRequiresSearch = requiresSearch;
-        try
-        {
-            return Approach(target, triangle, run);
         }
-        finally
-        {
-            navigationTalkContactContext = previousContext;
-            navigationTalkContactGoal = previousGoal;
-            navigationTalkContactRequiresSearch = previousRequiresSearch;
-        }
+        return ApproachContact(target, triangle, run, context, Reached, requiresSearch);
     }
 
     internal static Ff7AutoplayInput? ChooseNativeLinePushInput(Ff7Actor player, Ff7Line line, Ff7NativeMovement movement, Func<Ff7AutoplayInput, Ff7NativeMoveResult> preview, Func<Ff7AutoplayInput, Ff7NativeMoveResult, bool> allows)

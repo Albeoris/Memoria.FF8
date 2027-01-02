@@ -71,15 +71,31 @@ internal sealed partial class EditorDocument
         Change(candidate);
     }
 
-    public void SetDialogueBank(string key, IReadOnlyDictionary<string, string> translations)
+    public void SetDialogueBank(string key, IReadOnlyDictionary<string, string> translations, string? copyForNpc = null)
     {
         Dictionary<string, Dictionary<string, string>> dialogue = CopyDialogue();
+        FieldScriptActor? actor = null;
+        if (copyForNpc is not null)
+        {
+            actor = Npcs.Single(item => item.Name == copyForNpc);
+            if (QuickTalk(actor)?.Key != key)
+            {
+                throw new InvalidDataException("The selected NPC no longer uses this reply.");
+            }
+            key = NewTalkKey(actor);
+            actor = ReplaceTalkKey(actor, key);
+        }
         dialogue[key] = translations.Where(pair => !string.IsNullOrWhiteSpace(pair.Value)).ToDictionary(pair => pair.Key, pair => End(pair.Value), StringComparer.OrdinalIgnoreCase);
         if (dialogue[key].Count == 0)
         {
             throw new InvalidDataException("Enter at least one translation for the text key.");
         }
         FieldScriptPatch candidate = Patch with { Dialogue = dialogue };
+        if (actor is not null)
+        {
+            CommitNpc(actor, candidate);
+            return;
+        }
         _ = Compile(HasCurrentVariant ? candidate : candidate with { BaseProgramSha256 = Field.Hash, Languages = [], Edits = [], Variants = [], Actors = [] });
         Change(candidate);
     }
@@ -118,7 +134,27 @@ internal sealed partial class EditorDocument
         return Field.Language == "jp" && translations?.ContainsKey("jp") != true ? "ja" : Field.Language;
     }
 
-    public void SetQuickTalk(string actorName, string line)
+    private string NewTalkKey(FieldScriptActor actor)
+    {
+        string stem = actor.Name[..Math.Min(actor.Name.Length, 68)] + "-talk";
+        string key = stem;
+        for (int suffix = 2; Patch.Dialogue.ContainsKey(key); suffix++)
+        {
+            key = FormattableString.Invariant($"{stem}-{suffix}");
+        }
+        return key;
+    }
+
+    private static FieldScriptActor ReplaceTalkKey(FieldScriptActor actor, string key)
+    {
+        FieldScriptActorHandler talk = actor.Handlers.Single(item => item.Event == FieldScriptActorEvent.Talk);
+        IReadOnlyList<FieldScriptAction> actions = talk.Actions;
+        string source = FormattableString.Invariant($"say {key} {actions[0].Parameter} {actions[2].Parameter} {actions[3].Parameter}");
+        FieldScriptActorHandler updated = talk with { Actions = EditorSceneActions.Parse(source), AuthoringSource = source };
+        return actor with { Handlers = actor.Handlers.Select(item => item == talk ? updated : item).ToArray() };
+    }
+
+    public void SetQuickTalk(string actorName, string line, bool? copyForNpc = null)
     {
         FieldScriptActor actor = Npcs.Single(item => item.Name == actorName);
         if (QuickTalk(actor) is not { } current || string.IsNullOrWhiteSpace(line))
@@ -126,14 +162,10 @@ internal sealed partial class EditorDocument
             throw new InvalidDataException("A quick reply needs text and a single dialogue action.");
         }
         string? key = current.Key;
+        Dictionary<string, Dictionary<string, string>> dialogue = CopyDialogue();
         if (key is null)
         {
-            string stem = actor.Name[..Math.Min(actor.Name.Length, 68)] + "-talk";
-            key = stem;
-            for (int suffix = 2; Patch.Dialogue.ContainsKey(key); suffix++)
-            {
-                key = FormattableString.Invariant($"{stem}-{suffix}");
-            }
+            key = NewTalkKey(actor);
             string name = "talk";
             for (int suffix = 2; actor.Handlers.Any(handler => handler.Name == name); suffix++)
             {
@@ -143,7 +175,17 @@ internal sealed partial class EditorDocument
             FieldScriptActorHandler talk = new() { Name = name, Event = FieldScriptActorEvent.Talk, Actions = EditorSceneActions.Parse(source), AuthoringSource = source };
             actor = actor with { Handlers = [.. actor.Handlers, talk] };
         }
-        Dictionary<string, Dictionary<string, string>> dialogue = CopyDialogue();
+        else if (copyForNpc == true)
+        {
+            string original = key;
+            key = NewTalkKey(actor);
+            actor = ReplaceTalkKey(actor, key);
+            dialogue.Add(key, new(dialogue[original], StringComparer.OrdinalIgnoreCase));
+        }
+        else if (copyForNpc is null && DialogueUses(Patch)[key].Skip(1).Any())
+        {
+            throw new InvalidDataException("Choose whether to change the shared reply or copy it for this NPC.");
+        }
         SetText(dialogue, key, TalkLanguage(dialogue.GetValueOrDefault(key)), End(line.ReplaceLineEndings("{Line}")));
         CommitNpc(actor, Patch with { Dialogue = dialogue });
     }
@@ -177,20 +219,24 @@ internal sealed partial class EditorDocument
         return new() { Triangle = triangle, X = checked((int)MathF.Round(point.X)), Y = checked((int)MathF.Round(point.Y)), Z = checked((int)MathF.Round(point.Z)), Direction = direction };
     }
 
-    public void RemoveNpc(string name)
+    public void RemoveNpc(string name, bool removeUnusedDialogue = false)
     {
-        FieldScriptActor[] remaining = Patch.Actors.Where(actor => actor.Name != name).ToArray();
-        if (remaining.Length == Patch.Actors.Count)
+        FieldScriptPatch candidate = WithoutNpc(name);
+        if (candidate.Actors.Count == Patch.Actors.Count)
         {
             return;
         }
         string[] callers = Patch.Edits.Concat(Patch.Variants.SelectMany(variant => variant.Edits)).Where(edit => edit.Actions.Any(action => action.Call?.Actor == name)).Select(edit => edit.Title ?? $"{edit.ScriptPointer}:{edit.Operation}")
-            .Concat(remaining.SelectMany(actor => actor.Handlers.Where(handler => handler.Actions.Any(action => action.Call?.Actor == name)).Select(handler => $"{actor.Name}/{handler.Name}"))).Distinct(StringComparer.Ordinal).ToArray();
+            .Concat(candidate.Actors.SelectMany(actor => actor.Handlers.Where(handler => handler.Actions.Any(action => action.Call?.Actor == name)).Select(handler => $"{actor.Name}/{handler.Name}"))).Distinct(StringComparer.Ordinal).ToArray();
         if (callers.Length > 0)
         {
             throw new InvalidDataException($"Remove references to '{name}' before removing the NPC: {string.Join(", ", callers)}.");
         }
-        FieldScriptPatch candidate = Patch with { Actors = remaining };
+        if (removeUnusedDialogue)
+        {
+            candidate = RemoveOrphans(candidate, NpcActions(name));
+        }
+        candidate = AfterRemoval(candidate);
         if (HasContent(candidate))
         {
             _ = Compile(candidate);

@@ -19,6 +19,11 @@ internal sealed partial class CrossoverGuestHostActions
         }
         readArenaGeometry = geometry;
         compositor.ForeignMaterialResolver = materialResolver;
+        if (fire is { Presentation.Arena: null } restored)
+        {
+            // The arena belongs to the host renderer, which binds after the cast snapshot is restored.
+            fire = restored with { Presentation = restored.Presentation with { Arena = CreateArena(restored.Placement) } };
+        }
         abilityCapabilities.Clear();
         InvalidatePreparedCapabilities();
         capabilityVersion++;

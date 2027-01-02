@@ -20,17 +20,17 @@ public sealed partial class GameAssets
 
         public NativeTutorialCatalog ReadDemos()
         {
-            return NativeTutorialCatalog.Read(assets.ReadNativeMemory(), Header, Content, assets.Read("main", "init.out"), assets.Read("main", "kernel.bin"), assets.resources.Source.Language, NativeGuardianForceAbilityResource.Read(assets.resources));
+            return NativeTutorialCatalog.Read(assets.ReadNativeMemory(), Header, Content, assets.Read("main", "init.out"), assets.Read("main", "kernel.bin"), assets.resources.TextLanguage(new("menu/mngrp.bin")), NativeGuardianForceAbilityResource.Read(assets.resources));
         }
 
         public NativeTutorialBrowserCatalog ReadBrowser()
         {
-            return NativeTutorialBrowserCatalog.Read(assets.ReadNativeMemory(), Header, Content, assets.Read("menu", "mtmag.bin"), assets.Read("menu", "mmag.bin"), assets.resources.Source.Language);
+            return NativeTutorialBrowserCatalog.Read(assets.ReadNativeMemory(), Header, Content, assets.Read("menu", "mtmag.bin"), assets.Read("menu", "mmag.bin"), assets.resources.TextLanguage(new("menu/mngrp.bin")));
         }
 
         public NativeTutorialExamCatalog ReadExam()
         {
-            return NativeTutorialExamCatalog.Read(Header, Content, assets.resources.ResourceLanguage);
+            return NativeTutorialExamCatalog.Read(Header, Content, assets.resources.TextLanguage(new("menu/mngrp.bin"), assets.resources.ResourceLanguage));
         }
     }
 }

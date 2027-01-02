@@ -1,13 +1,18 @@
 float2 ViewportSize;
 float4 MaterialParameters; // texture present, selects alpha, alpha multiplier, positive depth mapping
 float2 ActorOpacityParameters; // opacity, replace native alpha after coverage test
+float3 CoverageParameters; // weight RGB by alpha, minimum covered color, signed additive tint
 float4 AlphaParameters; // minimum, maximum, minimum reciprocal W, source RGB multiplier
 float NativeAlternatePaletteScale; // zero for the original texels, otherwise native alpha scale
 float4 NativePcCaptureMaximum;
 float4 NativePcCaptureDiffuse;
 float SceneAlphaCoverage; // legacy, opaque, mask, opaque core, fractional, blend
 float4 SceneSampler; // wrap S, wrap T, min filter, mag filter (glTF enums)
-float3 FogParameters; // start, end, perspective depth
+float4 FogParameters; // start, end, perspective depth, optional inverse focal length
+float4 FogHeight; // world up in camera XYZ, eye height above plane
+float3 FogRadial; // fade start, fade end, half height density
+float4 DetailUv; // scale and offset relative to the primary texture
+float4 DetailParameters; // range, strength, near brightness, mode (-1 projected depth, 0 reciprocal W, 1 luminance)
 float4 TextureFilters0;
 float4 TextureFilters4;
 float3 FogColor;
@@ -139,6 +144,13 @@ VSOutput VertexMain(VSInput input)
     return output;
 }
 struct ScreenVSInput { float3 Position : POSITION0; float4 Color : COLOR0; float3 Uv : TEXCOORD0; float TextureSlot : TEXCOORD7; float4 LinearTint : TEXCOORD8; };
+VSOutput DetailVertexMain(VSInput input)
+{
+    VSOutput output = VertexMain(input);
+    // The unlit detail pass has a spare field-lighting interpolator.
+    output.WorldPosition.x = (1 - input.Position.z) * input.Uv.z;
+    return output;
+}
 VSOutput ScreenVertexMain(ScreenVSInput input)
 {
     VSInput expanded = (VSInput)0;
@@ -231,10 +243,9 @@ struct Ff7UnderwaterVSInput
     float3 Position : POSITION0;
     float2 Uv : TEXCOORD0;
     float3 Normal : NORMAL0;
-    float Deform : TEXCOORD1;
-    float3 Next : TEXCOORD2;
-    float3 Last : TEXCOORD3;
-    float Corner : TEXCOORD4;
+    float3 Next : TEXCOORD1;
+    float3 Last : TEXCOORD2;
+    float Corner : TEXCOORD3;
 };
 float3 Ff7UnderwaterPalette(int index)
 {
@@ -523,7 +534,7 @@ float4 NativePcCaptureColor(float4 sampled)
     return float4(decoded * diffuse.rgb / 255, alpha) / 255;
 }
 
-PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
+PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail, bool detail)
 {
     clip(input.Position.x - ClipRectangle.x);
     clip(input.Position.y - ClipRectangle.y);
@@ -613,7 +624,23 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
         }
         clip(texel.a - AlphaParameters.x);
         clip(AlphaParameters.y - texel.a);
-        color.rgb *= texel.rgb;
+        color.rgb = CoverageParameters.z > 0 ? texel.rgb + color.rgb - 0.5 : texel.rgb * color.rgb;
+        if (detail)
+        {
+            float2 detailUv = interpolatedUv * DetailUv.xy + DetailUv.zw;
+            float3 layer = SourceTexture7.Sample(TextureSampler7, detailUv).rgb;
+            if (DetailParameters.w > 0)
+            {
+                float luminance = dot(color.rgb, float3(0.2126, 0.7152, 0.0722));
+                color.rgb = luminance * lerp(1, layer, DetailParameters.y);
+            }
+            else
+            {
+                float depthWeight = DetailParameters.w < 0 ? input.WorldPosition.x / input.Uv.z : input.Uv.z;
+                float weight = saturate(depthWeight * DetailParameters.x);
+                color.rgb *= lerp(1, layer, weight * DetailParameters.y) * lerp(1, DetailParameters.z, weight);
+            }
+        }
         color.a = MaterialParameters.y > 0 ? texel.a : texel.a * color.a;
     }
     else
@@ -627,9 +654,38 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
     }
     color.a *= MaterialParameters.z;
     color.a = ActorOpacityParameters.y > 0 ? ActorOpacityParameters.x : color.a * ActorOpacityParameters.x;
+    if (CoverageParameters.y > 0)
+    {
+        clip(max(color.r, max(color.g, color.b)) * color.a - CoverageParameters.y);
+    }
+    if (CoverageParameters.x > 0)
+    {
+        color.rgb *= color.a;
+    }
     if (FogParameters.y > FogParameters.x)
     {
-        color.rgb = lerp(color.rgb, FogColor, saturate((1 / input.Uv.z - FogParameters.x) / (FogParameters.y - FogParameters.x)));
+        float distanceFog = 1 / input.Uv.z;
+        float radialFog = 0;
+        if (FogParameters.w > 0)
+        {
+            float2 offset = (input.Position.xy - ViewportSize * 0.5) * FogParameters.w;
+            float3 ray = float3(offset.x, -offset.y, 1) * distanceFog;
+            float radialDistance = length(ray);
+            float heightChange = dot(ray, FogHeight.xyz);
+            float eye = FogHeight.w;
+            float surface = eye + heightChange;
+            // Integrate the part of the ray below the plane. Crossing rays only
+            // traverse the triangular section at the submerged endpoint.
+            float immersed = max(0, -min(eye, surface));
+            float column = max(eye, surface) <= 0 ? -eye - surface : immersed * immersed / max(abs(heightChange), 1e-5);
+            distanceFog += radialDistance * FogRadial.z * column;
+            if (FogRadial.y > FogRadial.x)
+            {
+                radialFog = saturate((radialDistance - FogRadial.x) / (FogRadial.y - FogRadial.x));
+            }
+        }
+        float fog = saturate((distanceFog - FogParameters.x) / (FogParameters.y - FogParameters.x));
+        color.rgb = lerp(color.rgb, FogColor, lerp(fog, 1, radialFog));
     }
     color.rgb = saturate(color.rgb);
     if (input.LinearTint.w > 0 || SceneSun.w > 0)
@@ -665,16 +721,20 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
 }
 PSOutput PixelMain(VSOutput input)
 {
-    return PixelMainCore(input, false, false);
+    return PixelMainCore(input, false, false, false);
+}
+PSOutput DetailPixelMain(VSOutput input)
+{
+    return PixelMainCore(input, false, false, true);
 }
 PSOutput FieldPixelMain(VSOutput input)
 {
-    return PixelMainCore(input, true, false);
+    return PixelMainCore(input, true, false, false);
 }
 
 PSOutput NativePcTailPixelMain(VSOutput input)
 {
-    return PixelMainCore(input, false, true);
+    return PixelMainCore(input, false, true, false);
 }
 technique TriangleTechnique
 {
@@ -682,6 +742,15 @@ technique TriangleTechnique
     {
         VertexShader = compile vs_6_0 VertexMain();
         PixelShader = compile ps_6_0 PixelMain();
+    }
+}
+
+technique DetailTriangleTechnique
+{
+    pass P0
+    {
+        VertexShader = compile vs_6_0 DetailVertexMain();
+        PixelShader = compile ps_6_0 DetailPixelMain();
     }
 }
 

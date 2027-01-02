@@ -6,12 +6,24 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
-    private const string BigBomberPath = "ff7/data/battle/special/hakugek1/";
-    private readonly Ff7BattleEffectModel?[] bigBomberModels = new Ff7BattleEffectModel?[5];
-    private readonly Ff7BattleBillboardRenderer?[] bigBomberSprites = new Ff7BattleBillboardRenderer?[3];
+    private sealed class BomberResources(string directory)
+    {
+        public string Directory { get; } = directory;
+        public Ff7BattleEffectModel?[] Models { get; } = new Ff7BattleEffectModel?[5];
+        public Ff7BattleBillboardRenderer?[] Sprites { get; } = new Ff7BattleBillboardRenderer?[3];
+    }
+
+    private BomberResources? bigBomber;
+    private BomberResources? sMine;
+
+    private BomberResources BomberBank(bool mine)
+    {
+        return mine ? sMine ??= new("ff7/data/battle/special/hakugek2/") : bigBomber ??= new("ff7/data/battle/special/hakugek1/");
+    }
 
     private void DrawBigBomberMesh(ITriangleRenderer renderer, Ff7BattlePrimaryBigBomberMeshDraw draw, CameraView view)
     {
+        BomberResources bank = BomberBank(draw.Mine);
         string descriptor = draw.Model switch
         {
             0 => "bom.rsd",
@@ -21,35 +33,28 @@ public sealed partial class Ff7BattleRenderer
             4 => "impact.rsd",
             _ => throw new InvalidDataException("FFVII Big Bomber has an invalid original model descriptor.")
         };
-        Ff7BattleEffectModel model = bigBomberModels[draw.Model] ??= Ff7BattleEffectModel.Read(MagicArchive(), BigBomberPath, descriptor);
+        Ff7BattleEffectModel model = bank.Models[draw.Model] ??= Ff7BattleEffectModel.Read(MagicArchive(), bank.Directory, descriptor, vertexScale: 25);
         Matrix4x4 scale = Matrix4x4.CreateScale(draw.Width / 4096f, draw.Height / 4096f, draw.Width / 4096f);
         Matrix4x4 transform = scale * BattleRigidPose.Rotation(new(0, draw.Yaw, 0)) * Matrix4x4.CreateTranslation(draw.Position.Position);
-        DrawModel(renderer, model.Mesh, model.Textures, transform, view, new() { Cull = true }, colorBlend: new(0, 0, 0, draw.Weight));
+        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: 1);
     }
 
     private void DrawBigBomberSprite(ITriangleRenderer renderer, Ff7BattlePrimaryBigBomberSpriteDraw draw, CameraView view)
     {
+        BomberResources bank = BomberBank(draw.Mine);
         Ff7BattleBillboardRenderer sprite = draw.Sprite switch
         {
-            5 => bigBomberSprites[0] ??= LoadBillboard(BigBomberPath + "kakera.s", [BigBomberPath + "geki01.tex"], 3, _ => 0, TriangleBlend.Add),
-            6 => bigBomberSprites[1] ??= LoadBillboard(BigBomberPath + "ball.s", [BigBomberPath + "geki01.tex"], 3, _ => 0, TriangleBlend.Add),
-            7 => bigBomberSprites[2] ??= LoadBillboard(BigBomberPath + "dokkan.s", [BigBomberPath + "geki00.tex"], 8, _ => 0, TriangleBlend.Add),
+            5 => bank.Sprites[0] ??= LoadBillboard(bank.Directory + "kakera.s", [bank.Directory + "geki01.tex"], 3, _ => 0, TriangleBlend.Add),
+            6 => bank.Sprites[1] ??= LoadBillboard(bank.Directory + "ball.s", [bank.Directory + "geki01.tex"], 3, _ => 0, TriangleBlend.Add),
+            7 => bank.Sprites[2] ??= LoadBillboard(bank.Directory + "dokkan.s", [bank.Directory + "geki00.tex"], 8, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("FFVII Big Bomber has an invalid original sprite descriptor.")
         };
-        if (draw.Sprite == 7)
-        {
-            Matrix4x4 transform = BattleRigidPose.Rotation(new(0, draw.Angle, -512)) * Matrix4x4.CreateTranslation(draw.Position.Position);
-            sprite.Draw(renderer, draw.Frame, default, view.Width, view.Height, view.Focal, draw.Scale / 4096f, transform: local => view.Transform(Vector3.Transform(local, transform)));
-        }
-        else
-        {
-            Vector3 anchor = view.Transform(draw.Position.Position);
-            Matrix4x4 rotation = BattleRigidPose.Rotation(new(0, 0, draw.Angle));
-            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, transform: local =>
-            {
-                Vector3 rotated = Vector3.Transform(local, rotation);
-                return anchor + new Vector3(rotated.X, -rotated.Y, rotated.Z);
-            });
-        }
+        Matrix4x4 rotation = BattleRigidPose.Rotation(draw.Sprite == 7 ? new(0, draw.Angle, -512) : new(0, 0, draw.Angle));
+        Vector3 right = Vector3.TransformNormal(Vector3.UnitX, rotation);
+        Vector3 down = Vector3.TransformNormal(Vector3.UnitY, rotation);
+        Ff7BattleBillboardRenderer.Axes axes = draw.Sprite == 7
+            ? new(view.TransformDirection(right), view.TransformDirection(down))
+            : new(right with { Y = -right.Y }, down with { Y = -down.Y });
+        sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, axes: axes);
     }
 }

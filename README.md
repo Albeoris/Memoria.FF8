@@ -1,7 +1,7 @@
-<h1 align="center">Memoria for Final Fantasy VII/VIII</h1>
+<h1 align="center">Memoria for Final Fantasy VII/VIII/IX</h1>
 
 <p align="center">
-  <strong>An independently written C# engine for <em>FINAL FANTASY VII</em> and <em>FINAL FANTASY VIII</em>.</strong>
+  <strong>An independently written C# engine for <em>FINAL FANTASY VII</em>, <em>FINAL FANTASY VIII</em> and <em>FINAL FANTASY IX</em>.</strong>
 </p>
 
 <p align="center">
@@ -33,13 +33,13 @@
 </p>
 
 > [!IMPORTANT]
-> This project ships **no game files**. You need your own legally acquired copy of a supported edition of *FINAL FANTASY VIII*. Experimental *FINAL FANTASY VII* gameplay also requires your own copy of *FINAL FANTASY VII*. Memoria is an independent fan project and is not affiliated with or endorsed by the games' rights holders.
+> This project ships **no game files**. You need your own legally acquired copy of the game you want to play. Each game runs independently. Switching between VII and VIII or loading their mixed saves requires both installations. Memoria is an independent fan project and is not affiliated with or endorsed by the games' rights holders.
 
 Experimental FFVII supports the English Steam 2013 release and the current Steam/GOG release. The current release supports English, French, German, Spanish and Japanese.
 
 ## Legal Notice and Rights-Holder Information
 
-This is an unofficial, non-commercial, independently developed game engine for FINAL FANTASY VII and FINAL FANTASY VIII. It is a fan-led software project, provided free of charge to support interoperability, preservation, and continued use of legally acquired copies of the games. It is not affiliated with, sponsored by, endorsed by, or approved by Square Enix or any other rights holder.
+This is an unofficial, non-commercial, independently developed game engine for FINAL FANTASY VII, FINAL FANTASY VIII and FINAL FANTASY IX. It is a fan-led software project, provided free of charge to support interoperability, preservation, and continued use of legally acquired copies of the games. It is not affiliated with, sponsored by, endorsed by, or approved by Square Enix or any other rights holder.
 
 ### Independent implementation
 
@@ -49,13 +49,13 @@ The engine is written from scratch in C#, using its own implementation to reprod
 
 This repository and its official releases do not include or redistribute original game executables, proprietary engine code, or game assets, including data archives, scripts, dialogue, maps, textures, models, fonts, music, sound effects, and video. The engine reads the necessary game content from files supplied locally by the user.
 
-To play FINAL FANTASY VII or FINAL FANTASY VIII with this engine, users must own a legitimate copy of the relevant game and supply the required data from a supported edition. Copies obtained through Steam, GOG, or original physical media may be used where the corresponding edition is supported. The project does not provide the games and is not a substitute for acquiring them legally.
+To play FINAL FANTASY VII, FINAL FANTASY VIII or FINAL FANTASY IX with this engine, users must own a legitimate copy of the relevant game and supply the required data from a supported edition. Copies obtained through Steam, GOG, or original physical media may be used where the corresponding edition is supported. The project does not provide the games and is not a substitute for acquiring them legally.
 
 The project does not provide unauthorized game downloads, cracks, or activation keys. Nothing in this notice grants permission to redistribute game content or circumvent DRM or other access controls.
 
 ### Ownership and licensing
 
-All rights in FINAL FANTASY VII and FINAL FANTASY VIII, their content, names, characters, artwork, and associated trademarks remain with their respective rights holders. References to the games and storefronts identify compatibility and acquisition sources only; they do not imply affiliation or endorsement.
+All rights in FINAL FANTASY VII, FINAL FANTASY VIII and FINAL FANTASY IX, their content, names, characters, artwork, and associated trademarks remain with their respective rights holders. References to the games and storefronts identify compatibility and acquisition sources only; they do not imply affiliation or endorsement.
 
 The project's software license covers only material its contributors are entitled to license. Third-party components remain subject to their respective licenses. No license to the original games, their content, or their trademarks is granted. The description of this project as non-commercial states the maintainers' purpose and distribution model; it does not add restrictions to the applicable software licenses.
 
@@ -71,13 +71,15 @@ FINAL FANTASY VII is the current development focus. Experimental gameplay is ava
 
 The FINAL FANTASY VIII gameplay baseline is **English Steam 2013 on Windows x64**. Native Linux and macOS packages are available for testing. English Remastered has a verified opening route from New Game into the classroom. Further Remastered gameplay remains experimental, with an explicit error at unsupported boundaries.
 
+The experimental **FINAL FANTASY IX** tab uses the Windows x64 Steam installation. See [FFIX setup, saves and automatic play](docs/developers/ff9.md). See [Cross-world play](docs/developers/cross-world.md) for mixed parties, shared saves and the current limits in VII, VIII and IX.
+
 Watch the [gameplay video](https://youtu.be/QnqDSBLkN58).
 
 ## Play
 
 Download the archive for your system and follow its setup guide. On Linux, Steam Deck and macOS, the same terminal command installs or updates to the current stable build. See [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases) and [installation and first launch](docs/players/getting-started.md#choose-your-platform).
 
-In RecompLauncher, choose your English Steam 2013 or English Remastered FFVIII installation in Easy Setup. For FFVII, open the entry for your edition and select its installation folder as well. See the [RecompLauncher setup guide](docs/players/getting-started.md#recomplauncher) for local build setup.
+In RecompLauncher, open the entry for your game and edition, then select its installation folder in Easy Setup. When playing FFVII, you can leave the FFVIII folder empty until you want to use both worlds. See the [RecompLauncher setup guide](docs/players/getting-started.md#recomplauncher) for details.
 
 FFmpeg setup shows download progress and keeps waiting if the connection pauses. After 60 seconds without response headers or download data, it reports that the transfer may be stalled. Use **Cancel setup** to stop; closing the launcher cancels setup and waits for temporary files to be removed.
 
@@ -125,6 +127,8 @@ Mods/
   Junction/
 ```
 
+For FFVII and crossover games, open **Mods** and search for `7th Heaven`. The [FFVII package guide](docs/modding/seventh-heaven.md) covers downloads, comparison with the installed game and manual setup under `Mods/SeventhHeaven/`.
+
 Tonberry, Demaster and Junction directories are empty and ready for user-installed mods. The mod manager groups the built-in components and optional official downloads under **Memoria**. Open it to configure individual components and game rules. Game-directory and selected user mods take priority over bundled files with the same package ID and relative path. Bundled files fill missing paths and stay under `Data/` so existing launchers can install future releases. See [Memoria settings](docs/modding/behaviors.md) and [official downloads](docs/players/official-mods.md).
 
 Choose **Game resource language** in the launcher when a file replacement uses language-specific game resources. **Auto** keeps the installed source's default. The choice applies on the next launch; it changes neither the executable profile nor the interface language. A matching resource must exist in the installation or enabled mods; another language is never used as a fallback. The direct game command accepts `--resource-language en|fr|de|es|it` (or `auto`).
@@ -143,6 +147,7 @@ The [documentation index](docs/README.md) is the starting point for players, mod
 | Tools and automation | [Command line](docs/reference/command-line.md), [environment variables](docs/reference/environment-variables.md), [control API](docs/reference/control-api.md), [automatic exploration](docs/players/automatic-exploration.md). |
 | Other resource formats | [Experimental Remastered provider](docs/developers/remastered-resources.md); bounded opening-route support and remaining limitations. |
 | FINAL FANTASY VII | [Experimental gameplay](docs/developers/ff7-experiment.md), including launcher setup, the validated route and current limits. |
+| FINAL FANTASY IX | [Installation, controls, saves and automatic play](docs/developers/ff9.md). |
 
 ## Automated releases
 

@@ -7,6 +7,14 @@ public sealed record NativeBattleRigBone(short Parent, short Length);
 
 public static partial class NativeBattlePoseMatrices
 {
+    // A pose can outlive a draw or be shared with another fork. All arrays are immutable after publication.
+    private sealed class LocalPose(ImmutableArray<NativeBattleActionMatrix> matrices)
+    {
+        internal readonly ImmutableArray<NativeBattleActionMatrix> Matrices = matrices;
+        internal volatile ProjectedPose? Body;
+        internal volatile ProjectedPose? Linked;
+    }
+
     public static ImmutableArray<NativeBattleActionMatrix> RigBoneMatrices(short scale, ImmutableArray<NativeBattleRigBone> bones, NativeBattleDecodedPose pose)
     {
         return PublishRigMatrices(BoneMatrices(scale, bones, pose));
@@ -14,7 +22,13 @@ public static partial class NativeBattlePoseMatrices
 
     public static ImmutableArray<NativeBattleActionMatrix> StageBoneMatrices(NativeBattlePoseSource source, NativeBattleDecodedPose pose)
     {
-        return PublishRigMatrices(BoneMatrices(source, pose));
+        return PrepareLocalPose(source, pose).Matrices;
+    }
+
+    private static LocalPose PrepareLocalPose(NativeBattlePoseSource source, NativeBattleDecodedPose pose)
+    {
+        Rig rig = ReadRig(source);
+        return rig.Poses.GetOrAdd(pose, static (sample, owner) => new(PublishRigMatrices(BoneMatrices(owner.Scale, owner.Bones, sample, validateParents: false))), rig);
     }
 
     /// <summary>500FD0/5095B0 overwrites each retained stage matrix, including when508F90 is frozen.</summary>

@@ -63,17 +63,15 @@ public sealed class MemoriaRuntimeTests : IDisposable
     }
 
     [Theory]
-    [InlineData(GameDataEdition.Classic, true)]
-    [InlineData(GameDataEdition.Remastered, false)]
-    public void NativePackagesExposeContentOnlyForSupportedEditions(GameDataEdition edition, bool compatible)
+    [InlineData(GameDataEdition.Classic)]
+    [InlineData(GameDataEdition.Remastered)]
+    public void NativePackagesExposeContentOnBothEditions(GameDataEdition edition)
     {
         Write(root, "Memoria/Example/fields/sample.json", "{}");
-        using ModRuntime runtime = new(root, format => ModCompatibility.IsCompatible(edition, format), watch: false);
+        using ModRuntime runtime = new(root, format => ModCompatibility.IsCompatible(edition, format), watch: false, edition: edition.ToString(), language: "fr");
         Publish(runtime);
-        ModPackage package = Assert.Single(runtime.Catalog.Packages);
-        Assert.Equal(compatible, ModCompatibility.IsCompatible(edition, ModFormat.Memoria));
-        Assert.Equal(compatible ? ModEffectiveStatus.Active : ModEffectiveStatus.IncompatibleEdition, package.Status);
-        Assert.Equal(compatible ? 1 : 0, runtime.Catalog.Files.Count);
+        Assert.Equal(ModEffectiveStatus.Active, Assert.Single(runtime.Catalog.Packages).Status);
+        Assert.Single(runtime.Catalog.Files);
     }
 
     [Theory]

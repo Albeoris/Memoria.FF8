@@ -1,6 +1,7 @@
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Memoria.FF8.Resources;
@@ -12,6 +13,7 @@ namespace Memoria.FF8.GameUi;
 internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null, Func<int, (CrossoverCardDefinition Definition, PixelImage? Front)?>? readCrossoverCardArt = null, Func<int, ModFile?>? findEnemyPortrait = null)
 {
     private NativeMenuArtwork? portraits;
+    internal CrossoverAppearance? GuestPortraits { get; set; }
     private CardArtwork? cards;
     private NativeTutorialArtwork? tutorials;
     private NativeMagazineArtwork? magazines;
@@ -22,6 +24,8 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
     private string? cardFontFamily;
     private PixelImage? silverCrest;
     private PixelImage? meteor;
+    private PixelImage? moomba;
+    private readonly Dictionary<int, PixelImage> guardianPortraits = [];
     private readonly Dictionary<int, PixelImage> timerDigits = [];
     private readonly Dictionary<(int Id, int Owner, int Modifier, bool Grayscale), PixelImage> cardFaces = [];
     private readonly Dictionary<int, PixelImage> hostImages = [];
@@ -120,6 +124,8 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             magazines = null;
             tutorials = null;
             cards = null;
+            guardianPortraits.Clear();
+            moomba = null;
             tripleTriad = null;
             cardBack = null;
             cardFaces.Clear();
@@ -137,11 +143,11 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.TurnOrderPreview => ReadTurnOrderPreview(),
             UiImageKind.SystemTimerDigit => ReadTimerDigit(source.Id),
             UiImageKind.StatusSymbol => BattleStatusSymbolArtwork.Read((NativeStatusId)source.Id),
-            UiImageKind.CharacterPortrait => Portraits.GetCharacterPortrait(source.Id),
-            UiImageKind.CharacterPortraitGrayscale => TrackGrayscale(Portraits.GetCharacterPortrait(source.Id)),
+            UiImageKind.CharacterPortrait => CharacterPortrait(source),
+            UiImageKind.CharacterPortraitGrayscale => TrackGrayscale(CharacterPortrait(source)),
             UiImageKind.HostArtwork => hostImages.GetValueOrDefault(source.Id) ?? throw new InvalidOperationException($"Host artwork {source.Id} is not registered."),
-            UiImageKind.GuardianForcePortrait => Portraits.GetGuardianForcePortrait(source.Id),
-            UiImageKind.GuardianForcePortraitGrayscale => TrackGrayscale(Portraits.GetGuardianForcePortrait(source.Id)),
+            UiImageKind.GuardianForcePortrait => ReadGuardianPortrait(source.Id),
+            UiImageKind.GuardianForcePortraitGrayscale => TrackGrayscale(ReadGuardianPortrait(source.Id)),
             UiImageKind.AngeloPortrait => Portraits.AngeloPortrait,
             UiImageKind.ChocoboPortrait => Portraits.ChocoboPortrait,
             UiImageKind.GrieverPortrait => Portraits.GrieverPortrait,
@@ -164,6 +170,66 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.EnemyPortrait => ReadEnemyPortrait(source.Id),
             _ => throw new NotSupportedException($"Unsupported menu artwork kind {source.Kind}.")
         };
+    }
+
+    private PixelImage CharacterPortrait(UiImageSource source)
+    {
+        if (!source.UseSavedIdentity && GuestPortraits?.Portrait(source.Id) is { } portrait)
+        {
+            return portrait;
+        }
+        return Portraits.GetCharacterPortrait(source.Id);
+    }
+
+    private PixelImage ReadGuardianPortrait(int portrait)
+    {
+        return portrait switch
+        {
+            16 => Portraits.AngeloPortrait,
+            17 => Portraits.ChocoboPortrait,
+            128 => moomba ??= ReadMoombaPortrait(),
+            >= 18 => ReadGuardianCardPortrait(portrait - 18),
+            _ => Portraits.GetGuardianForcePortrait(portrait)
+        };
+    }
+
+    private PixelImage ReadMoombaPortrait()
+    {
+        using GameAssets assets = new(gameDirectory, resources: resources);
+        // The prison's Moomba has an upright idle pose in both editions, including standalone Remastered.
+        FieldModel model = assets.LoadFieldModelSource(assets.GetFieldModelSource("gpgmn1a", 6));
+        ModelPreviewCamera camera = new();
+        camera.SetView(1.3f);
+        camera.ZoomBy(3.1f);
+        camera.PanBy(0.08f, 0.43f);
+        PixelImage frame = ModelPreviewRenderer.RenderFieldModel(model, camera, 0, 0, ModelPreviewRenderer.Measure(model, 0), FieldRenderer.Width, FieldRenderer.Height);
+        return assets.Resources.RegisterTextureImageDependencies(CenterSquare(frame, frame.Height), model.Textures);
+    }
+
+    private static PixelImage CenterSquare(PixelImage source, int size)
+    {
+        int left = (source.Width - size) / 2;
+        int top = (source.Height - size) / 2;
+        PixelImage image = new(size, size);
+        for (int row = 0; row < size; row++)
+        {
+            source.Pixels.AsSpan((row + top) * source.Width + left, size).CopyTo(image.Pixels.AsSpan(row * size, size));
+        }
+        return image;
+    }
+
+    private PixelImage ReadGuardianCardPortrait(int cardId)
+    {
+        if (!guardianPortraits.TryGetValue(cardId, out PixelImage? image))
+        {
+            PixelImage card = (cards ??= CardArtwork.Load(gameDirectory, resources)).GetFront(cardId);
+            // The frame ends at pixel 14 on a 256px Remastered card, and at 3 on a 64px original.
+            int border = 14 * card.Width / 256;
+            image = CenterSquare(card, card.Width - 2 * border);
+            resources?.RegisterTextureImageDependencies(image, [card]);
+            guardianPortraits.Add(cardId, image);
+        }
+        return image;
     }
 
     private PixelImage ReadEnemyPortrait(int modelId)

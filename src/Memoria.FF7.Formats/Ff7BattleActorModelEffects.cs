@@ -13,16 +13,26 @@ public sealed record Ff7BattleActorModelModifiers(bool ScaleOverride = false, by
 
     public short NativeScale { get; init; } = 4096;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleRotationWords? WorldRotation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShadowSuppressed { get; init; }
+
     [JsonIgnore]
     public BattleActorPoseTransform? PoseTransform => ExtraEnabled
-        ? new(ExtraAngleX, ExtraAngleY, ExtraAngleZ, ExtraX, ExtraY, ExtraZ, NativeScale / 4096f)
-        : NativeScale != 4096 ? new(Scale: NativeScale / 4096f) : null;
+        ? new(ExtraAngleX, ExtraAngleY, ExtraAngleZ, ExtraX, ExtraY, ExtraZ, NativeScale / 4096f, WorldRotation)
+        : NativeScale != 4096 || WorldRotation.HasValue ? new(Scale: NativeScale / 4096f, WorldRotation: WorldRotation) : null;
 
     [JsonIgnore]
     public byte Alpha => Transparency >> 4 >= 256 ? (byte)0 : (byte)(255 - (Transparency >> 4));
 }
 
-public sealed record Ff7BattleActorModelWrite(int Target, Ff7BattleActorModelModifiers? Modifiers = null, short? WorldZ = null, bool RestoreHome = false, bool Ready = false, ushort? NativeUvOffset = null, short? WorldY = null, short YawDelta = 0);
+public sealed record Ff7BattleActorModelWrite(int Target, Ff7BattleActorModelModifiers? Modifiers = null, short? WorldZ = null, bool RestoreHome = false, bool Ready = false, ushort? NativeUvOffset = null, short? WorldY = null, short YawDelta = 0, short? WorldX = null, short? ActorScale = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public short? WorldYaw { get; init; }
+}
 public sealed record Ff7BattleActorModelSound(int Target, ushort Sound, int Channel = 3);
 public sealed record Ff7BattleBossDeathShakeRequest(int Target, short BaseZ);
 public sealed record Ff7BattleActorDeathResources(float AngleStep, IReadOnlyList<short> LiftSteps);

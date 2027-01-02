@@ -31,6 +31,7 @@ public static class NativeBattleEffect326ResourcesReader
         ImmutableArray<NativeBattleEffectFileAsset> loadedFiles = files.MoveToImmutable();
         NativeBattleEffect326Resources result = new(new("effect326-texture", Bytes(TextureAddress, TextureLength)), new("effect326-camera", Bytes(CameraAddress, CameraLength)), new("effect326-vibration", Bytes(VibrationAddress, VibrationLength)), loadedFiles, meshes, sprites, Enumerable.Range(0, 6).Select(index => Dword(SoundAddress + (uint)(index * 4))).ToImmutableArray(), Dword(StreamAddress))
         {
+            RemasteredTextureLayout = memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash,
             MainModel = ReadModel(ArenaAddress, loadedFiles[1].Data),
             EmbeddedModel = ReadModel(EmbeddedModelAddress, Bytes(EmbeddedModelAddress, EmbeddedModelLength)),
             LateModel = ReadModel(PixelSource, loadedFiles[7].Data),

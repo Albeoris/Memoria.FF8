@@ -7,7 +7,7 @@ internal sealed class ControllerFeedback(Func<ushort, ushort, bool> setVibration
 {
     public bool Update(NativeVibrationProcessState? process, ControllerSettings settings)
     {
-        if (process is null || !settings.VibrationEnabled || settings.VibrationIntensityPercent == 0)
+        if (process is null)
         {
             return Stop();
         }
@@ -15,8 +15,17 @@ internal sealed class ControllerFeedback(Func<ushort, ushort, bool> setVibration
         NativeVibrationPort port = process.Ports[0];
         // The DualShock uses a proportional large actuator and a one-bit small actuator.
         // Apply the host setting after converting the game's two requests.
-        int small = port.RequestedB >= 128 ? byte.MaxValue : 0;
-        return setVibration(Scale(port.RequestedA, settings.VibrationIntensityPercent), Scale(small, settings.VibrationIntensityPercent));
+        byte small = port.RequestedB >= 128 ? byte.MaxValue : (byte)0;
+        return Update(port.RequestedA, small, settings);
+    }
+
+    public bool Update(byte left, byte right, ControllerSettings settings)
+    {
+        if (!settings.VibrationEnabled || settings.VibrationIntensityPercent == 0)
+        {
+            return Stop();
+        }
+        return setVibration(Scale(left, settings.VibrationIntensityPercent), Scale(right, settings.VibrationIntensityPercent));
     }
 
     public bool Stop() => setVibration(0, 0);

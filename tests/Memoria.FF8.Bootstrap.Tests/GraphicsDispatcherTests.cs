@@ -169,6 +169,27 @@ public sealed class GraphicsDispatcherTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, 0, 0)]
+    [InlineData(false, 0, 1)]
+    [InlineData(true, 1, 1)]
+    public async Task OnlyAnAcknowledgedSetupDialogCanEndCleanlyBeforePresentation(bool matchingProcess, int childExit, int expected)
+    {
+        using StringWriter output = new();
+        using StringWriter error = new();
+        string processId = matchingProcess ? "$PID" : "0";
+        string body = $$"""
+            $receipt = @{schemaVersion=1; processId={{processId}}; backend=$Backend; graphicsInitialization=$false; setupHandled=$true}
+            [IO.File]::WriteAllText($env:MEMORIA_FF8_HOST_FAILURE_FILE, ($receipt | ConvertTo-Json -Compress))
+            exit {{childExit}}
+            """;
+        int result = await RunAsync(GraphicsBackend.Auto, backend => Child(backend, body), output, error);
+        Assert.Equal(expected, result);
+        Assert.Equal(expected, failures.Count);
+        Assert.DoesNotContain("Graphics ready:", output.ToString());
+        Assert.Equal(expected != 0, error.ToString().Contains("Host startup failed", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(23)]
     public async Task UnclassifiedExitBeforeFirstPresentationNeverTriggersAutoFallback(int childExit)
@@ -463,6 +484,31 @@ public sealed class GraphicsDispatcherTests : IDisposable
         Assert.NotEqual(0, result);
         Assert.DoesNotContain("Graphics ready:", output.ToString());
         Assert.Contains("wrong process or backend", error.ToString());
+    }
+
+    [Fact]
+    public async Task ReadinessCanBeReadWhileThePublishingHandleStillHasDeleteAccess()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows file sharing during atomic rename.");
+        using StringWriter output = new();
+        using StringWriter error = new();
+        // Keep the rename handle's DELETE access observable across a dispatcher poll.
+        const string body = """
+            $path = $env:MEMORIA_FF8_HOST_READY_FILE
+            $receipt = @{schemaVersion=1; processId=$PID; backend=$Backend}
+            [IO.File]::WriteAllText($path + '.tmp', ($receipt | ConvertTo-Json -Compress))
+            $handle = [IO.FileStream]::new($path + '.tmp', 'Open', 'Read', 'Read, Delete', 4096, [IO.FileOptions]::DeleteOnClose)
+            try {
+                [IO.File]::Move($path + '.tmp', $path)
+                Start-Sleep -Milliseconds 1000
+            }
+            finally {
+                $handle.Dispose()
+            }
+            """;
+        int result = await RunAsync(GraphicsBackend.Vulkan, backend => Child(backend, body), output, error);
+        Assert.True(result == 0, error.ToString());
+        Assert.Contains("Graphics ready:", output.ToString());
     }
 
     [Fact]

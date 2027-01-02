@@ -36,7 +36,7 @@ internal static class NativeBattleLogicalTestFixture
     private static extern ref bool PreparingExpandedHostedAction(BattleSession battle);
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern void CommitExpandedAction(BattleSession battle, BattleActionPresentation action);
+    private static extern int CommitExpandedAction(BattleSession battle, BattleActionPresentation action);
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     internal static extern void RunNativeAi(BattleSession battle, BattleCombatant actor, int callback);

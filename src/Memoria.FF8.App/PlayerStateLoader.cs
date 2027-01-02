@@ -22,7 +22,7 @@ internal static partial class PlayerStateLoader
 
     private static LaunchOptions ResolveLanguage(LaunchOptions options, bool hasLanguageOverride)
     {
-        if (hasLanguageOverride || options.ResourceLanguage is not null || options.ControlExclusive || options.IsDiagnosticGraphicalHost || !File.Exists(Path.Combine(options.GameDirectory, "main.zzz")))
+        if (hasLanguageOverride || options.ResourceLanguage is not null || options.ControlExclusive || options.IsDiagnosticGraphicalHost || string.IsNullOrWhiteSpace(options.GameDirectory) || !File.Exists(Path.Combine(options.GameDirectory, "main.zzz")))
         {
             return options;
         }

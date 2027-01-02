@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Memoria.Battle;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -41,7 +42,8 @@ public enum BattleAbility
     Item,
     EnemyAbility,
     NativeCommand,
-    LimitBreak
+    LimitBreak,
+    Technique
 }
 
 public enum BattleActionEffect
@@ -58,9 +60,12 @@ public enum BattleActionEffect
 
 public sealed record BattleActionDefinition(BattleAbility Ability, int Id, string Name, BattleActionEffect Effect, int Power, bool Allies, bool AllTargets = false, BattleStatusKind[]? Statuses = null, int DrawResist = 0, int Element = 0, int LevelPowerCoefficient = 0, int ConstantPower = 0, int Level = 1, int DamagePercent = 0, bool Available = true, string? DisplayName = null)
 {
+    internal int RecipientCount { get; init; } = 1;
     public byte? NativeAttackFlags { get; init; }
     public BattleNativeAction? NativeAction { get; init; }
     public bool? NativeGuardianBoostAvailable { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleGuardianSummon? GuardianSummon { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? GuardianForceSummonDamageLimit { get; init; }
 }
@@ -82,6 +87,13 @@ public enum BattleStatusKind
 
 public sealed record BattleCombatantDefinition
 {
+    [JsonIgnore]
+    public ImmutableArray<BattleTechnique> Techniques { get; init; } = [];
+    public CombatModifiers Modifiers { get; init; }
+    public CombatGaugeRules? GaugeRules { get; init; }
+    public BattleMagicPoints? MagicPoints { get; init; }
+    [JsonIgnore]
+    public uint? StatusPassiveFlags => MagicPoints is null ? NativePlayerStatRules?.NativeStatusPassiveFlags : 0u;
     public int? MagicRecordId { get; init; }
     public byte? Information246 { get; init; }
     public byte? Information247 { get; init; }
@@ -136,6 +148,9 @@ public sealed record BattleCombatantDefinition
     public int InitialAtb { get; init; }
     public int? WeaponId { get; init; }
     public string? WeaponName { get; init; }
+    public bool AutoRegen { get; init; }
+    public bool AutoRevive { get; init; }
+    public bool Hide { get; init; }
     public int[] EquipmentIds { get; init; } = [];
     public BattleAbility[] Abilities { get; init; } = [BattleAbility.Attack];
     public ImmutableArray<BattleNativeCommandBinding> NativeCommands { get; init; } = [];
@@ -269,6 +284,8 @@ public sealed record BattleDefinition
     public NativeItemStock[]? NativeItemInventory { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<byte> NativeBattleItemOrder { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<byte> ArrangedBattleItems { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleGil? NativeGil { get; init; }
     public byte NativeSeed { get; init; }
@@ -291,11 +308,15 @@ public sealed record BattleDefinition
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? EnemyHpLinearCoefficient { get; init; }
     public int? NativePrimaryDamageLimit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BattleFormulaRules? FormulaRules { get; init; }
     public NativeBattleDamageStages? NativeDamageStages { get; init; }
     public NativeBattleDamagePreparation? NativeDamagePreparation { get; init; }
     public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; init; }
     public NativeBattleCommandVariant[]? NativeCommandVariants { get; init; }
     public ImmutableDictionary<byte, byte> WeaponSetupAttackTypes { get; init; } = ImmutableDictionary<byte, byte>.Empty;
+    public bool ChronoGuard { get; init; }
+    public bool DeathGuard { get; init; }
     public bool RareItem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicPhoenixRecovery { get; init; }
@@ -364,6 +385,7 @@ public sealed record BattleAttackCommand(string ActorId, string TargetId, [prope
 }
 public sealed record BattleActionPresentation(string ActorId, string TargetId, BattleActionPhase Phase, [property: JsonIgnore] BattleTargetRequest TargetRequest, BattleAbility Ability = BattleAbility.Attack, int ActionId = 0, bool DrawCast = false)
 {
+    internal BattleAttackCommand? FollowUp { get; init; }
     internal ImmutableArray<AngelWingTacticCast> AngelWingCasts { get; init; } = [];
     [JsonIgnore]
     internal bool StrategicPhoenix { get; init; }
@@ -451,11 +473,27 @@ public sealed record BattleEvent(long Frame, string Kind, string? ActorId, strin
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsAutomaticActionTitle { get; init; }
 }
+public enum BattleAutoReviveState
+{
+    Ready,
+    Pending,
+    Spent
+}
+
 public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
 {
+    [JsonIgnore]
+    public CombatGauge? Gauge { get; init; }
+    public int? AirborneTicks { get; init; }
+    public int? MagicPoints { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<int, int>? GroupMagicUses { get; init; }
+    public ImmutableDictionary<int, int>? MagicUses { get; init; }
+    public ImmutableDictionary<int, int>? MagicRepeatUses { get; init; }
     public byte[] DrawnMagicIds { get; init; } = [];
     public byte? LimitTurnCrisis { get; init; }
     public bool ReceivedInvincibility { get; init; }
+    public BattleAutoReviveState AutoReviveState { get; init; }
     public NativeBattleAtbState? NativeAtb { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeRearFacingFreeze? NativeRearFacingFreeze { get; init; }
@@ -469,6 +507,7 @@ public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
 
 public sealed record BattleSnapshot
 {
+    public ImmutableDictionary<int, int> TechniqueDebits { get; init; } = ImmutableDictionary<int, int>.Empty;
     public ImmutableDictionary<string, NativeBattleVector> ReadPresentationInitialPositions()
     {
         return PresentationContinuation?.Resources.NativeGraphics?.Bindings.Where(binding => binding.InitialPosition.HasValue)
@@ -571,12 +610,13 @@ public sealed record BattleSnapshot
     [JsonIgnore]
     internal BattlePreviousTarget? NativeLastAllocatedTarget { get; init; }
     public NativeBattleScriptState NativeScriptState { get; init; } = new();
+    public Dictionary<string, string> Taunts { get; init; } = [];
     public BattleNativeLimitState[] NativeLimits { get; init; } = [];
     public BattleNativeSlotsDeal? PendingSlotsDeal { get; init; }
     public BattleGuardianForceVital[] GuardianForces { get; init; } = [];
     public BattleGuardianForceCast[] GuardianForceCasts { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public ushort SummonedGuardianForceMask { get; init; }
+    public uint SummonedGuardianForceMask { get; init; }
 }
 
 public sealed partial class BattleCombatant
@@ -590,8 +630,23 @@ public sealed partial class BattleCombatant
     private readonly IReadOnlyList<BattleNativeLimitFamilyDefinition>? nativeLimitFamilies;
     internal BattleCombatantDefinition SourceDefinition => definition;
     internal ushort NativeStatus0 { get; set; }
-    internal uint NativeStatus1 { get; set; }
+    private uint nativeStatus1;
+    internal uint NativeStatus1
+    {
+        get => nativeStatus1;
+        set
+        {
+            if ((nativeStatus1 & ~value & 0xE0) != 0)
+            {
+                NativeBarrierHits = NativeBarrierHits.RetainActive(value);
+            }
+            nativeStatus1 = value;
+        }
+    }
+
+    internal NativeBattleBarrierHits NativeBarrierHits { get; set; }
     internal bool ReceivedInvincibility { get; set; }
+    internal BattleAutoReviveState AutoReviveState { get; set; }
     internal short[] NativeStatusTimers { get; }
     internal byte[] MutableNativeStatusResistances { get; private set; }
 
@@ -600,6 +655,8 @@ public sealed partial class BattleCombatant
         NativeStatusTimers = Enumerable.Repeat((short)-1111, 14 + savedStatusTimers).ToArray();
         MutableGuardianForceCompatibility = definition.GuardianForceCompatibility?.ToArray();
         this.definition = definition;
+        RestoreGauge(null);
+        RestoreMagicPoints(null);
         this.useExpandedEnemyTypes = useExpandedEnemyTypes && !definition.IsPlayer;
         nativeLimitFamilies = definition.NativeLimitFamilies is { } families ? Array.AsReadOnly(families) : null;
         ExpandedEnemyLevels = enemyLevels;
@@ -658,14 +715,16 @@ public sealed partial class BattleCombatant
         get => (nativeCombatantFlags & 1) != 0;
         internal set => SetNativeCombatantFlag(1, value);
     }
+    internal bool NativeHidden => (nativeCombatantFlags & 2) != 0;
+    internal bool NativeUntargetable => (nativeCombatantFlags & 0x40) != 0;
     public bool Hidden
     {
-        get => (nativeCombatantFlags & 2) != 0;
+        get => AirborneTicks.HasValue || NativeHidden;
         internal set => SetNativeCombatantFlag(2, value);
     }
     public bool Untargetable
     {
-        get => (nativeCombatantFlags & 0x40) != 0;
+        get => AirborneTicks.HasValue || NativeUntargetable;
         internal set => SetNativeCombatantFlag(0x40, value);
     }
     public bool Suspended
@@ -770,6 +829,7 @@ public sealed partial class BattleCombatant
         MutableNativeStatusResistances = InitialNativeStatusResistances();
         NativeStatus0 = allocation?.Saved ?? (ushort)(definition.NativeStatus0 | definition.NativeRetainedStatusBits);
         NativeStatus1 = ReadInitialBattleStatuses(allocation);
+        NativeBarrierHits = default;
         Array.Fill(NativeStatusTimers, (short)-1111);
     }
     public int MaximumHp => GuardianFormVitals?.MaximumHitPoints ?? definition.MaximumHp;
@@ -907,33 +967,39 @@ public sealed partial class BattleCombatant
     public int ElementAttackPercent => definition.ElementAttackPercent;
     internal IReadOnlyList<int> HumanElementDefenses => Array.AsReadOnly(definition.ElementDefenses);
     public IReadOnlyList<int> ElementDefenses => GuardianFormVitals is { } form ? form.ElementDefenses : HumanElementDefenses;
-    internal int ElementDefenseAt(int index) => GuardianFormVitals is { } form ? form.ElementDefenses[index] : definition.ElementDefenses[index];
+    internal ReadOnlySpan<int> ElementDefenseSpan => GuardianFormVitals is { } form ? form.ElementDefenses.AsSpan() : definition.ElementDefenses;
+    internal int ElementDefenseAt(int index) => ElementDefenseSpan[index];
     private readonly NativeMagicStock[] nativeMagicInventory = Enumerable.Repeat(new NativeMagicStock(0, 0), 32).ToArray();
     internal Func<NativeCharacterVitals>? MagicOwner { get; set; }
     internal Action<NativeCharacterVitals>? SetMagicOwner { get; set; }
     public int? MagicRecordId => definition.MagicRecordId;
-    internal NativeMagicStock[] NativeMagicInventory => MagicOwner is not null && MagicRecordId is int row ? MagicOwner().Records[MagicOwner().MagicSystem.SharedMagicStock ? 0 : row].MagicInventory : nativeMagicInventory;
-    public IReadOnlyList<BattleStock> MagicStocks => (MagicOwner is not null && MagicRecordId is int row ? MagicOwner().GetMagicInventory(row) : NativeMagicInventory.AsEnumerable()).Where(stock => stock.SpellId != 0 && stock.Count > 0).Select(stock => new BattleStock(stock.SpellId, stock.Count)).ToArray();
+    // The story row still identifies an occupant for scripts and results. Its junctions belong to the resident.
+    internal int? LoadoutRow => MagicPoints is null ? MagicRecordId : null;
+    internal NativeMagicStock[] NativeMagicInventory => MagicOwner is not null && LoadoutRow is int row ? MagicOwner().Records[MagicOwner().MagicSystem.SharedMagicStock ? 0 : row].MagicInventory : nativeMagicInventory;
+    public IReadOnlyList<BattleStock> MagicStocks => (MagicOwner is not null && LoadoutRow is int row ? MagicOwner().GetMagicInventory(row) : NativeMagicInventory.AsEnumerable()).Where(stock => stock.SpellId != 0 && stock.Count > 0).Select(stock => new BattleStock(stock.SpellId, stock.Count)).ToArray();
     public IReadOnlyList<NativeMagicStock> NativeMagicSlots => Array.AsReadOnly(NativeMagicInventory);
     public IReadOnlyList<BattleDrawSpell> DrawSpells => nativeDrawSlots.Where(slot => slot.Id is > 0 and < 64).Select(slot => new BattleDrawSpell(slot.Id, slot.Resistance)).ToArray();
     public NativeBattleMugDefinition? NativeMug => definition.NativeTemplate?.NativeMug ?? definition.NativeMug;
     public IReadOnlyList<int> DrawGuardianForces => nativeDrawSlots.Where(slot => slot.Id >= 64).Select(slot => slot.Id - 64).ToArray();
     public int? WeaponId => definition.WeaponId;
     public string? WeaponName => definition.WeaponName;
+    public bool AutoRegen => definition.AutoRegen;
+    public bool AutoRevive => definition.AutoRevive;
+    public bool Hide => definition.Hide;
     public IReadOnlyList<int> EquipmentIds => Array.AsReadOnly(definition.EquipmentIds);
     public IReadOnlyList<BattleAbility> Abilities => Array.AsReadOnly(definition.Abilities);
     public int Atb
     {
-        get => NativeAtb?.Display ?? displayAtb;
+        get => AtbGauge?.Display ?? displayAtb;
         internal set
         {
             if (value < Atb)
             {
                 LimitTurnCrisis = null;
             }
-            if (NativeAtb is { } native)
+            if (AtbGauge is { } native)
             {
-                NativeAtb = native with { Current = checked((int)((long)native.Maximum * value / BattleSession.AtbMaximum)) };
+                AtbGauge = native with { Current = checked((int)((long)native.Maximum * value / BattleSession.AtbMaximum)) };
             }
             else
             {

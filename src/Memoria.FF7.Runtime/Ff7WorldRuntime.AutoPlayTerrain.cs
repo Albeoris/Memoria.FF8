@@ -70,7 +70,8 @@ public sealed partial class Ff7WorldRuntime
 
     internal Ff7WorldTerrainReference? ReadAutoPlayAdviceGround(Ff7AutoPlayWorldMovementState source)
     {
-        if (!IsAutoPlayAircraft(source.Player))
+        // Older continuations can retain resolved terrain and the collision cache without a triangle identity.
+        if (!IsAutoPlayAircraft(source.Player) && (source.Input.GroundTriangle is not null || !source.Player.TerrainResolved))
         {
             return source.Input.GroundTriangle;
         }

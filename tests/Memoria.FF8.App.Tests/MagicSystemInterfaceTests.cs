@@ -245,7 +245,30 @@ public sealed class MagicSystemInterfaceTests
         }
     }
 
-    private static BattleSession CreateSmartAttackBattle(MagicAttackMode mode, BattleAbility available)
+    [Fact]
+    public void BloodMagicUsesTheMagicListAndAllowsLethalCastsOnlyOnManualSelection()
+    {
+        BattleSession battle = CreateSmartAttackBattle(MagicAttackMode.SmartMagic, BattleAbility.Magic, bloodMagic: true);
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "quistis");
+        Assert.Equal(BattleAbility.Magic, battle.PreviewSmartAttack("quistis", "enemy").Ability);
+        caster.CurrentHp = BattleBloodMagic.Cost(caster.MaximumHp);
+        Assert.Equal(BattleAbility.Attack, battle.PreviewSmartAttack("quistis", "enemy").Ability);
+        List<BattleInput> inputs = [];
+        BattleHudController hud = new(battle, (_, _) => Assert.Fail("Expected a spell."), () => { }, () => { }, execute: inputs.Add, readPresentationUi: BattleHudTestPresentation.Visible);
+        Assert.Equal("Blood Magic", hud.ChoiceLabels[1]);
+        hud.Choose(1);
+        Assert.Equal("Blizzard", Assert.Single(hud.ChoiceLabels));
+        Assert.Equal($"-{caster.CurrentHp} HP", hud.ChoiceValue(Assert.Single(hud.ActionChoices)));
+        hud.Choose(0);
+        Assert.True(hud.SelectingTarget);
+        hud.Attack();
+        BattleInput selected = Assert.Single(inputs);
+        Assert.Equal(BattleAbility.Magic, selected.Ability);
+        Assert.Equal(4, selected.ActionId);
+        Assert.Equal("enemy", selected.TargetId);
+    }
+
+    private static BattleSession CreateSmartAttackBattle(MagicAttackMode mode, BattleAbility available, bool bloodMagic = false)
     {
         NativeStatCurve curve = new(1, 0, 1, 10, 10);
         NativeStatModifier modifier = new(0, 0, 0);
@@ -270,6 +293,16 @@ public sealed class MagicSystemInterfaceTests
         }
         vitals = MagicModeCoordinator.Preview(vitals, new GameplayPreferences { SmartAttack = true }).Vitals;
         vitals.MagicSystem.AttackModes[3] = mode;
+        ImmutableArray<BattleNativeCommandBinding> commands = [];
+        if (bloodMagic)
+        {
+            ImmutableArray<NativeGuardianForceAbilityExtension> extensions = EngineGuardianAbilities.Bind([], [EngineGuardianAbilities.BloodMagic]);
+            NativeGuardianForceAbilityExtension ability = Assert.Single(extensions);
+            vitals = vitals with { Definitions = vitals.Definitions with { AbilityExtensions = extensions }, MenuDefinitions = vitals.MenuDefinitions with { Extensions = extensions } };
+            NativeCharacterVital caster = vitals.Records[3];
+            vitals.Records[3] = caster with { Junction = caster.Junction with { Commands = (uint)ability.Ability } };
+            commands = [new(1, "Attack", 0x82, 0), new(2, ability.Name!, 0x82, 0), new(6, "Draw", 0x82, 0)];
+        }
         NativeKnownMagic knownMagic = new(NativeInputConfiguration.OriginalInitHash, [0u, 0u]);
         BattleNativeAction blizzard = new(2, 4, 1, 4)
         {
@@ -287,7 +320,7 @@ public sealed class MagicSystemInterfaceTests
             ActionDefinitions = [new(BattleAbility.Magic, 4, "Blizzard", BattleActionEffect.Native, 0, false) { NativeAction = blizzard }],
             Combatants =
             [
-                new() { Id = "quistis", Name = "Quistis", IsPlayer = true, ModelId = 3, MagicRecordId = 3, InitialAtb = BattleSession.AtbMaximum, Attack = 1, Magic = 100, Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw], NativeLimit = new(3, 15, 0, 255, new byte[32].ToImmutableArray()), NativeAttack = attack, NativeGrowth = new(0, new byte[6].ToImmutableArray()), NativeCommandSlots = [1, 2, 6, 0] },
+                new() { Id = "quistis", Name = "Quistis", IsPlayer = true, ModelId = 3, MagicRecordId = 3, InitialAtb = BattleSession.AtbMaximum, Attack = 1, Magic = 100, Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw], NativeLimit = new(3, 15, 0, 255, new byte[32].ToImmutableArray()), NativeAttack = attack, NativeGrowth = new(0, new byte[6].ToImmutableArray()), NativeCommandSlots = [1, 2, 6, 0], NativeCommands = commands },
                 new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = 100, CurrentHp = 100, ElementDefenses = [800, 800, 800, 800, 800, 800, 800, 800], NativeDrawSlots = available == BattleAbility.Draw ? [new(4, 0), new(0, 0), new(0, 0), new(0, 0)] : null }
             ]
         }, BattleAtbMode.TurnBased);

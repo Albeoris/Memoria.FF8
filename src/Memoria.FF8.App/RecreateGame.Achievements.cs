@@ -16,7 +16,6 @@ internal sealed partial class RecreateGame
     private string? achievementBackendStatus;
     private string? isolatedAchievementDirectory;
     private bool observeOriginalAchievements;
-    private DateTime nextOriginalAchievementObservation;
     private bool achievementsSuspended;
     private bool achievementsDisposed;
     private SteamPlatformSession? platformSession;
@@ -113,10 +112,9 @@ internal sealed partial class RecreateGame
             bool preparingBattleEntry = battleEntryTransition is not null || autoPlayBattleEntryPreparation is not null;
             bool writeComplete = !preparingBattleEntry && CompleteAchievementWrite(force);
             bool deliveryReady = achievements.PumpDelivery(deferWrites: preparingBattleEntry || !force);
-            if (!preparingBattleEntry && observeOriginalAchievements && (force || DateTime.UtcNow >= nextOriginalAchievementObservation))
+            if (!preparingBattleEntry && observeOriginalAchievements)
             {
-                session.ObserveOriginalAchievements(nativeLanguage12: false);
-                nextOriginalAchievementObservation = DateTime.UtcNow.AddSeconds(1);
+                session.PollOriginalAchievements(DateTime.UtcNow, force, nativeLanguage12: false);
             }
             string status = $"{achievements.BackendState}: {achievements.Diagnostic}";
             if (achievementBackendStatus != status)

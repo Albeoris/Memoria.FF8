@@ -19,6 +19,10 @@ Examples below run from the distribution root. Set `MEMORIA_FF8_GAME_DIR` to you
 
 There is currently no `--help` switch. Unknown options or missing required values fail with an error and exit code 1. Successful commands return 0; a preview or validation success is not a gameplay compatibility check. Mode selectors must be the **first argument**. Each mode has its own parser; general options are accepted only where stated below.
 
+## FINAL FANTASY IX
+
+Use `--ff9` to play IX. The order of the switches selects the presentation. Use `--auto-play --ff9` for background simulation and `--ff9 --auto-play` to watch the route. See [FFIX commands and save options](../developers/ff9.md#command-line).
+
 ## Graphical launch options
 
 Without a mode selector, the engine opens the game window. With no `--state` and the default Title scene, it starts a cold process.

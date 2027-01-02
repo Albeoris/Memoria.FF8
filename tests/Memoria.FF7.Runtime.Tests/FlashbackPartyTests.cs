@@ -65,15 +65,18 @@ internal static class FlashbackPartyTests
         youngBare[30] = byte.MaxValue;
         Ff7BattlePlayerStats youngUnequipped = Ff7NativeBattlePlayerStats.Create(young with { NativeRecord = youngBare }, kernel, executable.NativeMateriaStatModifiers);
         Check(youngEquipped.Actor.Attack == youngUnequipped.Actor.Attack + 10, "Original Power Wrist must add ten Strength through the native stat selector.");
-        byte[] unsupportedAccessories = kernel[7].Data.ToArray();
-        unsupportedAccessories[5] = 0;
-        Check(unsupportedAccessories[12] == byte.MaxValue, "Special accessory regression must distinguish its native byte5 from byte12.");
-        KernelSection[] unsupportedKernel = kernel.ToArray();
-        unsupportedKernel[7] = kernel[7] with { Data = unsupportedAccessories };
+        byte[] accessories = kernel[7].Data.ToArray();
+        accessories[5] = 0;
+        Check(accessories[12] == byte.MaxValue, "Special accessory regression must distinguish its native byte5 from byte12.");
+        KernelSection[] modified = kernel.ToArray();
+        modified[7] = kernel[7] with { Data = accessories };
+        Ff7BattlePlayerStats haste = Ff7NativeBattlePlayerStats.Create(young, modified, executable.NativeMateriaStatModifiers);
+        Check(haste.Equipment.AccessorySpecialEffect == 0 && haste.Equipment.PermanentStatuses == Ff7NativeBattleStatuses.Haste, "Temporary Cloud must use the equipped accessory's original Haste selector.");
+        accessories[5] = 7;
         try
         {
-            Ff7NativeBattlePlayerStats.Create(young, unsupportedKernel, executable.NativeMateriaStatModifiers);
-            throw new InvalidOperationException("A native accessory special-effect producer was silently admitted.");
+            Ff7NativeBattlePlayerStats.Create(young, modified, executable.NativeMateriaStatModifiers);
+            throw new InvalidOperationException("An unknown accessory effect was silently admitted.");
         }
         catch (NotSupportedException)
         {

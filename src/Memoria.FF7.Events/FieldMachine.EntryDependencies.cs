@@ -186,7 +186,7 @@ public sealed partial class FieldMachine
                         }
                         Read(new(FieldBank.Persistent1Byte, (ushort)(9 + target), false));
                         int character = ReadParty()[target];
-                        target = character == 255 ? -1 : Array.FindIndex(entities, candidate => candidate.PartyCharacter == character);
+                        target = FindPartyEntity(character);
                     }
                     if (target is < 0 or 255)
                     {

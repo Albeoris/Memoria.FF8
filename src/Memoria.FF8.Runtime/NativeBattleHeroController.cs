@@ -171,7 +171,7 @@ public static class NativeBattleHeroController
         pool = frame.Effect.Pools[1];
         task = pool.Slots[slot];
         task = WriteAnchor(task, profile.AnchorOffset, anchor);
-        task = InitializeWorkspace(task, profile.MainOffset, 0x13C, resources.Main);
+        task = InitializeWorkspace(task, profile.MainOffset, NativeBattleHeroProfile.MainWorkspaceLength, resources.Main);
         task = InitializeWorkspace(task, profile.OrbitOffset, 0xBC, resources.Orbit);
         task = InitializeWorkspace(task, profile.OrbitOffset + 0xBC, 0xBC, resources.Orbit);
         (task, NativeCrtRandomState random) = InitializeSpokes(task, frame.Random, profile.SpokeOffset);
@@ -208,7 +208,7 @@ public static class NativeBattleHeroController
         if (unchecked((ushort)age) < 40)
         {
             NativeBattleHeroDrawContext context = new(new(anchor.X, anchor.Y, anchor.Z), anchor.W, radius, radius, radius, null, -(radius / 8), scratch);
-            current = AdvanceWorkspace(current, inputs, resources.Main, slot, profile.MainOffset, 0x13C, context, initialized);
+            current = AdvanceWorkspace(current, inputs, resources.Main, slot, profile.MainOffset, NativeBattleHeroProfile.MainWorkspaceLength, context, initialized);
         }
         NativeBattleActionPresentationData? provenance = inputs.Packets.ReadHeader(current.Effect.Parameters!.Header).PresentationData;
         bool custom = provenance?.Element is { } element && element != 128;

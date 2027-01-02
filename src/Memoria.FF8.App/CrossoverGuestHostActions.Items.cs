@@ -92,7 +92,7 @@ internal sealed partial class CrossoverGuestHostActions
     {
         if (IsPhoenixPinion(original))
         {
-            return original.TargetFlags is byte target && (target & 0x30) == 0 ? CrossoverBattleAbilityRules.UnsupportedReason(original) : "Phoenix requires its original enemy group selection.";
+            return original.TargetFlags is byte target && (target & 0x30) == 0 ? CrossoverBattleAbilityRules.UnsupportedReason(original) : GuardianRosterText.PhoenixTarget;
         }
         if (original.Command != 4 || original.PresentationOnly || original.DispatchCommand is not (null or 4) || original.AttackType is not (4 or 5 or 28 or 32))
         {
@@ -139,15 +139,15 @@ internal sealed partial class CrossoverGuestHostActions
         {
             if (!HasAcquiredSupportGuardian)
             {
-                return "Phoenix Pinion requires at least one acquired Guardian Force.";
+                return GuardianRosterText.PhoenixRequiresGuardian;
             }
             if (!encounter.HasCompleteSavedBattleFlags)
             {
-                return "Phoenix Pinion requires the complete saved FFVIII battle flags.";
+                return GuardianRosterText.PhoenixFlags;
             }
             if (HasOccupiedGuestSummon || host.IsGuestAutomaticSummonOccupied || host.Action?.Command.CommandId == (byte)Ff7BattleCommand.Summon)
             {
-                return "A summon is already active.";
+                return GuardianRosterText.SummonActive;
             }
         }
         return OriginItemUnsupportedReason(original);
@@ -284,7 +284,7 @@ internal sealed partial class CrossoverGuestHostActions
     private BattleNativeAction? FindItemAction(ushort item)
     {
         BattleNativeAction? original = assets.NativeActions.SingleOrDefault(action => action.Command == 4 && action.ActionId == item);
-        bool guardianAcquired = item == PhoenixPinion ? HasAcquiredSupportGuardian : encounter.Working.GuardianForces.Any(gf => (gf.Flags & 1) != 0);
+        bool guardianAcquired = item == PhoenixPinion ? HasAcquiredSupportGuardian : Enumerable.Range(0, encounter.Working.GuardianForces.Length).Any(encounter.Working.IsGuardianAvailable);
         if (original is not { KernelSection: 7, AttackType: 14, HitCount: 1 } || !guardianAcquired)
         {
             return original;

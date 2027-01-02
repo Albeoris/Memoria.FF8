@@ -1,4 +1,5 @@
 using Memoria.FF7.Runtime;
+using Memoria.FF7.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -7,6 +8,14 @@ namespace Memoria.FF8;
 
 internal static class Ff7DialoguePresentationPolicy
 {
+    internal static bool OwnsWindow(Ff7Dialogue dialogue) => !dialogue.Completed && dialogue.Presentation?.NativeState != 0;
+
+    internal static UiRect NativeChoicePointer(Vector2 position, Vector2 scale)
+    {
+        float height = Ff7FontResources.LineHeight * scale.Y;
+        return new(position.X, position.Y, (DialogueLayout.ChoiceIndent(Ff7FontResources.LineHeight) - DialogueLayout.ChoicePointerGap) * scale.X, height);
+    }
+
     internal static int RetiredRows(Ff7Dialogue dialogue) => -(dialogue.Presentation?.ScrollOffset ?? 0) / 16;
 
     internal static float CommonScrollOffset(Ff7Dialogue dialogue, float lineHeight) => ((dialogue.Presentation?.ScrollOffset ?? 0) + RetiredRows(dialogue) * 16) * lineHeight / 16;
@@ -19,26 +28,6 @@ internal static class Ff7DialoguePresentationPolicy
             return false;
         }
         return pager.Advance(pages.Count);
-    }
-
-    internal static DialoguePager ReflowCommonPager(DialoguePager previous, IReadOnlyList<DialogueVisualPage> previousPages, IReadOnlyList<DialogueVisualPage> pages, bool retiredRowsChanged)
-    {
-        DialoguePager pager = new();
-        pager.ReflowFrom(previous, pages);
-        if (retiredRowsChanged)
-        {
-            int sourceRow = previousPages[previous.PageIndex].Lines[0].SourceLineIndex;
-            int page = 0;
-            for (int index = 0; index < pages.Count; index++)
-            {
-                if (pages[index].Lines.Any(line => line.SourceLineIndex <= sourceRow))
-                {
-                    page = index;
-                }
-            }
-            pager.SelectPreviewPage(page, pages);
-        }
-        return pager;
     }
 
     internal static byte MessageSpeed(byte nativeSpeed, int sharedSpeed)

@@ -33,12 +33,12 @@ public static class NativeGunbladeAttack
 
     public static int Damage(int strength, int vitality, int power, int randomByte, short timing)
     {
-        return Damage(strength, vitality, power, randomByte, timing, 2, 240);
+        return Damage(strength, vitality, power, randomByte, timing, 2, null);
     }
 
-    internal static int Damage(int strength, int vitality, int power, int randomByte, short timing, int timingBase, int randomBase, int defenseBase = 265)
+    internal static int Damage(int strength, int vitality, int power, int randomByte, short timing, int timingBase, int? randomBase, int defenseBase = 265, int? varianceRadius = null)
     {
         int accumulator = 4 * power * ((defenseBase - vitality) * (strength + strength * strength / 16) / 256) / 128;
-        return (randomByte % 33 + randomBase) * (timing / 20 + timingBase) * accumulator / 256;
+        return NativeBattleDamage.VarianceNumerator(randomByte, varianceRadius, randomBase) * (timing / 20 + timingBase) * accumulator / 256;
     }
 }

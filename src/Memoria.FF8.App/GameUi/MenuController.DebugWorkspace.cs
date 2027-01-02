@@ -10,9 +10,52 @@ public sealed partial class MenuController
     private bool IsDebugWorkspaceScreen => IsResourceAuthoringMenu || ScreenId is "debug-room" or "debug-session" or "debug-battle" or "debug-resources" or "debug-interface" or "debug-diagnostics";
 
     internal bool ConnectedDebugToolsOnly { get; init; }
-    internal Func<MenuEntry>? DebugSessionSave { get; init; }
+    private Func<bool>? canSaveDebugSession;
+    private Action? saveDebugSession;
     internal Func<MenuEntry>? DebugDialoguePresentation { get; init; }
     internal Func<MenuEntry>? DebugAutomation { get; init; }
+
+    internal static bool DebugRoomShortcut(KeyboardInput keyboard, MenuController? menu)
+    {
+        return keyboard.DebugRoomRequested && menu?.IsCapturingControls != true && menu?.IsSettingsModalOpen != true && menu?.IsNamePrompt != true;
+    }
+
+    internal void OpenDebugRoom(bool demo = false)
+    {
+        if (IsOpen)
+        {
+            Push("debug-room");
+        }
+        else
+        {
+            Open("debug-room", demo);
+        }
+    }
+
+    internal void DrawDebugRoom(IUiCanvas canvas, UiTheme theme, MenuPresentation presentation, int width, int height)
+    {
+        canvas.Fill(new(0, 0, width, height), new UiColor(0, 0, 0));
+        Presentation = presentation;
+        PrepareViewport(width, height);
+        UiView view = BuildView();
+        view.Resize(width, height);
+        view.Draw(canvas, theme);
+    }
+
+    internal void ConnectDebugSessionSave(Func<bool> available, Action save)
+    {
+        canSaveDebugSession = available;
+        saveDebugSession = save;
+    }
+
+    private MenuEntry DebugSaveEntry()
+    {
+        bool available = canSaveDebugSession?.Invoke() == true;
+        return new("save", SystemText("debug.ff7.save", "Save"), SystemText("debug.ff7.save.help", "Save the current session where the game allows saving."), Action: new("debug-save"), Enabled: available)
+        {
+            DisabledReason = available ? null : SystemText("debug.ff7.save.unavailable", "Saving is unavailable here.")
+        };
+    }
 
     private MenuEntry[] DebugEntries(params (MenuEntry Entry, bool Connected)[] entries)
     {
@@ -22,7 +65,7 @@ public sealed partial class MenuController
     private MenuEntry[] OptionalDebugEntry(Func<MenuEntry>? entry) => entry is null ? [] : [entry()];
 
     internal IReadOnlyList<MenuEntry> DebugFamilies() => DebugEntries(
-        (new("debug-session", SystemText("debug.family.session", "Session"), SystemText("debug.family.session.help", "Manage the current playthrough."), "debug-session"), DebugSessionSave is not null || _writeName is not null || readGuardianResetVitals is not null),
+        (new("debug-session", SystemText("debug.family.session", "Session"), SystemText("debug.family.session.help", "Manage the current playthrough."), "debug-session"), saveDebugSession is not null || _writeName is not null || readGuardianResetVitals is not null),
         (new("debug-battle", SystemText("debug.family.battle", "Battle"), SystemText("debug.family.battle.help", "Configure encounters and open battle tools."), "debug-battle"), _writePreferences is not null || BattleDebugAvailable || BattleLoadoutEditorAvailable || GameplayTuningAvailable),
         (new("debug-resources", SystemText("debug.family.resources", "Scene and resources"), SystemText("debug.family.resources.help", "Inspect fields or edit resources and packages."), "debug-resources"), !ConnectedDebugToolsOnly || DebugResourceEntries().Count > 0),
         (new("debug-interface", SystemText("debug.family.interface", "Interface and translation"), SystemText("debug.family.interface.help", "Open tools for game presentation."), "debug-interface"), !ConnectedDebugToolsOnly || DebugInterfaceEntries().Count > 0),
@@ -41,7 +84,7 @@ public sealed partial class MenuController
 
     internal IReadOnlyList<MenuEntry> DebugSessionEntries() =>
     [
-        .. OptionalDebugEntry(DebugSessionSave),
+        .. OptionalDebugEntry(saveDebugSession is null ? null : DebugSaveEntry),
         .. DebugEntries(
             (new("debug-names", SystemText("debug.session.names", "Names"), SystemText("ui.register.entry.help.edit.supported.names.in.the.current.game.save", "Edit supported names in the current game. Save normally to retain them."), "debug-names", Enabled: NamingAvailable), _writeName is not null),
             (GuardianForceResetEntry(), readGuardianResetVitals is not null))

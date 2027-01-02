@@ -7,10 +7,30 @@ internal static class GuestBattleConversionTests
     public static void Run()
     {
         Elements();
+        HostContacts();
         Statuses();
         StatusCounterparts();
         OriginStatusOperations();
         Drain();
+    }
+
+    private static void HostContacts()
+    {
+        Ff7BattleAttack record = Ff7GuestBattleStatuses.ToHostStatusRecord(8, 0, 200)! with { DamageCalculation = 0x11 };
+        foreach (byte modifier in new byte[] { 0, 1, 2, 255 })
+        {
+            for (int operation = 0; operation <= byte.MaxValue; operation++)
+            {
+                if (operation is 0 or 5)
+                {
+                    // The command scheduler consumes these operations before the contact.
+                    continue;
+                }
+                Ff7BattleAttack contact = record with { AdditionalEffect = (byte)operation, AdditionalEffectModifier = modifier };
+                Check(Ff7NativeBattleActionResolver.SupportsResidentAttack(contact) == Ff7NativeBattleActionResolver.SupportsGuestContact(contact), $"Contact {operation:X2}/{modifier:X2} must have the same native handler for a guest.");
+            }
+        }
+        Check(!Ff7NativeBattleActionResolver.SupportsGuestContact(record with { AdditionalEffect = 4, AdditionalEffectModifier = 2 }), "An invalid facing operand must fail before applying any guest contact.");
     }
 
     private static void Elements()
@@ -32,10 +52,14 @@ internal static class GuestBattleConversionTests
         Ff7BattleGuestProjection sourceProjection = new(486, 6, 14, 24, 17) { OriginElementDefenses = [900, 800, 1000, 800, 800, 800, 800, 800] };
         Ff7BattleGuestProjection restored = JsonSerializer.Deserialize<Ff7BattleGuestProjection>(JsonSerializer.Serialize(sourceProjection))!;
         Check(restored == sourceProjection && restored.GetHashCode() == sourceProjection.GetHashCode(), "JSON round-trip must preserve the guest projection by value.");
-        IReadOnlyList<int> defenses = restored.OriginElementDefenses!.Value;
-        int Incoming(ushort elements) => Damage(action with { GuestElementAdjustment = Ff7GuestBattleElements.DefenseAdjustment(elements, defenses) });
+        int Incoming(ushort elements) => Damage(Ff7GuestBattleElements.WithDefense(action, elements, restored, 0));
         Check(Incoming(1) == 0 && Incoming(2) == neutral && Incoming(4) == -neutral, "Incoming hits must honor the restored FFVIII immunity, neutral and absorption affinities.");
         Check(Incoming(0x20) == neutral && Incoming(0x400) == neutral, "Gravity and Cut have no FFVIII elemental resistance.");
+        Check(Incoming(1 | 2) == 0, "Default junction defense selects the first element in the source bank.");
+        Ff7BattleGuestProjection mixed = restored with { OriginElementRule = new(true, 2, 875) };
+        Check(mixed != restored && JsonSerializer.Deserialize<Ff7BattleGuestProjection>(JsonSerializer.Serialize(mixed)) == mixed, "Configured element rules must survive projection capture.");
+        Check(Ff7GuestBattleElements.WithDefense(action, 1 | 2, mixed, 0).GuestElementAdjustment == -50, "Mixed defense must use the source's average before contact scaling.");
+        Check(Ff7GuestBattleElements.WithDefense(action, 2, mixed, 0x40).GuestElementAdjustment == -75, "The magic-only Zombie override must be retained for visitors.");
     }
 
     private static void Statuses()

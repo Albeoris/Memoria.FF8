@@ -11,6 +11,8 @@ public sealed record NativeBattleEffect326Resources(NativeBattleEffectHeapAlloca
     public required NativeBattleEffectOwnedModelResource LateModel { get; init; }
     public required ImmutableArray<byte> ScrollPixels { get; init; }
     public required ImmutableDictionary<uint, ImmutableArray<byte>> StaticFronts { get; init; }
+    public bool RemasteredTextureLayout { get; init; }
+    internal int TextureArenaOffset => RemasteredTextureLayout ? RemasteredTextureArenaOffset : ClassicTextureArenaOffset;
 
     public NativeBattleStaticMeshResource Mesh(uint address) => Meshes.TryGetValue(address, out NativeBattleStaticMeshResource? resource) ? resource : throw new NotSupportedException("Effect326 selected an unsupported mesh owner.");
     public NativeBattleModuleResource Sprite(uint address) => Sprites.TryGetValue(address, out NativeBattleModuleResource? resource) ? resource : throw new NotSupportedException("Effect326 selected an unsupported projected source.");
@@ -53,12 +55,25 @@ public sealed record NativeBattleEffect326Resources(NativeBattleEffectHeapAlloca
         {
             throw new InvalidDataException("Effect326 requires its ordered async file owners.");
         }
+        // The first TIM is still queued by address when the model replaces the start of COMMON.
+        int modelLimit = Math.Min(TextureArenaOffset, ParticleBankOffset);
+        int textureCapacity = (RemasteredTextureLayout ? NativeBattleEffectArena.Length : ParticleBankOffset) - TextureArenaOffset;
         for (int index = 0; index < Files.Length; index++)
         {
             NativeBattleEffectFileAsset file = Files[index];
             if (file.FileId != 737 + index || file.Data.IsDefaultOrEmpty || string.IsNullOrWhiteSpace(file.Name))
             {
                 throw new InvalidDataException("Effect326 file leaves its actual selected catalog entry.");
+            }
+            int capacity = file.FileId switch
+            {
+                737 or 740 or 742 => textureCapacity,
+                738 => modelLimit,
+                _ => int.MaxValue
+            };
+            if (file.Data.Length > capacity)
+            {
+                throw new InvalidDataException($"Effect326 file {file.FileId} needs {file.Data.Length} bytes but its arena region holds {capacity}.");
             }
         }
         for (int index = 0; index < MeshAddresses.Length; index++)

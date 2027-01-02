@@ -29,6 +29,18 @@ public sealed class Ff7MusicResourcesTests
             File.WriteAllBytes(ogg, []);
             Assert.Equal(ogg, Ff7MusicResources.ResolvePath(installation, "wind"));
             Assert.Equal(new[] { "wind" }, Ff7MusicResources.AvailableTitleTracks(installation, ["WIND", "wind", "bat", "unlisted"]));
+            string replacement = Path.Combine(root, "alternative.wav");
+            File.WriteAllBytes(replacement, [1]);
+            Ff7Installation modded = installation.WithReplacements(new Dictionary<string, string>
+            {
+                ["data/music_ogg/wind.ogg"] = wave,
+                [@"MUSIC\VGMStream\Wind.wav"] = replacement,
+                ["music/BAT.ogg"] = ogg
+            });
+            Assert.Equal(replacement, Ff7MusicResources.ResolvePath(modded, "WIND"));
+            Assert.Equal(new[] { "wind", "bat" }, Ff7MusicResources.AvailableTitleTracks(modded, ["WIND", "wind", "bat", "unlisted"]));
+            using Stream? original = modded.OpenOriginal("music/vgmstream/wind.wav");
+            Assert.Equal(ogg, Assert.IsType<FileStream>(original).Name);
         }
         finally
         {

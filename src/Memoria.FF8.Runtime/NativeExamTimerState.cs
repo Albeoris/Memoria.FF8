@@ -17,6 +17,34 @@ public sealed record NativeTimerAlternative([property: JsonRequired] uint FirstP
     public NativeTimerDisplayBlink? DisplayBlink { get; init; }
 }
 
+internal readonly record struct NativeExactTimer(uint Phase, int Remaining, long ClockCalls, NativeTimerDisplayBlink? Blink)
+{
+    internal NativeExactTimer Advance(int calls)
+    {
+        uint phase = Phase;
+        int remaining = Remaining;
+        int call = 0;
+        for (; call < calls && remaining != 0; call++)
+        {
+            phase = unchecked(phase + NativeExamTimerState.Increment);
+            if (phase >= NativeExamTimerState.Threshold)
+            {
+                remaining = unchecked(remaining - 1);
+                phase &= ushort.MaxValue;
+            }
+        }
+        // Zero remaining keeps the full DWORD phase, including wraparound.
+        phase = unchecked(phase + (uint)(calls - call) * NativeExamTimerState.Increment);
+        return new(phase, remaining, checked(ClockCalls + calls), Blink);
+    }
+
+    internal NativeExamTimerState Capture(NativeExamTimerState source)
+    {
+        NativeTimerAlternative advanced = new(Phase, Phase, Remaining) { DisplayBlink = Blink };
+        return source with { Alternatives = [advanced], ClockCalls = ClockCalls };
+    }
+}
+
 /// <summary>Exact possibilities for native 4701B0; missing historical phase is never replaced with zero.</summary>
 public sealed partial record NativeExamTimerState
 {
@@ -177,27 +205,15 @@ public sealed partial record NativeExamTimerState
         return AdvanceClockCalls(cadence.ExamClockCallsPerFrame);
     }
 
+    internal NativeExactTimer? ExactClock => Alternatives is [var source] && source.FirstPhase == source.LastPhase
+        ? new NativeExactTimer(source.FirstPhase, source.Remaining, ClockCalls, source.DisplayBlink)
+        : null;
+
     private NativeExamTimerState AdvanceClockCalls(int calls)
     {
-        if (Alternatives.Length == 1 && Alternatives[0].FirstPhase == Alternatives[0].LastPhase)
+        if (ExactClock is { } exact)
         {
-            NativeTimerAlternative source = Alternatives[0];
-            uint phase = source.FirstPhase;
-            int remaining = source.Remaining;
-            int call = 0;
-            for (; call < calls && remaining != 0; call++)
-            {
-                phase = unchecked(phase + Increment);
-                if (phase >= Threshold)
-                {
-                    remaining = unchecked(remaining - 1);
-                    phase &= ushort.MaxValue;
-                }
-            }
-            // Zero remaining keeps the full DWORD phase, including wraparound.
-            phase = unchecked(phase + (uint)(calls - call) * Increment);
-            NativeTimerAlternative advanced = source with { FirstPhase = phase, LastPhase = phase, Remaining = remaining };
-            return this with { Alternatives = [advanced], ClockCalls = checked(ClockCalls + calls) };
+            return exact.Advance(calls).Capture(this);
         }
         NativeTimerAlternative[] alternatives = Alternatives;
         for (int call = 0; call < calls; call++)

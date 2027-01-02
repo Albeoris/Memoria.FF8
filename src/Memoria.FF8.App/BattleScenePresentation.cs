@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
@@ -12,6 +13,9 @@ namespace Memoria.FF8;
 internal sealed partial class BattleScenePresentation
 {
     private readonly BattleAssets? assets;
+    private readonly CrossoverFf8Motions motions;
+    private readonly NativeBattleCommandVariant[] variants = [];
+    private readonly ConditionalWeakTable<NativeBattleGraphicsResource, Dictionary<CrossoverMotion, (byte? Pose, int? Contact)>> guestClips = new();
     private readonly NativeBattleEffectTextureSource? recordingEffectTextures;
     private readonly Func<NativeBattlePcUiIconResources>? recordingIcons;
     private BattleRenderer.NativeModelTexturePublication? modelTexturePublication;
@@ -21,6 +25,10 @@ internal sealed partial class BattleScenePresentation
     private readonly Dictionary<string, int?> activeVisualModels = [];
     private readonly Dictionary<string, BattleModel?> weapons = [];
     private BattleCamera? renderedCamera;
+    private NativeBattlePreparedPresentation? renderedEarlier;
+    private NativeBattlePreparedPresentation? renderedLater;
+    private NativeBattleCameraProjection? renderedProjection;
+    private float renderedPhase;
     private BattleRenderer? renderer;
     private NativeBattlePreparedPrimitiveFrame? renderedPrimitiveFrame;
     private NativeBattlePrimitiveCapabilities? renderedPrimitiveCapabilities;
@@ -36,6 +44,7 @@ internal sealed partial class BattleScenePresentation
     private SceneColorGrade renderedColorGrade;
     public SceneColorGrade ColorGrade { get; set; }
     public bool TextureFiltering { get; set; }
+    internal ICrossoverAppearance? AppearanceProvider { get; set; }
     public SceneDirectionalLighting SceneSun { get; set; }
     public float FighterSunShare { get; set; }
     private SceneDirectionalLighting renderedSun;
@@ -62,6 +71,11 @@ internal sealed partial class BattleScenePresentation
             throw new NotSupportedException("A battle scene requires its installed stage identity.");
         }
         this.assets = assets;
+        variants = definition.NativeCommandVariants ?? [];
+        if (!definition.NativeCommandSequences.IsDefaultOrEmpty)
+        {
+            motions = new CrossoverFf8Motions(definition.NativeCommandSequences);
+        }
         definitions = definition.Combatants.ToDictionary(actor => actor.Id);
         try
         {
@@ -91,7 +105,7 @@ internal sealed partial class BattleScenePresentation
         int focal = projection.FocalLength ?? throw new InvalidDataException("Battle camera requires its published focal length.");
         short centerX = projection.OffsetX ?? throw new InvalidDataException("Battle camera requires its published horizontal center.");
         short centerY = projection.OffsetY ?? throw new InvalidDataException("Battle camera requires its published vertical center.");
-        return BattleCamera.FromNative(new(new(pose.Eye.X, pose.Eye.Y, pose.Eye.Z), new(pose.Target.X, pose.Target.Y, pose.Target.Z), focal), pose.Roll)
+        return BattleCamera.FromNative(new(pose.Eye.X, pose.Eye.Y, pose.Eye.Z), new(pose.Target.X, pose.Target.Y, pose.Target.Z), focal, pose.Roll)
             with { VerticalCenter = centerY / 240f, HorizontalCenter = centerX / 320f };
     }
 
@@ -150,12 +164,12 @@ internal sealed partial class BattleScenePresentation
 
     public byte[] Render(BattleSession session, int width, int height, ITriangleRenderer? triangleRenderer = null)
     {
-        return RenderCore(CaptureFrame(session, session, default), width, height, triangleRenderer, null);
+        return RenderCore(CaptureLiveFrame(session, session, default), width, height, triangleRenderer, null);
     }
 
     public byte[] Render(BattleSession session, int width, int height, ITriangleRenderer? triangleRenderer, float presentationPhase, BattleRenderTraceTiming? trace = null)
     {
-        return RenderCore(CaptureFrame(session, session, default), width, height, triangleRenderer, presentationPhase, trace);
+        return RenderCore(CaptureLiveFrame(session, session, default), width, height, triangleRenderer, presentationPhase, trace);
     }
 
     internal readonly record struct FrameStyle(SceneColorGrade ColorGrade, SceneDirectionalLighting SceneSun, float FighterSunShare);
@@ -164,6 +178,7 @@ internal sealed partial class BattleScenePresentation
     {
         internal IReadOnlyList<NativeBattleTextureReplacement>? Replacements { get; init; }
         internal BattleRenderer.NativeModelTexturePublication? ModelTextures { get; init; }
+        internal IReadOnlyDictionary<string, CrossoverBattleBody>? AppearanceBodies { get; init; }
     }
 
     internal static FrameSource CaptureFrame(BattleSession session, object generation, FrameStyle style)
@@ -172,9 +187,70 @@ internal sealed partial class BattleScenePresentation
         return new(generation, process.Graphics.Callback, session.PreparedPresentation, process.Camera.Projection, style);
     }
 
-    internal FrameSource CaptureRecordingFrame(BattleSession session, object generation, FrameStyle style)
+    private FrameSource CaptureLiveFrame(BattleSession session, object generation, FrameStyle style)
     {
         FrameSource source = CaptureFrame(session, generation, style);
+        if (AppearanceProvider is not { } provider || source.Prepared is not { } prepared)
+        {
+            return source;
+        }
+        Dictionary<string, CrossoverBattleBody> mapped = [];
+        BattlePresentationProcess presentation = session.Presentation!;
+        BattleActorModels actorModels = presentation.Graphics.ActorModels;
+        foreach (NativeBattlePreparedActor actor in prepared.Actors)
+        {
+            if (!actor.IsPlayer || actor.GuardianFormVisual.HasValue || !provider.HasCharacter(actor.ModelId))
+            {
+                continue;
+            }
+            BattlePartyActorModel owner = new(new(actor.Id));
+            if (actorModels.TryGet(owner, out NativeBattleGraphicsModel? model) && model.GeometryWorldMatrix is { } world && model.GeometryBounds52 is { } bounds && bounds.Maximum.Y > bounds.Minimum.Y)
+            {
+                BattleCombatant combatant = session.Combatants.Single(item => item.Id == actor.Id);
+                CrossoverMotion motion = combatant.IsAlive && session.Outcome == BattleOutcome.Victory && NativeBattleVictoryResources.IsVictoryPose(model) ? CrossoverMotion.Victory : motions.Motion(model.Sequence, !combatant.IsAlive);
+                CrossoverPose pose = GuestPose(presentation, owner, model, motion, prepared.Frame);
+                if (pose.Motion is CrossoverMotion.Attack or CrossoverMotion.Cast or CrossoverMotion.Item && session.ActiveAction is { } action && action.ActorId == actor.Id)
+                {
+                    CrossoverMotion gesture = action switch
+                    {
+                        { Ability: BattleAbility.Technique } => CrossoverMotions.Technique(combatant.Technique(action.ActionId)),
+                        { NativeQueuedCommand: CrossoverFf8Motions.MugCommand } => CrossoverMotion.Mug,
+                        { NativeQueuedCommand: byte command } when variants.Any(rule => rule.Kind == NativeBattleCommandVariantKind.Theft && rule.Command == command) => CrossoverMotion.Steal,
+                        _ => pose.Motion
+                    };
+                    pose = pose with { Motion = gesture };
+                }
+                CrossoverActorMesh mesh = provider.Sample(actor.ModelId, pose with { Trance = combatant.Gauge?.Active == true });
+                mapped.Add(actor.Id, CrossoverBattleBody.Capture(mesh, world, bounds));
+            }
+        }
+        return source with { AppearanceBodies = mapped };
+    }
+
+    private CrossoverPose GuestPose(BattlePresentationProcess presentation, BattlePartyActorModel owner, NativeBattleGraphicsModel model, CrossoverMotion motion, long frame)
+    {
+        if (motion.Loops() || motion == CrossoverMotion.Victory || model.SequenceState is not { PoseFrame114: byte current, PoseLimit115: byte count } state || count == 0)
+        {
+            return new(motion, motion.Loops() ? frame : model.SequenceFrame);
+        }
+        NativeBattleGraphicsResource resource = presentation.ReadPartyMotionResource(owner);
+        var clips = guestClips.GetOrCreateValue(resource);
+        if (!clips.TryGetValue(motion, out var clip))
+        {
+            clip = motions.Clip(resource, motion);
+            clips.Add(motion, clip);
+        }
+        // The script can select separate approach and retreat clips. Only the delivery clip owns the strike.
+        if (state.Pose != clip.Pose)
+        {
+            return motion == CrossoverMotion.Knockout ? new(motion, model.SequenceFrame) : new(CrossoverMotion.Battle, frame);
+        }
+        return new(motion, Math.Max(0, current - 1), count, clip.Contact);
+    }
+
+    internal FrameSource CaptureRecordingFrame(BattleSession session, object generation, FrameStyle style)
+    {
+        FrameSource source = CaptureLiveFrame(session, generation, style);
         if (source.Prepared is not { } prepared)
         {
             return source;
@@ -231,7 +307,6 @@ internal sealed partial class BattleScenePresentation
         renderer.SceneSun = SceneSun;
         renderer.FighterSunShare = FighterSunShare;
         renderer.TextureTrace = trace?.Textures;
-        using IDisposable visibleArea = BattleSceneVisibleArea.Begin(BattleSceneVisibleArea.FromViewport(width, height, renderer.ProjectionBounds.X, renderer.ProjectionBounds.Y, renderer.ProjectionBounds.Width, renderer.ProjectionBounds.Height));
         renderer.PilotDiagnosticsEnabled = PilotDiagnosticsEnabled;
         NativeBattlePreparedPresentation? prepared = source.Prepared;
         NativeBattlePreparedPresentation? pilotNext = null;
@@ -305,8 +380,15 @@ internal sealed partial class BattleScenePresentation
             renderedPixels = null;
             renderedGpu = null;
         }
+        // The same completed interval can be presented repeatedly while the display clock is held.
+        bool sameSample = ReferenceEquals(renderedLater, pilotNext) && (pilotNext is null ||
+            !PilotDiagnosticsEnabled && ReferenceEquals(renderedEarlier, prepared) && renderedPhase == pilotAlpha && ReferenceEquals(renderedProjection, source.Projection));
         BattleCamera? selectedCamera = null;
-        if ((pilotInterval ? prepared.PilotCamera : prepared.Camera) is { FocalLength: > 0 } nativeCamera)
+        if (pilotNext is not null && sameSample)
+        {
+            selectedCamera = renderedCamera;
+        }
+        else if ((pilotInterval ? prepared.PilotCamera : prepared.Camera) is { FocalLength: > 0 } nativeCamera)
         {
             if (pilotNext?.PilotCamera is { } nextCamera)
             {
@@ -334,7 +416,7 @@ internal sealed partial class BattleScenePresentation
                 replacements = NativeModelReplacements(prepared);
             }
         }
-        bool unchanged = renderedColorGrade == ColorGrade && renderedSun == SceneSun && renderedFighterSunShare == FighterSunShare && pilotNext is null && ReferenceEquals(renderedPrimitiveFrame, frame) && renderedPrimitiveCapabilities == primitiveCapabilities && ReferenceEquals(renderedPcRenderTail, frame.LastPcRenderTail) && ReferenceEquals(renderedPcUiFrame, uiFrame) && ReferenceEquals(renderedTextures, textures) && ReferenceEquals(renderedTextureWindows, windows) && renderedConcurrentEffects == prepared.ConcurrentEffects && renderedCamera == selectedCamera && (ReferenceEquals(renderedModelReplacements, replacements) || renderedModelReplacements is not null && renderedModelReplacements.SequenceEqual(replacements)) && renderedEffectTextureGeneration == effectTextures.Generation;
+        bool unchanged = renderedColorGrade == ColorGrade && renderedSun == SceneSun && renderedFighterSunShare == FighterSunShare && sameSample && ReferenceEquals(renderedPrimitiveFrame, frame) && renderedPrimitiveCapabilities == primitiveCapabilities && ReferenceEquals(renderedPcRenderTail, frame.LastPcRenderTail) && ReferenceEquals(renderedPcUiFrame, uiFrame) && ReferenceEquals(renderedTextures, textures) && ReferenceEquals(renderedTextureWindows, windows) && renderedConcurrentEffects == prepared.ConcurrentEffects && renderedCamera == selectedCamera && (ReferenceEquals(renderedModelReplacements, replacements) || renderedModelReplacements is not null && renderedModelReplacements.SequenceEqual(replacements)) && renderedEffectTextureGeneration == effectTextures.Generation;
         if (triangleRenderer is null && renderedPixels is not null && unchanged)
         {
             RecordPath(BattleRenderTracePath.Reused);
@@ -345,29 +427,13 @@ internal sealed partial class BattleScenePresentation
             RecordPath(BattleRenderTracePath.Reused);
             return [];
         }
-        if (triangleRenderer is not null)
-        {
-            renderedPixels = null;
-            byte[] result = RenderNative();
-            renderedColorGrade = ColorGrade;
-            renderedSun = SceneSun;
-            renderedFighterSunShare = FighterSunShare;
-            renderedPrimitiveFrame = frame;
-            renderedPrimitiveCapabilities = primitiveCapabilities;
-            renderedPcRenderTail = frame.LastPcRenderTail;
-            renderedPcUiFrame = uiFrame;
-            renderedTextures = textures;
-            renderedTextureWindows = windows;
-            renderedConcurrentEffects = prepared.ConcurrentEffects;
-            renderedModelReplacements = replacements;
-            renderedEffectTextureGeneration = effectTextures.Generation;
-            renderedCamera = selectedCamera;
-            renderedGpu = triangleRenderer as GpuTriangleRenderer;
-            renderedGpuVersion = renderedGpu?.PresentationVersion ?? 0;
-            return result;
-        }
+        renderedPixels = null;
         renderedGpu = null;
-        renderedPixels = RenderNative();
+        byte[] result = RenderNative();
+        renderedEarlier = pilotNext is null ? null : prepared;
+        renderedLater = pilotNext;
+        renderedProjection = pilotNext is null ? null : source.Projection;
+        renderedPhase = pilotAlpha;
         renderedColorGrade = ColorGrade;
         renderedSun = SceneSun;
         renderedFighterSunShare = FighterSunShare;
@@ -381,13 +447,26 @@ internal sealed partial class BattleScenePresentation
         renderedModelReplacements = replacements;
         renderedEffectTextureGeneration = effectTextures.Generation;
         renderedCamera = selectedCamera;
-        return renderedPixels;
+        renderedGpu = triangleRenderer as GpuTriangleRenderer;
+        renderedGpuVersion = renderedGpu?.PresentationVersion ?? 0;
+        renderedPixels = triangleRenderer is null ? result : null;
+        return result;
+
+        IDisposable BeginProjection()
+        {
+            PixelBounds bounds = renderer.ProjectionBounds;
+            return BattleSceneVisibleArea.Begin(BattleSceneVisibleArea.FromViewport(width, height, bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        }
 
         byte[] RenderNative()
         {
+            using IDisposable visibleArea = BeginProjection();
             RecordPath(pilotNext is null ? BattleRenderTracePath.Replay : BattleRenderTracePath.Interpolated);
             using BattleRenderTraceTiming.Scope timing = trace?.Measure(BattleRenderTracePhase.Replay) ?? default;
             NativeBattlePcUiIconResources? icons = uiFrame is null ? null : recordingIcons?.Invoke() ?? LiveAssets.ReadNativePcUiIcons();
+            FrameSource selected = previousSource is { } previous && ReferenceEquals(previous.Prepared, prepared) ? previous : source;
+            renderer.AppearanceBodies = selected.AppearanceBodies;
+            renderer.AppearanceProjection = prepared.PilotProjection ?? selected.Projection;
             return pilotNext is null
                 ? renderer.RenderNativePrimitiveFrame(frame, textures, selectedCamera, primitiveCapabilities, windows, replacements.Count == 0 ? null : replacements, uiFrame, icons is null ? null : icons.Resolve, effectTextures, concurrentEffects: prepared.ConcurrentEffects)
                 : renderer.RenderNativePilotPrimitiveFrame(prepared, pilotNext, pilotAlpha, selectedCamera, primitiveCapabilities, replacements.Count == 0 ? null : replacements, icons is null ? null : icons.Resolve, effectTextures);
@@ -395,6 +474,11 @@ internal sealed partial class BattleScenePresentation
 
         byte[] RenderBlank()
         {
+            using IDisposable visibleArea = BeginProjection();
+            renderedPrimitiveFrame = null;
+            renderedEarlier = null;
+            renderedLater = null;
+            renderedProjection = null;
             RecordPath(BattleRenderTracePath.Blank);
             using BattleRenderTraceTiming.Scope timing = trace?.Measure(BattleRenderTracePhase.Replay) ?? default;
             return renderer.RenderNativePrimitiveFrame(new NativeBattlePreparedPrimitiveFrame([], []), null);

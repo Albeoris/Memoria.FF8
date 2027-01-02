@@ -109,7 +109,7 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private async Task ProjectRoutePointsAsync(FieldEditorPlayHost current, EditorDocument selected, EditorSite route)
+    private async Task ProjectRoutePointsAsync(FieldEditorPlayHost current, EditorDocument selected, EditorSite route, Func<bool> isCurrent)
     {
         List<EditorSite> segment = [route];
         while (selected.Field.RouteNeighbor(segment[0], -1) is { } earlier)
@@ -132,7 +132,7 @@ internal sealed partial class EditorWindow
         if (points.Count > 1)
         {
             FieldEditorScreenPoint?[]? projection = await current.ProjectBatchAsync(points.ToArray(), lifetime.Token);
-            if (current == host && document == selected && site == route)
+            if (isCurrent())
             {
                 viewport.RoutePoints = projection ?? [];
             }

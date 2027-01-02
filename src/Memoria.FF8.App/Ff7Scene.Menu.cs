@@ -13,8 +13,9 @@ internal sealed partial class Ff7Scene
 {
     private MenuController? playerMenu;
     private Ff7KernelTextResources? menuText;
-    private readonly Dictionary<int, int> menuPortraits = [];
+    private readonly Dictionary<(SessionGame Origin, int Character), int> menuPortraits = [];
     private MonoGameUiCanvas? nativePortraitCanvas;
+    private Ff7Installation? nativePortraitResources;
     private Action<ControlsProfile>? writeSharedControls;
     private Func<int, int>? previewQuickSaveRetention;
     private Func<int, int, QuickSaveCleanupResult>? commitQuickSaveRetention;
@@ -32,12 +33,44 @@ internal sealed partial class Ff7Scene
     internal MenuController? ActivePlayerMenu => titleConfigMenu?.IsOpen == true ? titleConfigMenu : guestPlayerMenu?.IsOpen == true ? guestPlayerMenu : playerMenu?.IsOpen == true ? playerMenu : null;
     internal bool IsPlayerMenuOpen => ActivePlayerMenu is not null;
     private bool CanUsePlayerMenuPhs => Session?.CanUseMenuPhs == true;
-    private bool CanSwitchToFf8 => CanSave && WorldSwitchRequested is not null;
+    private bool CanSwitchWorld => CanSaveMemoria && WorldSwitchRequested is not null;
+    internal Action? CheckWorldSwitchInstallation { get; set; }
 
-    private string Ff8WorldMenuHelp(MenuController menu)
+    internal void RequestWorldSwitch()
     {
-        return CanSave
-            ? menu.SystemText("ff7.menu.world.help", "Review associations and switch to the FFVIII world.")
+        if (!CanSwitchWorld)
+        {
+            ShowNotice("Available only where saving is allowed.");
+            return;
+        }
+        try
+        {
+            CheckWorldSwitchInstallation?.Invoke();
+        }
+        catch (GameSetupException exception)
+        {
+            if ((ActiveDebugRoom ?? ActivePlayerMenu) is { } menu)
+            {
+                menu.PresentActionRejection(exception.MenuMessage);
+            }
+            else
+            {
+                ShowNotice(exception.MenuMessage, 8);
+            }
+            return;
+        }
+        CombinedSessionSave outgoing = Capture();
+        if (IsPlayerMenuOpen)
+        {
+            ClosePlayerMenu();
+        }
+        WorldSwitchRequested?.Invoke(outgoing);
+    }
+
+    private string WorldMenuHelp(MenuController menu)
+    {
+        return CanSaveMemoria
+            ? menu.SystemText("crossworld.help", "Choose a world and assign visiting characters.")
             : menu.SystemText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed.");
     }
 
@@ -51,30 +84,32 @@ internal sealed partial class Ff7Scene
         playerMenu.HasNewGamePlusLevelRules = () => ReadGuestGameplayDocument()?.NewGamePlus is not null;
         playerMenu.ConnectPreferences(() => PresentationPreferences, ApplyPlayerMenuAction);
         ConnectMenuControls(playerMenu);
+        playerMenu.SoundRequested += PlayPlayerMenuSound;
         playerMenu.Register(new()
         {
             Id = "main",
             Title = "Final Fantasy VII",
             TitleText = _ => "Final Fantasy VII",
             Help = "Select a command.",
+            HelpText = controller => controller.SystemText("ff7.menu.choose", "Select a command."),
             Layout = MenuLayout.Main,
             Entries = controller =>
             [
-                new("items", controller.SystemText("ff7.menu.items", "Item"), "View inventory and use available recovery items.", "ff7-items"),
-                ResidentCommand(controller, "magic", "Magic", "View spells granted by equipped materia and cast recovery magic."),
-                ResidentCommand(controller, "materia", "Materia", "Equip and link materia in the current party."),
-                ResidentCommand(controller, "equip", "Equip", "Choose weapons, armor or accessories."),
-                new("status", controller.SystemText("ff7.sheet.status", "Status"), "View the current party.", "ff7-status"),
-                new("order", controller.SystemText("ff7.menu.order", "Order"), "Change the party order or battle row.", "ff7-order"),
-                ResidentCommand(controller, "limit", "Limit", "View learned Limits or change the active level."),
-                new("config", controller.SystemText("title.config", "Config"), "Configure controls, presentation, saves and gameplay rules.", "config"),
-                new("mods", controller.SystemText("ff7.menu.mods", "Mods"), "Configure FFVII enemy integration and installed packages.", "ff7-enemy-integration"),
-                new("phs", "PHS", CanUsePlayerMenuPhs ? "Exchange active and reserve party members." : "PHS is unavailable at this location.", "ff7-phs", Enabled: CanUsePlayerMenuPhs),
-                new("save", controller.SystemText("ff7.menu.save", "Save"), "Save the current continuation.", Action: new("ff7-save"), Enabled: CanSave && SaveRequested is not null),
-                new("load", controller.SystemText("ff7.menu.load", "Load"), "Load a saved continuation.", Action: new("ff7-load"), Enabled: ContinueRequested is not null),
+                new("items", controller.SystemText("ff7.menu.items", "Item"), controller.SystemText("ff7.menu.items.help", "View inventory and use available recovery items."), "ff7-item-commands"),
+                PartyCommand(controller, "magic", "Magic", "View spells granted by equipped materia and cast recovery magic."),
+                PartyCommand(controller, "materia", "Materia", "Equip and link materia in the current party."),
+                PartyCommand(controller, "equip", "Equip", "Choose weapons, armor or accessories."),
+                new("status", controller.SystemText("ff7.sheet.status", "Status"), controller.SystemText("ff7.menu.status.help", "View the current party."), "ff7-status"),
+                new("order", controller.SystemText("ff7.menu.order", "Order"), controller.SystemText("ff7.menu.order.help", "Change the party order or battle row."), "ff7-order"),
+                PartyCommand(controller, "limit", "Limit", "View learned Limits or change the active level."),
+                new("config", controller.SystemText("title.config", "Config"), controller.SystemText("ff7.menu.config.help", "Configure controls, presentation, saves and gameplay rules."), "config"),
+                new("phs", controller.SystemText("ff7.menu.phs", "PHS"), CanUsePlayerMenuPhs ? controller.SystemText("ff7.menu.phs.help", "Exchange active and reserve party members.") : controller.SystemText("ff7.menu.phs.unavailable", "PHS is unavailable at this location."), "ff7-phs", Enabled: CanUsePlayerMenuPhs),
+                new("save", controller.SystemText("ff7.menu.save", "Save"), controller.SystemText("ff7.menu.save.help", "Save the current continuation."), Action: new("ff7-save"), Enabled: CanSave && SaveRequested is not null),
+                new("mods", controller.SystemText("ff7.menu.mods", "Mods"), controller.SystemText("ff7.menu.mods.help", "Configure FFVII enemy integration and installed packages."), "ff7-enemy-integration"),
+                new("load", controller.SystemText("ff7.menu.load", "Load"), controller.SystemText("ff7.menu.load.help", "Load a saved continuation."), Action: new("ff7-load"), Enabled: ContinueRequested is not null),
                 .. PartyMenuSwitchEntry(controller, toGuests: true),
-                new("world", controller.SystemText("ff7.menu.world", "FFVIII world"), Ff8WorldMenuHelp(controller), Action: new("ff7-world"), Enabled: CanSwitchToFf8),
-                new("close", controller.SystemText("ff7.menu.return", "Return"), "Return to the game.", Action: new("ff7-close"))
+                new("world", controller.SystemText("crossworld.menu", "Cross-world"), WorldMenuHelp(controller), Action: new("ff7-world"), Enabled: CanSwitchWorld),
+                new("close", controller.SystemText("ff7.menu.return", "Return"), controller.SystemText("ff7.menu.return.help", "Return to the game."), Action: new("ff7-close"))
             ]
         });
         RegisterEnemyIntegrationMenu(playerMenu);
@@ -86,11 +121,31 @@ internal sealed partial class Ff7Scene
         RegisterPlayerCombatSettings(playerMenu);
     }
 
-    private MenuEntry ResidentCommand(MenuController menu, string id, string title, string help)
+    private void PlayPlayerMenuSound(MenuSound sound)
+    {
+        if (Session is not { } session || playerMenu is not { } menu)
+        {
+            return;
+        }
+        int sample = sound switch
+        {
+            MenuSound.Confirm when menu.ScreenId == "ff7-phs" => 451,
+            MenuSound.Move or MenuSound.Confirm => 1,
+            MenuSound.Cancel => 4,
+            MenuSound.Error => 3,
+            _ => 0
+        };
+        if (sample != 0)
+        {
+            session.Host.SubmitNativeSound(new(5, sample));
+        }
+    }
+
+    private MenuEntry PartyCommand(MenuController menu, string id, string title, string help)
     {
         bool available = menu.Data.Characters.Where(character => character.InParty).Select(character => NativeMenuCharacterId(character.Id))
-            .Any(story => !IsGuestStoryCharacter(story) && (id != "limit" || !Ff7NativeCharacterIdentity.IsFlashbackAlias(story)));
-        return new(id, menu.SystemText("ff7.menu." + id, title), help, "ff7-" + id, Enabled: available)
+            .Any(story => id == "equip" ? CanEditNativeEquipment(story) : !IsGuestStoryCharacter(story) && (id != "limit" || !Ff7NativeCharacterIdentity.IsFlashbackAlias(story)));
+        return new(id, menu.SystemText("ff7.menu." + id, title), menu.SystemText("ff7.menu." + id + ".help", help), "ff7-" + id, Enabled: available)
         {
             DisabledReason = available ? null : menu.SystemText("ff7.sheet.no-eligible-member", "No current party member can use this FFVII command.")
         };
@@ -115,18 +170,14 @@ internal sealed partial class Ff7Scene
         {
             menu.ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(device, requested);
         }
-        dialogueCanvas?.ConnectSettingsModel(menu);
+        dialogueCanvas?.ConnectSettingsModel(menu, readFf7Installation: () => Session?.CurrentResources ?? installation);
         if (audioEnabled)
         {
             menu.PlaySettingsReferenceSound = audioOutput.PlayReferenceSample;
         }
         if (writeSharedControls is not null)
         {
-            menu.ConnectControls(() => sharedInput.Profile, profile =>
-            {
-                writeSharedControls(profile);
-                sharedInput.Profile = profile;
-            }, () => sharedInput.ControllerPresentation, () => sharedInput.ControllerGeneration, () => sharedInput.LastInputDevice);
+            menu.ConnectControls(sharedInput, writeSharedControls);
         }
         else
         {
@@ -165,6 +216,7 @@ internal sealed partial class Ff7Scene
             Id = "config-combat",
             Title = "Combat",
             Help = "Battle timing and encounter settings for the current game. Save normally to retain changes.",
+            HelpText = controller => controller.SystemText("ff7.menu.combat.help", "Battle timing and encounter settings for the current game. Save normally to retain changes."),
             Entries = controller => controller.Ff7CombatSettingsEntries()
         });
     }
@@ -173,7 +225,14 @@ internal sealed partial class Ff7Scene
     {
         Ff7Session session = Session ?? throw new InvalidOperationException("FFVII party menus require an active continuation.");
         menuText ??= Ff7KernelTextResources.Load(installation);
-        MenuData data = Ff7PlayerMenuProjection.Create(session.Progress, session.Progress.Party, characterIdentity, menuText.ItemNames, menuText.ItemDescriptions, PlayerMenuLocation(session, playerMenu!), TimeSpan.FromSeconds(session.Clock.ElapsedSeconds), CanSave, PlayerMenuPortrait, session.GuestFieldVitals?.ReadAll(), session.Field.Scripts.JapaneseText);
+        IFf7GuestFieldVitals[] guests = MenuGuestParties(session);
+        IReadOnlyList<Ff7GuestFieldVitalsView> vitals = guests.Length switch
+        {
+            0 => [],
+            1 => guests[0].ReadAll(),
+            _ => guests.SelectMany(party => party.ReadAll()).ToArray()
+        };
+        MenuData data = Ff7PlayerMenuProjection.Create(session.Progress, session.Progress.Party, characterIdentity, menuText.ItemNames, menuText.ItemDescriptions, PlayerMenuLocation(session, playerMenu!), TimeSpan.FromSeconds(session.Clock.ElapsedSeconds), CanSave, PlayerMenuPortrait, vitals, session.Field.Scripts.JapaneseText, installation);
         if (HasActiveGuestMenu)
         {
             data.SupportedActions.Add(SwitchPartyMenuAction);
@@ -184,7 +243,48 @@ internal sealed partial class Ff7Scene
         return data;
     }
 
-    private static string PlayerMenuLocation(Ff7Session session, MenuController menu) => session.World is null ? Ff7PlayerMenuProjection.FieldLocationName(session.Host.Process, session.Field.Scripts.Texts, session.Field.Scripts.JapaneseText) ?? menu.SystemText("ff7.menu.location.field", "Field") : menu.SystemText("ff7.menu.location.world", "World map");
+    private IFf7GuestFieldVitals[] MenuGuestParties(Ff7Session session)
+    {
+        IFf7GuestFieldVitals? active = session.GuestFieldVitals;
+        if (session.BeginGuestFieldEntry is not { } begin || storyPartyMenuRequest is null && playerMenu is not { IsOpen: true, ScreenId: "ff7-phs-reserve" })
+        {
+            return active is null ? [] : [active];
+        }
+
+        // PHS and Reform preview reserves without changing the active party or committing a field entry.
+        List<IFf7GuestFieldVitals> parties = [];
+        if (active is not null)
+        {
+            parties.Add(active);
+        }
+        List<int> reserves = [];
+        HashSet<(SessionGame, int)> identities = [];
+        IFf7GuestFieldEntry? preview = null;
+        foreach (CharacterAppearanceMapping mapping in envelope.MappingsFor(SessionGame.Ff7))
+        {
+            int story = mapping.StoryCharacter;
+            if ((session.Progress.AvailableCharacters & (1 << story)) == 0 || Ff7NativeCharacterIdentity.IsPartyMember(session.Progress.Party, story))
+            {
+                continue;
+            }
+            if (identities.Add((mapping.AppearanceGame, mapping.AppearanceCharacter)))
+            {
+                reserves.Add(story);
+            }
+            else if ((preview ??= begin()).ForParty([story]) is { } duplicate)
+            {
+                // Older saves can associate the same guest with several mutually exclusive slots.
+                parties.Add(duplicate);
+            }
+        }
+        if (reserves.Count != 0 && (preview ?? begin()).ForParty(reserves) is { } party)
+        {
+            parties.Add(party);
+        }
+        return parties.ToArray();
+    }
+
+    private static string PlayerMenuLocation(Ff7Session session, MenuController menu) => session.World is null ? Ff7PlayerMenuProjection.FieldLocationName(session.Host.Process, session.Field.Scripts.Texts, readText: session.Field.Scripts.ReadText) ?? menu.SystemText("ff7.menu.location.field", "Field") : menu.SystemText("ff7.menu.location.world", "World map");
 
     private void ApplyPlayerMenuContext(MenuData data, MenuController menu)
     {
@@ -202,29 +302,27 @@ internal sealed partial class Ff7Scene
         {
             return new(UiImageKind.CharacterPortrait, identity.PortraitCharacter);
         }
-        return NativeMenuPortrait(identity.PortraitCharacter);
+        return NativeMenuPortrait(identity);
     }
 
-    private UiImageSource NativeMenuPortrait(int characterId)
+    private UiImageSource NativeMenuPortrait(Ff7CharacterDisplayIdentity identity)
     {
-        if (!ReferenceEquals(nativePortraitCanvas, dialogueCanvas))
+        Ff7Installation selected = Session?.CurrentResources ?? installation;
+        if (!ReferenceEquals(nativePortraitCanvas, dialogueCanvas) || !ReferenceEquals(nativePortraitResources, selected))
         {
             ReleaseNativeMenuPortraits();
             nativePortraitCanvas = dialogueCanvas;
+            nativePortraitResources = selected;
         }
-        if (!menuPortraits.TryGetValue(characterId, out int id))
+        var key = (identity.PortraitGame, identity.PortraitCharacter);
+        if (!menuPortraits.TryGetValue(key, out int id))
         {
-            Ff7MenuPortrait portrait = installation.GetMenuPortrait(characterId);
-            ReadOnlySpan<uint> pixels = portrait.Pixels.Span;
-            Color[] colors = new Color[pixels.Length];
-            for (int index = 0; index < colors.Length; index++)
-            {
-                uint value = pixels[index];
-                colors[index] = Color.FromNonPremultiplied((byte)(value >> 16), (byte)(value >> 8), (byte)value, (byte)(value >> 24));
-            }
+            var portrait = identity.PortraitGame == SessionGame.Ff7
+                ? CrossoverAppearance.DecodePortrait(selected.GetMenuPortrait(identity.PortraitCharacter))
+                : crossoverAppearance!.SourcePortrait(identity.PortraitGame, identity.PortraitCharacter);
             id = Interlocked.Increment(ref nextNamingPortrait);
-            nativePortraitCanvas!.RegisterHostImage(id, UploadTexture(portrait.Width, portrait.Height, colors));
-            menuPortraits.Add(characterId, id);
+            nativePortraitCanvas!.RegisterHostImage(id, MonoGameUiCanvas.CreateTexture(device, portrait));
+            menuPortraits.Add(key, id);
         }
         return new(UiImageKind.HostArtwork, id);
     }
@@ -294,19 +392,15 @@ internal sealed partial class Ff7Scene
             }
             return;
         }
-        if (action.Kind == "ff7-world" && !CanSwitchToFf8)
+        if (action.Kind == "ff7-world")
         {
+            RequestWorldSwitch();
             return;
         }
-        CombinedSessionSave? outgoing = action.Kind == "ff7-world" ? Capture() : null;
         ClosePlayerMenu();
         if (action.Kind == "ff7-load")
         {
             ContinueRequested?.Invoke();
-        }
-        else if (outgoing is not null)
-        {
-            WorldSwitchRequested?.Invoke(outgoing);
         }
     }
 
@@ -352,6 +446,11 @@ internal sealed partial class Ff7Scene
         if (ActivePlayerMenu is not { } menu)
         {
             return false;
+        }
+        if (menuModServices is { } services && ReferenceEquals(menu, playerMenu))
+        {
+            services.Pump?.Invoke();
+            menu.RefreshModView();
         }
         menu.AdvanceClassicJunctionTransition(time.ElapsedGameTime);
         AdvancePlayerMenuClock(time.ElapsedGameTime);
@@ -420,96 +519,8 @@ internal sealed partial class Ff7Scene
 
     internal void UpdateSharedMenuInput(MenuController menu, KeyboardState keys, GamePadState pad, ref bool pointerPressed, Viewport? viewport)
     {
-        MouseState mouse = pointerState;
-        bool pressed = mouse.LeftButton == ButtonState.Pressed;
-        bool pressEdge = pressed && !pointerPressed;
-        pointerPressed = pressed;
-        if (!menu.UpdateControlsCapture(keys, pad, acceptsInput) && acceptsInput)
-        {
-            int settingsModalVersion = menu.SettingsModalVersion;
-            var menuInput = semanticInput;
-            MenuNavigationOwner navigationOwner = MenuNavigationOwner.Begin(menu, sharedInput, ref menuInput);
-            bool searchOwnedInput = menu.IsGuardianSearchEditing || menu.IsModSearchEditing;
-            bool CanDispatch() => menu.IsOpen && navigationOwner.OwnsInput(menu);
-
-            void SuppressInputOnOwnershipChange()
-            {
-                navigationOwner.SuppressHeldNavigationOnChange(menu, sharedInput);
-                if (!menu.IsOpen || settingsModalVersion != menu.SettingsModalVersion || searchOwnedInput != (menu.IsGuardianSearchEditing || menu.IsModSearchEditing))
-                {
-                    sharedInput.SuppressHeldUiInput();
-                }
-            }
-
-            void Navigate(MenuInput input)
-            {
-                if (CanDispatch())
-                {
-                    menu.Navigate(input);
-                    SuppressInputOnOwnershipChange();
-                }
-            }
-            if (viewport is { } menuViewport)
-            {
-                menu.PrepareViewport(menuViewport.Width, menuViewport.Height);
-            }
-            string startingScreen = menu.ScreenId;
-            if (!ModWorkspaceInput.TryDispatch(menu, sharedInput, menuInput, sliderInputFrame))
-            {
-                if (menu.UsesMenuPaneFocus && sharedInput.UiPaneFocus != 0)
-                {
-                    Navigate(sharedInput.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
-                }
-                if (menu.UsesMenuTabNavigation && (sharedInput.UiTabRequested || sharedInput.UiReverseTabRequested))
-                {
-                    Navigate(sharedInput.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
-                }
-                if (menu.IsEditingName && sharedInput.UiTabRequested)
-                {
-                    Navigate(MenuInput.Tab);
-                }
-                if ((menu.UsesMenuPaneFocus || menu.IsClassicJunctionScreen) && sharedInput.UiDetailRequested)
-                {
-                    Navigate(MenuInput.Alternate);
-                }
-                if (menuInput.MenuVertical != 0)
-                {
-                    Navigate(menuInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
-                }
-                if (CanDispatch())
-                {
-                    menu.NavigateHorizontal(menuInput, sharedInput, sliderInputFrame);
-                    SuppressInputOnOwnershipChange();
-                }
-                if (menuInput.MenuPage != 0)
-                {
-                    Navigate(menuInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
-                }
-                if ((ReferenceEquals(menu, guestPlayerMenu) || menu.IsModManager || menu.ScreenId == "shop-purchase") && sharedInput.UiCharacterPage != 0)
-                {
-                    Navigate(sharedInput.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
-                }
-                if (menuInput.Confirm)
-                {
-                    Navigate(MenuInput.Confirm);
-                }
-                if (menuInput.Cancel)
-                {
-                    Navigate(MenuInput.Cancel);
-                }
-            }
-            if (viewport is { } pointerViewport && menu.ScreenId == startingScreen && CanDispatch())
-            {
-                UiView view = menu.BuildView();
-                view.Resize(pointerViewport.Width, pointerViewport.Height);
-                view.Pointer(mouse.X, mouse.Y, pressEdge, moved: sharedInput.PointerMoved);
-                SuppressInputOnOwnershipChange();
-                if (CanDispatch())
-                {
-                    menu.HandleMenuWheel(mouse.X, mouse.Y, menuWheelDelta);
-                }
-            }
-        }
+        HostMenuInput frame = new(sharedInput, semanticInput, keys, pad, pointerState, acceptsInput, sliderInputFrame, menuWheelDelta);
+        frame.Update(menu, ref pointerPressed, viewport, ReferenceEquals(menu, guestPlayerMenu));
     }
 
     private void ClosePlayerMenu()
@@ -525,13 +536,23 @@ internal sealed partial class Ff7Scene
         }
         nativePlayerMenuActive = false;
         playerMenu?.Close();
-        titleConfigMenu?.Close();
+        CloseTitleConfig();
         guestPlayerMenu?.Close();
         pendingPressedKeys = 0;
         moveHorizontal = 0;
         moveVertical = 0;
         sharedInput.SuppressHeldUiInput();
         SetAudioPaused(focusPaused || userPaused || debugMenu || error is not null);
+    }
+
+    private readonly MenuTheme ff7MenuTheme = new();
+
+    internal UiTheme Ff7MenuTheme()
+    {
+        UiPreferences preferences = PresentationPreferences;
+        return MenuTheme.Ff7Appearance(preferences) is { } appearance && preferences.MenuPresentation == MenuPresentation.Classic
+            ? ff7MenuTheme.Resolve(preferences, appearance: appearance)
+            : SharedTheme();
     }
 
     private void DrawPlayerMenu(SpriteBatch batch, Rectangle bounds)
@@ -545,16 +566,24 @@ internal sealed partial class Ff7Scene
         menu.PrepareViewport(bounds.Width, bounds.Height);
         UiView view = menu.BuildView();
         view.Resize(bounds.Width, bounds.Height);
-        view.Draw(dialogueCanvas!, menu.UsesFf7CharacterSheetTheme ? menu.CreateTheme() : SharedTheme());
+        view.Draw(dialogueCanvas!, menu.UsesFf7WindowStyle ? menu.CreateTheme() : SharedTheme());
     }
 
     private void DisposePlayerMenu()
     {
-        titleConfigMenu?.Close();
+        CloseTitleConfig();
+        titleConfigMenu?.DisconnectMods();
         titleConfigMenu = null;
+        titleModServices = null;
         nativePlayerMenuActive = false;
         storyPlayerMenuRequest = null;
-        playerMenu?.Close();
+        if (playerMenu is not null)
+        {
+            playerMenu.SoundRequested -= PlayPlayerMenuSound;
+            playerMenu.Close();
+            playerMenu.DisconnectMods();
+        }
+        menuModServices = null;
         playerMenu = null;
         storyPartyMenuRequest = null;
         guestPlayerMenu?.Close();
@@ -573,5 +602,6 @@ internal sealed partial class Ff7Scene
         }
         menuPortraits.Clear();
         nativePortraitCanvas = null;
+        nativePortraitResources = null;
     }
 }

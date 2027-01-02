@@ -814,7 +814,7 @@ public sealed partial class MenuController
                 if (!hasControlAbove)
                 {
                     float center = origin.Bounds.X + origin.Bounds.Width / 2;
-                    UiElement nearest = guardians.MinBy(element => Math.Abs(element.Bounds.X + element.Bounds.Width / 2 - center))!;
+                    UiElement nearest = guardians.Where(element => element.Bounds.Bottom >= guardianBottom - 1).MinBy(element => Math.Abs(element.Bounds.X + element.Bounds.Width / 2 - center))!;
                     view.Focus(nearest);
                     return;
                 }

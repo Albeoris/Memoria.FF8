@@ -21,7 +21,7 @@ public static class Ff7BattleBeatRushEffect
         return state with { Primary = Ff7BattlePrimaryEffects.ScheduleBeatRush(new(), 0, targetMask) };
     }
 
-    internal static Ff7BattleBeatRushState CreateState(ushort targetMask)
+    public static Ff7BattleBeatRushState CreateState(ushort targetMask)
     {
         if (targetMask == 0 || (targetMask & ~0x03F7) != 0 || (targetMask & (targetMask - 1)) != 0)
         {

@@ -1,5 +1,7 @@
 # Native gameplay and startup rules
 
+See [Combat formulas and named damage types](combat-formulas.md), [Duel and Boost](duel-and-boost.md) and [Barrier charges](battle-barrier-charges.md) for additional battle rules.
+
 A native package can provide `gameplay/rules.json` beside its root `mod.json`. These rules work on the engine's Classic and Remastered paths. For the descriptor format, see [Define a status override](behaviors.md#define-a-status-override).
 
 ```json
@@ -138,7 +140,7 @@ A native package can add `gameplay/battle-draw.json`. Use `schemaVersion` 1 and 
 | Rule | Values and scope |
 |---|---|
 | `quantity` | `numerator` 1–16 and `divisor` 1–256 scale the signed native battle Draw input, truncating toward zero. `maximum` is 1–100. `subtractSlotResistance` enables subtraction of the enemy Draw slot's resistance after division. With subtraction enabled, optional `subtractSlotResistanceBeforeDivision: true` moves the subtraction to the signed input before scaling. It defaults to `false`. The selected spell's Draw resistance always applies. Optional `assignedGuardianForce` (0–15) adds `assignedGuardianForceBonus` (−100 to 100) to the input when that GF is assigned. |
-| `cast` | The Draw Cast scale factor is the consumed random byte AND `randomMask` (0–255), plus `randomBias` (0–255). Apply that factor to signed damage or healing and divide by `divisor` (1–256). |
+| `cast` | Multiply signed Draw Cast damage or healing by `(byte & randomMask) + randomBias`, then divide by `divisor` (1–256), truncating toward zero. Mask and bias each range from 0 to 255. By default the scale consumes one random byte even with a zero mask. Setting `consumeRandom` to false requires a zero mask and skips this draw. |
 | `capStatJunctionStockAtLevel` | Limits projected stock for HP, Strength, Vitality, Magic, Spirit, Speed and Luck to the character’s level. A full-stock threshold is applied before the level limit. The direct Hit, Evasion, elemental and status bonuses use their normal quantities. Evasion still inherits part of Speed. |
 | `junctionFullStockAt` | A threshold from 1–100. Junction stats read the full-strength projection at or above this threshold. Actual stock is retained. |
 | `requireBattleMagicForSpell` | Require the caster's nonzero battle Magic to meet the stocked spell's kernel Draw resistance. |
@@ -149,9 +151,12 @@ A native package can add `gameplay/battle-draw.json`. Use `schemaVersion` 1 and 
 {
   "schemaVersion": 1,
   "quantity": { "numerator": 1, "divisor": 4, "maximum": 16, "subtractSlotResistance": true },
+  "cast": { "randomMask": 0, "randomBias": 138, "divisor": 150, "consumeRandom": false },
   "junctionFullStockAt": 95
 }
 ```
+
+This example applies a fixed 138/150 scale after the spell formula. Draw quantity, the spell’s own [damage variance](native-action-and-table-rules.md), and casts from stock retain their usual rolls. The same scale applies to previews and guest Draw Cast contacts. A battle retains its selected rule on resume. Exact-profile adapters that omit the scale roll declare `native-battle-draw-fixed-roll-v1` alongside `native-battle-draw-v1`.
 
 ## Battle status and clock timing
 
@@ -314,6 +319,45 @@ The CSV accepts these semicolon-separated rows. Comments begin with `#`.
 - `chance;<parameter>;<percent>` accepts `gate`, `base`, `hp`, `crisis`, `min`, and `max`. The defaults are 50, 5, 35, 5, 2, and 60, respectively. If the file contains no chance rows, the game uses the existing Devour chance.
 - `learn;<item ID>;<quantity>` sets the number of copies consumed from a single stack to learn the item’s Blue Magic. Other learning items consume one.
 - `text;<message>` sets the insufficient-stock message. Include `{n}`, `{have}`, and `{item}` for the required quantity, the selected stack's quantity, and the installed item name.
+
+### Conditional Limit menus, teaching and selectable spell levels
+
+Schema version 2 uses the same descriptor and mount. Select each operation independently. A menu-only package can supply just `schemaVersion` and `limitMenu`, without a CSV. Teaching, level costs and reward changes use a verified table. For example, the following properties in the descriptor configure an actor's Blue Magic menu, successful Devour learning and an item cost per spell level.
+
+```json
+{
+  "schemaVersion": 2,
+  "sourcePath": "gameplay/limits.csv",
+  "sourceSha256": "<SHA-256 of limits.csv>",
+  "limitMenu": {
+    "actorModel": 3,
+    "branches": [
+      { "command": 15, "condition": "learned" },
+      { "command": 7 }
+    ]
+  },
+  "teachingActorModel": 3,
+  "levels": { "actorModel": 3, "maximum": 3 }
+}
+```
+
+Actor model IDs run from 0 to 10. A menu applies to an actor who already has the Blue Magic Limit family. Provide one to four distinct branches. Command 15 opens learned spells. Other branches use the selected kernel's section 10 actions (7, 23–27 or 29–34) and ordinary targeting restrictions. Conditions are `always` (default), `learned` (at least one known Blue Magic spell) or `unlearned` (none). Unavailable branches remain visible and the first available branch starts selected. All branches use the same Limit opportunity.
+
+```text
+teach;22;4
+learned;Learned {spell}
+scan;Magic
+ammo;4;130
+overload;{L1}/{R1} Level {n}
+overloadcolor;3;FF5038;FFD8C8
+```
+
+- `teach;<enemy model>;<spell>` uses the enemy model ID (0–239) and Blue Magic spell ID (0–15). Successful Devour by the configured actor learns the spell once. The actor can use it from the next turn. `learned` appends a message with the installed spell name and `scan` adds a type label of up to 20 encoded characters to matching enemies. The victory-only item reward is independent of learning.
+- `ammo;<spell>;<item>` maps a spell to an inventory item (1–254). Opening the list resets the requested level to zero. Rotate left and right adjust it to a maximum of 1–3 as configured. The cursor clamps the request to stock for the current spell and previews the remaining quantity. At dispatch, the game checks stock again, spends one copy per level and uses the complete kernel parameter row for that level, including power, hit and statuses. Unmapped spells still use crisis level.
+- `overload` labels the selector. It can include `{L1}`, `{R1}`, `{n}`, `{spell}`, `{item}` and `{have}`. `overloadcolor;<level>;<RRGGBB>[;<RRGGBB>]` supplies a solid color or a 600 ms pulse between colors for the label and selected count.
+- `learn;<item>;0` disables learning through the field item. Supply `ammotext;<message>` with `{item}` to explain the item's remaining use.
+
+The first enabled descriptor in catalog order supplies the complete rule set. Duplicate or malformed CSV rows fail preparation. A running battle retains the accepted settings and selected rows across save and restore. Omitted version 2 operations keep the corresponding installed behavior.
 
 
 ### Healing statistics

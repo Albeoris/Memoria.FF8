@@ -36,7 +36,9 @@ Modern ZIPs serve both Memoria and RecompLauncher and contain `recomplauncher.js
 
 For catalog publication, use the modern archive names as exact asset patterns. To check a local build in RecompLauncher, extract the archive and select its root in Settings → Developers → Add a build. [Checking your file](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md#checking-your-file)
 
-Use `./Build.ps1 -ArtifactsDirectory /path/to/isolated-build` to place the build graph, native graphics outputs, package staging and archives under another artifact root. Relative paths resolve from the caller's working directory; omitting the option retains the default layout.
+Use `./Build.ps1 -ArtifactsDirectory /path/to/isolated-build` to place the build graph, native graphics outputs, package staging, archive validation and archives under another artifact root. Relative paths resolve from the caller's working directory. Omitting the option retains the default layout.
+
+Allow space for the existing package and archive, the incremental build, the new package and archive, and one extracted copy. The archive checker removes its extraction before the updater test extracts its own copy in the system temporary directory. If a build fails, the script removes its staging directory unless it may contain local mods during package replacement. After a forced termination or a failed rollback, check staging and `package/<RID>.previous-*` for local mods before removing any files.
 
 ### Release size and build times
 
@@ -141,7 +143,7 @@ Linux installations whose existing inventory contains root `createdump` require 
 
 `./tools/packaging/tests/MacSigning.Tests.ps1` requires macOS and exercises a real SDK apphost: signed CLR startup, inventory/archive roundtrip, launcher and nested-code tampering, resource/Info.plist tampering, missing or damaged signatures, outer re-signing and signed-version immutability. CI runs it on both Mac architectures before packaging. Other hosts report an explicit skip. The [distribution contract](cross-platform.md#distribution-layouts-and-prerequisites) describes the schema 3 canonical launcher hash and final-version receipts.
 
-The optional `-Test` switch adds Remastered, launcher, selected App, UI, field pose/render interpolation and the entire Runtime.Tests project. The App selection includes portable actor sampling regressions and the optional installed-resource opening presentation check at 30 and 60 FPS. Runtime.Tests includes battle-effect tests, so this switch is a broad test run rather than the default check for a focused change. Run focused tests separately when only part of that selection is relevant or authorized. It does not run every optional integration or gameplay acceptance check.
+The optional `-Test` switch adds Remastered, launcher, selected App, UI, field pose/render interpolation, enemy AI reachability and compatibility cache checks, and the entire Runtime.Tests project. The App selection includes portable actor sampling regressions and the optional installed-resource opening presentation check at 30 and 60 FPS. Runtime.Tests includes battle-effect tests, so this switch is a broad test run rather than the default check for a focused change. Run focused tests separately when only part of that selection is relevant or authorized. It does not run every optional integration or gameplay acceptance check.
 
 Use `./Build.ps1 -TestPortable` to build and validate a distribution and run the selected portable tests from the same graph. It builds the release payload, distribution checkers and portable test executables. The Steam achievement backend cases run in Platform.Tests. Use the complete Native solution when you need compile coverage for additional tools and tests.
 

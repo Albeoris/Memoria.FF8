@@ -41,12 +41,25 @@ public static class NativeBattleGuardianForceRules
 
     public static void ApplyAffinity(BattleNativeAction action, ushort[] compatibility, IEnumerable<int> acquired)
     {
-        int offset = action.KernelSection == 1 ? 42 : action.KernelSection == 2 ? 112 : throw new InvalidDataException("GF affinity source differs from the original spell/GF invocation owner.");
-        if (action.RawRecord.Length < offset + 16 || compatibility.Length != 16)
+        if (action.Command == 254 && action.SummonEffect is not null)
         {
-            throw new NotSupportedException("GF affinity requires its saved compatibility WORDs and original sixteen source bytes.");
+            int owner = action.ActionId - 64;
+            if (owner >= compatibility.Length)
+            {
+                throw new InvalidDataException("A summoned GF requires its own affinity slot.");
+            }
+            if (acquired.Contains(owner))
+            {
+                compatibility[owner] = (ushort)Math.Clamp(compatibility[owner] - (action.SummonAffinity ?? 100), 1000, 6000);
+            }
+            return;
         }
-        foreach (int id in acquired)
+        int offset = action.KernelSection == 1 ? 42 : action.KernelSection == 2 ? 112 : throw new InvalidDataException("GF affinity source differs from the original spell/GF invocation owner.");
+        if (action.RawRecord.Length < offset + 16 || compatibility.Length is < 16 or > NativeCharacterVitals.MaximumGuardianForceCount)
+        {
+            throw new NotSupportedException("GF affinity requires its saved compatibility values and original sixteen source bytes.");
+        }
+        foreach (int id in acquired.Where(id => id < 16))
         {
             ushort updated = unchecked((ushort)(compatibility[id] + action.RawRecord[offset + id] - 100));
             compatibility[id] = Math.Clamp(updated, (ushort)1000, (ushort)6000);
@@ -58,26 +71,60 @@ public sealed partial class BattleSession
 {
     private readonly Dictionary<int, BattleGuardianForceVital> guardianForces = [];
     private readonly Dictionary<string, BattleGuardianForceCast> guardianForceCasts = new(StringComparer.Ordinal);
-    private ushort summonedGuardianForceMask;
+    private uint summonedGuardianForceMask;
     private BattleNativeAction? nativeAffinityAction;
     public IReadOnlyList<BattleGuardianForceVital> GuardianForces => guardianForces.Values.OrderBy(gf => gf.Id).ToArray();
     public IReadOnlyList<BattleGuardianForceCast> GuardianForceCasts => guardianForceCasts.Values.ToArray();
+    public BattleGuardianForceCast? GetGuardianForceCast(string actorId) => guardianForceCasts.GetValueOrDefault(actorId);
 
     public bool HasUsedGuardianForceSummon(int guardianForceId)
     {
-        return (uint)guardianForceId < 16 && (summonedGuardianForceMask & 1 << guardianForceId) != 0;
+        return (uint)guardianForceId < NativeCharacterVitals.MaximumGuardianForceCount && (summonedGuardianForceMask & 1u << guardianForceId) != 0;
+    }
+
+    private int? LimitedGuardian(GuardianAutoSummon kind)
+    {
+        return definition.MagicVitals?.GetAutomaticGuardianId(kind) is int id && definition.MagicVitals.GetGuardianDefinition(id)?.OncePerBattle == true ? id : null;
+    }
+
+    private bool IsLimitedGuardianReserved(int id)
+    {
+        if (definition.MagicVitals?.GetGuardianDefinition(id) is not { OncePerBattle: true, AutoSummon: not GuardianAutoSummon.None } guardian)
+        {
+            return false;
+        }
+        bool Reserved(BattleNativePlayerReaction? reaction, BattleNativeAction? native)
+        {
+            return reaction == BattleNativePlayerReaction.PhoenixRevival && guardian.AutoSummon == GuardianAutoSummon.Phoenix ||
+                reaction == BattleNativePlayerReaction.AutomaticGuardian && GuardianBattleRules.AutomaticKind(native) == guardian.AutoSummon;
+        }
+        return actions.Any(command => Reserved(command.NativePlayerReaction, command.NativeAction)) ||
+            ActiveAction is { } active && Reserved(active.NativePlayerReaction, active.NativeAction);
     }
 
     private void RegisterGuardianForceSummon(BattleCombatant actor, BattleActionPresentation command)
     {
-        if (definition.GuardianForceOncePerBattle && actor.IsPlayer && command is { Ability: BattleAbility.GuardianForce, GuardianFormInvocation: null, NativeQueuedCommand: 254 })
+        if (!actor.IsPlayer)
         {
-            if (HasUsedGuardianForceSummon(command.ActionId) || guardianForces.GetValueOrDefault(command.ActionId) is not { Acquired: true })
-            {
-                throw new InvalidDataException("A completed GF summon requires its unused, acquired battle owner.");
-            }
-            summonedGuardianForceMask |= checked((ushort)(1 << command.ActionId));
+            return;
         }
+        int? owner = command switch
+        {
+            { Ability: BattleAbility.GuardianForce, GuardianFormInvocation: null, NativeQueuedCommand: 254 }
+                when definition.GuardianForceOncePerBattle || definition.MagicVitals?.GetGuardianDefinition(command.ActionId)?.OncePerBattle == true => command.ActionId,
+            { NativePlayerReaction: BattleNativePlayerReaction.PhoenixRevival } => LimitedGuardian(GuardianAutoSummon.Phoenix),
+            { NativePlayerReaction: BattleNativePlayerReaction.AutomaticGuardian } => LimitedGuardian(GuardianBattleRules.AutomaticKind(command.NativeAction)),
+            _ => null
+        };
+        if (owner is not int id)
+        {
+            return;
+        }
+        if (HasUsedGuardianForceSummon(id) || command.Ability == BattleAbility.GuardianForce && guardianForces.GetValueOrDefault(id) is not { Acquired: true })
+        {
+            throw new InvalidDataException("A completed GF summon requires its unused battle owner.");
+        }
+        summonedGuardianForceMask |= 1u << id;
     }
 
     // Native automatic support uses this broader guard independently of player command admission.
@@ -87,8 +134,8 @@ public sealed partial class BattleSession
 
     private bool IsGuardianForceAvailableForSummon(int guardianForceId)
     {
-        return guardianForces.GetValueOrDefault(guardianForceId) is { Acquired: true, HitPoints: > 0 } &&
-            !HasUsedGuardianForceSummon(guardianForceId) &&
+        return definition.MagicVitals?.IsGuardianRemoved(guardianForceId) != true && guardianForces.GetValueOrDefault(guardianForceId) is { Acquired: true, HitPoints: > 0 } &&
+            !HasUsedGuardianForceSummon(guardianForceId) && !IsLimitedGuardianReserved(guardianForceId) &&
             guardianForms?.Values.Any(form => form.GuardianForceId == guardianForceId) != true &&
             !guardianForceCasts.Values.Any(cast => cast.Command.ActionId == guardianForceId) &&
             !actions.Any(command => command.Ability == BattleAbility.GuardianForce && command.ActionId == guardianForceId) &&
@@ -109,7 +156,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidOperationException("Summoning requires a living GF available to the caster.");
         }
-        IReadOnlyList<ushort> compatibility = actor.GuardianForceCompatibility is { Count: 16 } bank ? bank : throw new NotSupportedException("Native GF charge requires all sixteen saved character compatibility WORDs.");
+        IReadOnlyList<ushort> compatibility = actor.GuardianForceCompatibility is { Count: >= 16 and <= NativeCharacterVitals.MaximumGuardianForceCount } bank && gf.Id < bank.Count ? bank : throw new NotSupportedException("GF charge requires the caster's saved compatibility with this Guardian Force.");
         byte speed = definition.NativeBattleSpeed ?? throw new NotSupportedException("Native GF charge requires the saved battle speed BYTE.");
         //48D200 stores the compatibility/speed product as a WORD;4842B0 decrements it by2,3or1.
         ushort ticks = NativeBattleGuardianForceRules.ChargeTicks(speed, compatibility[gf.Id], definition.StatusTimingPolicy?.Summon);
@@ -192,7 +239,11 @@ public sealed partial class BattleSession
             return;
         }
         byte percentage;
-        if (command.Ability == BattleAbility.Item && command.IndependentGuardian?.Action is { AttackType: 24 } && definition.Tuning.UseSummonItemPowerForGuardianRecovery)
+        if (command.Ability == BattleAbility.GuardianForce)
+        {
+            percentage = (byte)Math.Clamp(FindAction(BattleAbility.GuardianForce, command.ActionId).Level, 1, 100);
+        }
+        else if (command.Ability == BattleAbility.Item && command.IndependentGuardian?.Action is { AttackType: 24 } && definition.Tuning.UseSummonItemPowerForGuardianRecovery)
         {
             percentage = FindInstalledNativeAction(4, checked((ushort)command.ActionId)).Power;
         }
@@ -214,7 +265,7 @@ public sealed partial class BattleSession
 
     private void CompleteGuardianForceAffinity(BattleCombatant actor, BattleActionPresentation command)
     {
-        if (command.GuardianFormInvocation is { Mode: GuardianFormInvocationMode.FinisherWithoutEntry } || !actor.IsPlayer || !guardianForces.Values.Any(gf => gf.Acquired))
+        if (command.GuardianFormInvocation is { Mode: GuardianFormInvocationMode.FinisherWithoutEntry } || actor.MagicPoints is not null || !actor.IsPlayer || !guardianForces.Values.Any(gf => gf.Acquired))
         {
             return;
         }
@@ -223,9 +274,9 @@ public sealed partial class BattleSession
         {
             return;
         }
-        if (actor.MutableGuardianForceCompatibility is not { Length: 16 } compatibility)
+        if (actor.MutableGuardianForceCompatibility is not { Length: >= 16 and <= NativeCharacterVitals.MaximumGuardianForceCount } compatibility)
         {
-            throw new NotSupportedException("GF affinity requires its saved compatibility WORDs and original sixteen source bytes.");
+            throw new NotSupportedException("GF affinity requires its saved compatibility values and original sixteen source bytes.");
         }
         NativeBattleGuardianForceRules.ApplyAffinity(action, compatibility, guardianForces.Values.Where(gf => gf.Acquired).Select(gf => gf.Id));
     }
@@ -235,7 +286,7 @@ public sealed partial class BattleSession
         RestoreGuardianForces(saved.GuardianForces, saved.GuardianForceCasts, saved.SummonedGuardianForceMask, saved.NativeScriptState, saved.Outcome);
     }
 
-    private void RestoreGuardianForces(IReadOnlyList<BattleGuardianForceVital>? savedForces, IReadOnlyList<BattleGuardianForceCast>? savedCasts, ushort summonedMask, NativeBattleScriptState script, BattleOutcome outcome)
+    private void RestoreGuardianForces(IReadOnlyList<BattleGuardianForceVital>? savedForces, IReadOnlyList<BattleGuardianForceCast>? savedCasts, uint summonedMask, NativeBattleScriptState script, BattleOutcome outcome)
     {
         if (savedForces is null || savedCasts is null || !savedForces.Select(gf => gf.Id).Order().SequenceEqual(definition.GuardianForces.Select(gf => gf.Id).Order()))
         {
@@ -252,8 +303,14 @@ public sealed partial class BattleSession
             }
         }
         summonedGuardianForceMask = summonedMask;
-        int acquiredMask = guardianForces.Values.Where(gf => gf.Acquired).Aggregate(0, (mask, gf) => mask | 1 << gf.Id);
-        if (!definition.GuardianForceOncePerBattle && summonedGuardianForceMask != 0 || (summonedGuardianForceMask & ~acquiredMask) != 0)
+        uint allowedMask = guardianForces.Values.Where(gf => gf.Acquired && (definition.GuardianForceOncePerBattle || definition.MagicVitals?.GetGuardianDefinition(gf.Id)?.OncePerBattle == true))
+            .Aggregate(0u, (mask, gf) => mask | 1u << gf.Id);
+        // Guaranteed recovery can summon Phoenix before acquisition.
+        if (definition.GuaranteesPhoenixRecovery && LimitedGuardian(GuardianAutoSummon.Phoenix) is int phoenix)
+        {
+            allowedMask |= 1u << phoenix;
+        }
+        if ((summonedGuardianForceMask & ~allowedMask) != 0)
         {
             throw new InvalidDataException("Saved GF summon history differs from the battle policy or acquired GF owners.");
         }

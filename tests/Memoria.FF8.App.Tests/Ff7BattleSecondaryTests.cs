@@ -38,7 +38,16 @@ public sealed class Ff7BattleSecondaryTests
             state = Ff7BattleSecondaryEffects.ScheduleSound(state, (ushort)index, 0);
         }
         state = Ff7BattleSecondaryEffects.ScheduleGun(state, 0, -1, 0, 0, 0x81);
-        Assert.Throws<InvalidOperationException>(() => Ff7BattleSecondaryEffects.Advance(state, Point, _ => default, Next));
+        Assert.Throws<InvalidOperationException>(() => Ff7BattleSecondaryEffects.ScheduleSound(state, 123, 0));
+        state = Ff7BattleSecondaryEffects.Advance(state, Point, _ => default, Next);
+        Assert.Equal(59, state.SoundIds.Count);
+        Assert.Empty(state.Muzzles);
+        Assert.Empty(state.Sparks);
+        Assert.Equal(1, randomCalls);
+        Assert.All(state.Slots.Take(59), Assert.Null);
+        Assert.IsType<Ff7BattleGunEmitter>(state.Slots[^1]);
+        state = Ff7BattleSecondaryEffects.Advance(state, Point, _ => default, Next);
+        Assert.False(state.HasCallbacks);
 
         int Next() => ++randomCalls;
         static Vector3 Point(int actor, int bone, Vector3 point) => point + new Vector3(100, -500, 200);
@@ -154,6 +163,21 @@ public sealed class Ff7BattleSecondaryTests
         Ff7BattleRenderer renderer = new(battle, formation.LocationId, magic, Ff7BattleCureResources.Load(installation), Ff7BattleGrenadeResources.Load(installation));
         renderer.Render(gpu, 320, 240, new(scene.Cameras[0], []));
         Color[] baseline = GpuTestDevice.Read(gpu.Target);
+        Color[] square = DrawDust(4096);
+        Color[] stretched = DrawDust(8192);
+        Assert.False(square.SequenceEqual(baseline));
+        Assert.False(stretched.SequenceEqual(baseline));
+        Assert.False(square.SequenceEqual(stretched));
+
+        Color[] DrawDust(int scaleY)
+        {
+            Vector3 point = scene.Enemies[0].Placement.Position + new Vector3(0, -500, 0);
+            Ff7BattleBraverPoint center = new((short)point.X, (short)point.Y, (short)point.Z);
+            Ff7BattleSecondaryState dust = new() { Dust = [new(center, 3, 4096, scaleY)], DrawOrder = [new(Ff7BattleSecondaryDrawKind.Dust, 0)] };
+            renderer.Render(gpu, 320, 240, new(scene.Cameras[0], []) { SecondaryEffects = dust });
+            return GpuTestDevice.Read(gpu.Target);
+        }
+
         Ff7BattleSecondaryState state = Ff7BattleSecondaryEffects.ScheduleGun(new(), 0, -1, 500, 0, 4);
         int random = 1;
         int changedFrames = 0;

@@ -281,6 +281,7 @@ public sealed partial class BattleSession
         actor.NativeReturnDamage = 0;
         actor.NativeRemainingHits = 0;
         actor.ResetNativeStatusAllocation();
+        ApplyGuardianStatusProtection(actor);
         ResetNativeDrawAllocation(actor);
         actor.CurrentHp = actor.MaximumHp;
         actor.Atb = 0;
@@ -449,6 +450,7 @@ public sealed partial class BattleSession
         {
             BattleCombatant actor = byId[allocation.Id];
             combatants.Remove(actor);
+            taunts.Remove(actor.Id);
             enemies.Remove(actor);
             byId.Remove(allocation.Id);
         }

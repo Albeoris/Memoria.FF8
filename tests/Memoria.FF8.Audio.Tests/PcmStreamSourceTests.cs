@@ -26,6 +26,21 @@ public sealed class PcmStreamSourceTests
     }
 
     [Fact]
+    public async Task RelativeSpeedInterpolatesStereoAndCapturesTheDecodedSourceCursor()
+    {
+        using var source = await PcmStreamSource.CreateAtFrameAsync(new SyntheticStream(Frames(7)), 1, TestContext.Current.CancellationToken, relativeSpeed: 1.5);
+        foreach (double value in new[] { 2, 3.5, 5, 6.5 })
+        {
+            source.RenderFrame(out double left, out double right);
+            Assert.Equal(value, left);
+            Assert.Equal(-value, right);
+        }
+        Assert.True(source.IsCompleted);
+        Assert.Equal(7, source.PositionFrames);
+        Assert.Equal(4, source.PositionBeforeQueuedFrames(2));
+    }
+
+    [Fact]
     public async Task PartialReadsPreserveStereoAlignmentAndOffset()
     {
         using var stream = new SyntheticStream(Frames(8), maximumRead: 3);

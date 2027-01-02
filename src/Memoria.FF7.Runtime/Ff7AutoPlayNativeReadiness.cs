@@ -32,9 +32,28 @@ internal sealed class Ff7AutoPlayNativeReadiness
         return work.Count != 0 && ObserveWork(generation, $"{navigationKey}:autonomous-fade", vm, process, work, includeCamera: true);
     }
 
-    internal static bool HasOwnedDialogueWait(FieldVmSnapshot vm, Ff7FieldProcess process)
+    internal bool ShouldWaitForDialogueClose(long generation, FieldVmSnapshot vm, Ff7FieldProcess process, ReadOnlySpan<byte> script)
     {
-        return (vm.PendingRequests ?? []).Any(request => ReadOwnedDialogue(vm, process, request) is not null);
+        foreach (FieldHostRequest request in vm.PendingRequests ?? [])
+        {
+            if (ReadOwnedDialogue(vm, process, request) is not { } dialogue)
+            {
+                continue;
+            }
+
+            // A standing display can coexist with unrelated workers. A running WAIT
+            // followed by WCLSW or WCLSE for this window proves a timed release.
+            for (int entity = 0; entity < vm.Entities.Length; entity++)
+            {
+                FieldEntitySnapshot worker = vm.Entities[entity];
+                int pc = worker.ProgramCounter;
+                if (IsCountingDown(worker, script) && script[(pc + 3)..] is [0x2E or 0x54, var window, ..] && window == dialogue.Window)
+                {
+                    return ObserveWork(generation, $"dialogue:{request.Id}:{entity}:{pc}", vm, process, [entity]);
+                }
+            }
+        }
+        return false;
     }
 
     internal static bool HasAdvancingDialoguePresentation(FieldVmSnapshot vm, Ff7FieldProcess process)
@@ -212,7 +231,7 @@ internal sealed class Ff7AutoPlayNativeReadiness
                 continue;
             }
             int childPc = child.ProgramCounter;
-            bool finite = child.WaitCounter > 0 && childPc + 2 < script.Length && script[childPc] == 0x24;
+            bool finite = IsCountingDown(child, script);
             FieldHostRequest? request = (vm.PendingRequests ?? []).FirstOrDefault(request => request.Entity == childId && request.Priority == priority && request.ProgramCounter == childPc);
             if (request is not null && child.ModelBound && process.Actors.SingleOrDefault(actor => actor.EntityBound && actor.Entity == childId) is { } actor)
             {
@@ -621,7 +640,7 @@ internal sealed class Ff7AutoPlayNativeReadiness
         {
             FieldEntitySnapshot target = vm.Entities[targetId];
             int currentPc = target.ProgramCounter;
-            bool finiteWait = target.WaitCounter > 0 && currentPc >= 0 && currentPc + 2 < script.Length && script[currentPc] == 0x24;
+            bool finiteWait = IsCountingDown(target, script);
             bool admitted = HasAdmittedContinuation(target, script);
             if (!admitted && admittedSetupOnly && finiteWait && target.Priority == 7 && process.Movie is { Playing: false, Completed: true } && analyzeTransfer?.Invoke(targetId, currentPc) is { DestinationFields.Length: 1 } transfer)
             {
@@ -713,6 +732,12 @@ internal sealed class Ff7AutoPlayNativeReadiness
             repeatedObservations++;
         }
         return repeatedObservations < RepeatedObservationLimit && totalObservations < ObservationLimit;
+    }
+
+    private static bool IsCountingDown(FieldEntitySnapshot worker, ReadOnlySpan<byte> script)
+    {
+        int pc = worker.ProgramCounter;
+        return worker.WaitCounter > 0 && pc >= 0 && pc <= script.Length - 3 && script[pc] == 0x24;
     }
 
     private static bool HasAdmittedContinuation(FieldEntitySnapshot owner, ReadOnlySpan<byte> script, bool allowReturn = false)

@@ -34,7 +34,9 @@ public static class FieldText
 {
     private static readonly Encoding Roman = CodePagesEncodingProvider.Instance.GetEncoding(10000) ?? throw new InvalidOperationException("Mac Roman encoding is unavailable.");
 
-    public static IReadOnlyList<FieldTextToken> Read(ReadOnlySpan<byte> source, bool japanese = false)
+    public static IReadOnlyList<FieldTextToken> Read(ReadOnlySpan<byte> source, bool japanese = false) => Read(source, japanese, false);
+
+    internal static IReadOnlyList<FieldTextToken> Read(ReadOnlySpan<byte> source, bool japanese, bool allowUnassignedGlyphs)
     {
         BinaryCursor cursor = new(source);
         List<FieldTextToken> tokens = new();
@@ -50,12 +52,18 @@ public static class FieldText
             {
                 int bank = code < 0xFA ? 0 : code - 0xF9;
                 byte glyph = bank == 0 ? code : cursor.U8();
-                tokens.Add(new FieldTextToken(FieldTextTokenKind.Glyph, offset, glyph, 0, 0, DecodeJapaneseGlyph(bank, glyph).ToString()) { GlyphBank = bank });
+                string letter = allowUnassignedGlyphs && !Ff7JapaneseGlyphs.IsAssigned(bank, glyph) ? "\uFFFD" : DecodeJapaneseGlyph(bank, glyph).ToString();
+                tokens.Add(new FieldTextToken(FieldTextTokenKind.Glyph, offset, glyph, 0, 0, letter) { GlyphBank = bank });
                 continue;
             }
             if (!japanese && code < 0xE0)
             {
                 tokens.Add(new FieldTextToken(FieldTextTokenKind.Glyph, offset, code, 0, 0, DecodeEnglishGlyph(code)));
+                continue;
+            }
+            if (allowUnassignedGlyphs && code is 0xE5 or 0xE9)
+            {
+                tokens.Add(new FieldTextToken(FieldTextTokenKind.Glyph, offset, code, 0, 0, "\uFFFD"));
                 continue;
             }
             FieldTextToken token;

@@ -30,7 +30,7 @@ public static class Ff7BattleBraverEffect
         return state with { Primary = Ff7BattlePrimaryEffects.ScheduleBraver(new(), 0, targetMask) };
     }
 
-    internal static Ff7BattleBraverState CreateState(ushort targetMask)
+    public static Ff7BattleBraverState CreateState(ushort targetMask)
     {
         if (targetMask == 0 || (targetMask & ~0x03F7) != 0 || (targetMask & (targetMask - 1)) != 0)
         {

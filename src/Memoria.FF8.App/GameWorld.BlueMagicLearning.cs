@@ -11,7 +11,7 @@ internal sealed partial class GameWorld
     private string? ReadBlueMagicLearningStockMessage(PlayerAction action)
     {
         NativeDevourRules? rules = assets.ReadNativeDevourRules();
-        if (rules is null || !rules.BlueMagicLearningCosts.TryGetValue(action.Value, out byte required) || required <= 1 ||
+        if (rules is null || !rules.BlueMagicLearningCosts.TryGetValue(action.Value, out byte required) || required == 1 ||
             session.State.Economy is not { } economy || FieldItemCatalog.FieldItem(action.Value)?.CanLearnBlueMagic(session.State.LimitProgress) != true ||
             session.State.CharacterVitals is not { DreamEnabled: false } vitals || action.Quantity is not int row || (uint)row >= (uint)vitals.Records.Length ||
             vitals.Records[row].CharacterId != 3 || (vitals.Records[row].MemberFlags & 1) == 0)
@@ -20,6 +20,11 @@ internal sealed partial class GameWorld
         }
         int slot = NativeFieldItem.BlueMagicStockSlot(economy, action.Value, action.NativeItemSlot);
         int available = slot < 0 ? 0 : economy.Items[slot].Count;
+        if (required == 0)
+        {
+            string item = FieldItemCatalog.ItemName(action.Value) ?? $"Item {action.Value}";
+            return rules.DisabledLearningText!.Replace("{item}", item, StringComparison.Ordinal);
+        }
         if (available >= required)
         {
             return null;

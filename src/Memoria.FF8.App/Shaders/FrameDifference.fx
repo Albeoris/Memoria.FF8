@@ -3,6 +3,7 @@ float2 ViewportOrigin;
 float4 CentreBounds;
 float2 CentreDestinationSize;
 float4 CentreNativeViewport;
+float2 CentreOutput;
 Texture2D CurrentTexture : register(t0);
 Texture2D PreviousTexture : register(t1);
 sampler CurrentSampler : register(s0) = sampler_state
@@ -52,7 +53,23 @@ float4 SampleCentreCapture(uint2 destination)
 
 float4 CentreCapturePixel(float4 position : SV_POSITION) : SV_TARGET0
 {
-    return SampleCentreCapture((uint2)position.xy);
+    uint2 pixel = (uint2)position.xy;
+    if (CentreOutput.y != 0)
+    {
+        pixel.y = (uint)CentreDestinationSize.y - 1 - pixel.y;
+    }
+    float4 color = SampleCentreCapture(pixel);
+    if (CentreOutput.x == 2)
+    {
+        // Truncate to 5:6:5, then replicate high bits into the vacant low bits.
+        uint3 rgb = (uint3)round(color.rgb * 255);
+        color.rgb = ((rgb & uint3(248, 252, 248)) | (rgb >> uint3(5, 6, 5))) / 255.0;
+    }
+    if (CentreOutput.x != 0)
+    {
+        color.a = 1;
+    }
+    return color;
 }
 
 float4 NativePcCapturePixel(float4 position : SV_POSITION) : SV_TARGET0

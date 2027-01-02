@@ -60,7 +60,7 @@ When settings are supplied as an archive sidecar, copy the JSON file to the extr
 
 | Format | Selection contract | Limits |
 | --- | --- | --- |
-| Tonberry | Classic `classic-world-texl`, `classic-world-road-region`, and explicitly supplied `tonberry-classic-page` | Requires original color/page semantics. Generic field tiles, model atlases and battle images are not automatically equivalent. Remastered is incompatible. |
+| Tonberry | Classic `classic-world-texl`, `classic-world-road-region`, and explicitly supplied `tonberry-classic-page` | Requires original color/page semantics. Generic field tiles, model atlases and battle images are not automatically equivalent. The source must advertise a compatible layout on either edition. |
 | Demaster | Classic world TEXL pages and original road regions represented by world page 29 | Compatibility of a package does not make every target compatible. Other families require a source-published compatible layout. |
 | Demaster card artwork | `demaster-card-artwork`: menu card atlases, Triple Triad fronts, back, elements and split backgrounds | Square 256 × 256 source sheets at an integer scale; localized alternatives follow the source language. |
 | Demaster Remastered menu artwork | Portraits in `textures/hires/`, magazine pages `textures/magNN.tex`, localized tutorial pages `textures/magNN.tex_<language>`, and menu icons | Portraits, magazine pages 00–07 and tutorials 10–14 and 17 use 256 × 256 logical atlases. Icons use the active language and original palette. |

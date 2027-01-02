@@ -51,6 +51,24 @@ internal static class NativeBattleAiTests
         Check(masks.GaugeEligible == 0x20, "The battle clock must require enemy script-active and ignore a targetable-only enemy.");
         Check(Ff7BattleAiCallbacks.ProjectMasks(actors, 2) == masks with { KnockedOut = 1, TurnEligible = 0x34 }, "The native special-battle mode must control the high-status knockout projection.");
 
+        Ff7BattleAiActor[] members = [actors[0], actors[1], actors[2], actors[3] with { Statuses = 0x40, PreviousStatuses = 0x800000 }, actors[4] with { PreviousStatuses = 0x800000 }];
+        Ff7BattleAiContext context = new(5, members, masks.Targetable, masks.KnockedOut, masks.ExcludedOpponents);
+        byte[] selectors =
+        [
+            0x12, 0, 0, 0x02, 0xC0, 0x20, 0x90,
+            0x12, 0x10, 0, 0x02, 0xD0, 0x20, 0x90,
+            0x12, 0x70, 0x20, 0x02, 0xE0, 0x20, 0x03, 0x20, 0x42, 0x80, 0x62, 0xFF, 0xFF, 0x7F, 0x44, 0x90,
+            0x60, 0x24, 0x60, 0, 0x92, 0x73
+        ];
+        Ff7BattleRng random = new(new byte[3988], new(new byte[8]));
+        SceneBattleData formation = new(1, [], [], [], null);
+        Ff7BattleAiResult ReadMasks(Ff7BattleAiContext source) => Ff7BattleAi.Run(selectors, source, [], formation, random);
+        Ff7BattleAiResult result = ReadMasks(context);
+        Check(BinaryPrimitives.ReadUInt16LittleEndian(result.LocalMemory) == 5 && BinaryPrimitives.ReadUInt16LittleEndian(result.LocalMemory.AsSpan(2)) == 0x130, "The physical party and enemy masks must include untargetable and knocked-out members regardless of confusion.");
+        Check(result.Commands is [{ TargetMask: 0x20 }] && BinaryPrimitives.ReadUInt16LittleEndian(result.GlobalMemory.AsSpan(0x1C)) == masks.TurnEligible, "Turn eligibility must include a script-active enemy and exclude a dormant peer with the same previous status.");
+        Ff7BattleAiResult retained = ReadMasks(context with { TurnEligibleMask = 0x300 });
+        Check(retained.Commands is [{ TargetMask: 0x100 }] && BinaryPrimitives.ReadUInt16LittleEndian(retained.GlobalMemory.AsSpan(0x1C)) == 0x100, "A callback must intersect the retained turn mask with allocated slots before reading actor operands.");
+
         Ff7BattleAiActor target = actors[3];
         Ff7BattleAiCounterPlan physical = Ff7BattleAiCallbacks.SelectCounter(target, 2, 0x20, 0x20, 0, 0, 1, 0);
         Check(physical.ProcessedMask == 0x21 && physical.Target.LastAttackerMask == 4 && physical.Callbacks.SequenceEqual(new byte[] { 2, 4 }), "A physical counter must run General first and retain physical source slot ownership.");

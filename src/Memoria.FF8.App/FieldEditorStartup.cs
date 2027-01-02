@@ -85,28 +85,51 @@ internal sealed record FieldEditorStartup(string Directory, string PipeName, Fie
         }
     }
 
+    internal static void ValidateExactContinuation(GameState baseline, int? targetField, FieldEditorTestState? test)
+    {
+        if (baseline.Scene == SceneKind.WorldMap)
+        {
+            throw new FieldEditorContinuationException("The selected save now resumes on the world map.");
+        }
+        if (targetField is int field && baseline.FieldId != field)
+        {
+            throw new FieldEditorContinuationException($"The selected save resumes on field {baseline.FieldId}, but the profile targets field {field}.");
+        }
+        if (test is { Party: not null } or { Spawn: not null } or { Story: not null } || test?.Bytes?.Count > 0 || test?.Words?.Count > 0 || test?.Dwords?.Count > 0 || test?.NamedVariables?.Length > 0)
+        {
+            throw new FieldEditorContinuationException("Use a fresh field entry from the selected save to change the party, entrance or variables.");
+        }
+    }
+
+    private static GameState LoadBaseline(string path, LaunchOptions options, GameResourceHost? resources)
+    {
+        GameState baseline;
+        try
+        {
+            baseline = PlayerStateLoader.LoadEditorBaseline(path, options, resources);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or NotSupportedException or JsonException)
+        {
+            throw new FieldEditorSaveException($"Could not load the selected save. {exception.Message}", exception);
+        }
+        if (baseline.Scene is not (SceneKind.Field or SceneKind.WorldMap) || baseline.Battle is not null)
+        {
+            throw new FieldEditorSaveException("Choose a standalone field or world save as the seed for this new entry.");
+        }
+        return baseline;
+    }
+
     internal static GameSession CreateSession(LaunchOptions options, FieldEditorTestState? test, out SceneEventState? startupScene, GameResourceHost? resources = null, bool isAuthoringPreview = false)
     {
         startupScene = null;
         GameSession session;
         if (options.StatePath is { } path)
         {
-            GameState baseline = PlayerStateLoader.LoadEditorBaseline(path, options, resources);
+            GameState baseline = LoadBaseline(path, options, resources);
             if (!options.FieldEditorFreshEntry)
             {
-                if (baseline.Scene is not SceneKind.Field)
-                {
-                    throw new InvalidDataException("Choose a standalone FF8 save in a field, or enter a selected field from this save.");
-                }
-                if (test is { Party: not null } or { Spawn: not null } or { Story: not null } || test?.Bytes?.Count > 0 || test?.Words?.Count > 0 || test?.Dwords?.Count > 0 || test?.NamedVariables?.Length > 0 || options.FieldEditorTargetField is int savedTarget && baseline.FieldId != savedTarget)
-                {
-                    throw new ArgumentException("Use a fresh field entry from the selected save to change the field, party, entrance or variables.");
-                }
+                ValidateExactContinuation(baseline, options.FieldEditorTargetField, test);
                 return new GameSession(baseline);
-            }
-            if (baseline.Scene is not (SceneKind.Field or SceneKind.WorldMap) || baseline.Battle is not null)
-            {
-                throw new InvalidDataException("Choose a standalone field or world save as the seed for this new entry.");
             }
             session = new GameSession(baseline);
             if ((baseline.WorldEventState ?? baseline.EventState ?? baseline.DepartingFieldState) is { } savedField)

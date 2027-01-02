@@ -25,7 +25,6 @@ public sealed partial class Ff7BattleSession
         {
             globals[4] = (byte)Ff7NativeAtb.BattleTypeForLayout(state.Layout);
             BinaryPrimitives.WriteUInt16LittleEndian(globals.AsSpan(0x28), checked((ushort)Formation.FormationId));
-            BinaryPrimitives.WriteUInt16LittleEndian(globals.AsSpan(0x2C), Formation.BattleFlags);
             BinaryPrimitives.WriteUInt32LittleEndian(globals.AsSpan(0x38), initialGil);
         }
         byte[] saveBank = new byte[Ff7BattleAi.NativeSaveBankSize];
@@ -71,7 +70,8 @@ public sealed partial class Ff7BattleSession
             RefreshNativeAiMasks();
         }
         Ff7BattleAiMasks masks = state.AiMasks!.Value;
-        ushort allocated = Ff7BattleAiCallbacks.ProjectMasks(state.Actors.Select(actor => actor.Actor).ToArray(), NativeImprisonedType).Allocated;
+        ushort allocated = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType).Allocated;
+        Ff7BattleAi.WriteMembership(globals, allocated);
         state = state with { WithdrawnMask = state.WithdrawnMask ?? 0 };
         if ((state.WithdrawnMask.GetValueOrDefault() & ~0x3FF) != 0)
         {
@@ -83,9 +83,105 @@ public sealed partial class Ff7BattleSession
         }
     }
 
+    private void InitializeNativeEnemyAi()
+    {
+        foreach (SceneBattleEnemy enemy in Data.Enemies)
+        {
+            InvokeAi(enemy.FormationSlot + 4, 0);
+        }
+
+        // A later initializer can set a status on an earlier enemy. Only subsequent changes count as transitions.
+        foreach (Ff7BattleActorState member in state.Actors)
+        {
+            Ff7BattleAiActor actor = member.Actor;
+            if (actor.Slot >= 4 && actor.PreviousStatuses != actor.Statuses)
+            {
+                Replace(member with { Actor = actor with { PreviousStatuses = actor.Statuses } });
+            }
+        }
+    }
+
     private void RefreshNativeAiMasks()
     {
-        state = state with { AiMasks = Ff7BattleAiCallbacks.ProjectMasks(state.Actors.Select(actor => actor.Actor).ToArray(), NativeImprisonedType) };
+        Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
+        RefreshEnemyRows(masks.Targetable);
+        if (state.AiMasks is { } previous && previous.Allocated != masks.Allocated)
+        {
+            byte[] globals = state.AiGlobalMemory!.ToArray();
+            Ff7BattleAi.WriteMembership(globals, masks.Allocated);
+            state = state with { AiGlobalMemory = globals };
+        }
+        if (state.AiMasks != masks)
+        {
+            state = state with { AiMasks = masks };
+        }
+    }
+
+    private const uint CoveredByFrontRow = 0x800;
+
+    private void RefreshEnemyRows(ushort targetable)
+    {
+        int frontRow = int.MaxValue;
+        for (int index = partyActorCount; index < state.Actors.Length; index++)
+        {
+            Ff7BattleAiActor actor = state.Actors[index].Actor;
+            if ((targetable & 1 << actor.Slot) != 0)
+            {
+                frontRow = Math.Min(frontRow, actor.FormationRow.GetValueOrDefault());
+            }
+        }
+        for (int index = partyActorCount; index < state.Actors.Length; index++)
+        {
+            Ff7BattleActorState member = state.Actors[index];
+            Ff7BattleAiActor actor = member.Actor;
+            if ((targetable & 1 << actor.Slot) == 0)
+            {
+                continue;
+            }
+            uint conditions = actor.Conditions & ~(0x40U | CoveredByFrontRow);
+            int row = actor.FormationRow.GetValueOrDefault();
+            if (row > frontRow)
+            {
+                conditions |= 0x40;
+                ushort columns = Formation.Enemies[actor.Slot - 4].CoverFlags;
+                if (columns != 0 && HasCoveringEnemy(targetable, row, columns))
+                {
+                    conditions |= CoveredByFrontRow;
+                }
+            }
+            if (actor.Conditions != conditions)
+            {
+                state.Actors[index] = member with { Actor = actor with { Conditions = conditions } };
+            }
+        }
+    }
+
+    private bool HasCoveringEnemy(ushort targetable, int row, ushort columns)
+    {
+        for (int index = partyActorCount; index < state.Actors.Length; index++)
+        {
+            Ff7BattleAiActor actor = state.Actors[index].Actor;
+            if ((targetable & 1 << actor.Slot) != 0 && actor.FormationRow < row && (Formation.Enemies[actor.Slot - 4].CoverFlags & columns) != 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsCoveredEnemy(Ff7BattleAiActor actor) => actor.Slot >= 4 && (actor.Conditions & CoveredByFrontRow) != 0;
+
+    private ushort CloseRangeTargets(ushort targetable)
+    {
+        for (int index = partyActorCount; index < state.Actors.Length; index++)
+        {
+            Ff7BattleAiActor actor = state.Actors[index].Actor;
+            if (IsCoveredEnemy(actor))
+            {
+                targetable &= (ushort)~(1 << actor.Slot);
+            }
+        }
+        return targetable;
     }
 
     private void FlushFormationAi()
@@ -102,7 +198,7 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
-            Ff7BattleAiActor[] actors = state.Actors.Select(actor => actor.Actor).ToArray();
+            Ff7BattleAiActor[] actors = ActiveAiActors();
             Ff7BattleAiMasks masks = state.AiMasks!.Value;
             Ff7BattleAiResult result = Ff7BattleAi.Run(Data.FormationScripts[callback].Span, new(3, actors, masks.Targetable, masks.KnockedOut, masks.ExcludedOpponents, callback, QueuePriority: 0, GlobalMemory: state.AiGlobalMemory, SaveBank1: state.AiSaveBank1), state.FormationAiMemory ?? [], Data, random, kernel[1].Data);
             state = state with { FormationAiMemory = result.LocalMemory, AiGlobalMemory = result.GlobalMemory.ToArray() };
@@ -138,7 +234,23 @@ public sealed partial class Ff7BattleSession
         {
             Ff7BattleActorState source = Actor(transfer.SourceSlot);
             Ff7BattleActorState destination = Actor(transfer.DestinationSlot);
-            Replace(destination with { Timers = source.Timers });
+            // A transfer continues existing statuses. Only script changes from this baseline start fresh counters.
+            // Fractional clock accumulators and the ATB gauge belong to the destination slot.
+            state.Actors[ActorIndex(transfer.DestinationSlot)] = destination with
+            {
+                Actor = destination.Actor with { Statuses = source.Actor.Statuses },
+                Timers = source.Timers with
+                {
+                    Remainder = destination.Timers.Remainder,
+                    FixedRemainder = destination.Timers.FixedRemainder,
+                    HitPointRemainder = destination.Timers.HitPointRemainder
+                },
+                ReflectionCount = source.ReflectionCount,
+                AttackModifier = source.AttackModifier,
+                MagicModifier = source.MagicModifier,
+                DefensiveModifier = source.DefensiveModifier,
+                EvasionModifier = source.EvasionModifier
+            };
             Replace(Actor(source.Actor.Slot) with { SuccessorSlot = destination.Actor.Slot, StatusProtection = source.StatusProtection | Ff7NativeBattleActionResolver.Death });
         }
     }
@@ -175,18 +287,9 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleDamageAffinity ResolveNativeEnemyAffinity(int slot, ushort elements)
     {
-        if (elements == ushort.MaxValue)
-        {
-            return Ff7BattleDamageAffinity.Normal;
-        }
-        foreach (SceneEnemyAffinity affinity in Enemy(slot).Affinities)
-        {
-            if (affinity.Type < 16 && (elements & 1 << affinity.Type) != 0 && affinity.Rate is not (2 or 4 or 5 or 6))
-            {
-                throw new NotSupportedException($"FFVII enemy {Enemy(slot).Placement.EnemyId} has unsupported elemental affinity rate {affinity.Rate}.");
-            }
-        }
-        return ReadActorElementAffinity(Actor(slot).Actor, elements);
+        // The script can replace the four ordinary resistance masks during combat.
+        Ff7BattleDamageAffinity innate = Ff7NativeBattleDamage.ResolveEnemyAffinity(Enemy(slot), elements) & (Ff7BattleDamageAffinity.InstantDeath | Ff7BattleDamageAffinity.AlwaysHit);
+        return innate | ReadActorElementAffinity(Actor(slot).Actor, elements);
     }
 
     private static Ff7BattleDamageAffinity ReadActorElementAffinity(Ff7BattleAiActor actor, ushort elements)

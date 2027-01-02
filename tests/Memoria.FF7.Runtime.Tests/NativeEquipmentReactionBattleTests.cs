@@ -45,6 +45,24 @@ internal static class NativeEquipmentReactionBattleTests
         originGuest.Advance(waitForCommand: true);
         Check(originGuest.Capture().Queue.Slots.All(slot => slot?.Command.EquipmentReaction is null), "A guest was given a dormant resident Sneak Attack.");
 
+        Ff7Progress grouped = Equip(31, 49, 23);
+        Ff7BattleSnapshot openingAll = Session(grouped).Capture() with { Intro = new() };
+        openingAll.Random.Indices[openingAll.Random.Stream] = (byte)openingSeed;
+        Ff7BattleSession groupCast = Session(grouped, openingAll);
+        AdvanceUntil(groupCast, battle => battle.Action is { Applied: true, Command.EquipmentReaction: Ff7EquipmentReactionTrigger.BattleStart });
+        Check(groupCast.Action!.Command is { GroupTarget: true, TargetMask: 0x30 } && groupCast.Actors[0].AllUses?[27] == 0, "An empty Sneak Attack mask must use linked All to hit both enemies.");
+        groupCast = Session(grouped, RoundTrip(groupCast.Capture()));
+        AdvanceUntil(groupCast, battle => battle.Action is null);
+        Check(groupCast.Actors[0].Actor.MagicPoints == openingAll.Actors[0].Actor.MagicPoints - Cost(27) && groupCast.Actors[0].AllUses?[27] == 0, "A restored opening group spell must pay once.");
+
+        foreach (byte partner in (ReadOnlySpan<byte>)[49, 75])
+        {
+            long normal = OpeningDamage(partner, turbo: false, quadra: false);
+            long boosted = OpeningDamage(partner, turbo: true, quadra: false);
+            Check(normal > 0 && normal == boosted, $"Sneak Attack must pay the MP Turbo price without applying its damage bonus (materia {partner}, damage {normal} and {boosted}).");
+            OpeningDamage(partner, turbo: true, quadra: true);
+        }
+
         Ff7Progress fatal = Equip(0x20, 0x31);
         Ff7EquipmentReaction final = Ff7NativeBattlePlayerStats.Create(fatal.Characters[0], kernel, modifiers).Reactions.Single();
         Ff7BattleSession knockedOut = OpenEnemyImpact(fatal, 1, battle => battle.Capture().Actors[0].FinalAttackUses is not null);
@@ -56,6 +74,34 @@ internal static class NativeEquipmentReactionBattleTests
         int savedMp = savedDeath.Actors[0].Actor.MagicPoints;
         AdvanceUntil(savedDeath, battle => battle.Outcome != Ff7BattleOutcome.Fighting);
         Check(savedDeath.Actors[0].Actor.MagicPoints == savedMp - Cost(final.Argument) && savedDeath.Capture().Actors[0].FinalAttackUses?.GetValueOrDefault(0) == final.RateOrUses - 1, "Final Attack must still cast once after cold restore, before defeat.");
+
+        Ff7Progress repeated = Equip(32, 49, 35);
+        Ff7BattleSnapshot pending = OpenEnemyImpact(repeated, 1, battle => battle.Actors[0].FinalAttackUses is not null).Capture();
+        for (int index = 1; index < pending.Actors.Length; index++)
+        {
+            Ff7BattleActorState enemy = pending.Actors[index];
+            pending.Actors[index] = enemy with { Actor = enemy.Actor with { HitPoints = 9999, MaxHitPoints = 9999 } };
+        }
+        Ff7BattleSession lastCast = Session(repeated, RoundTrip(pending));
+        int observed = 0;
+        for (int tick = 0; tick < 2400 && lastCast.Outcome == Ff7BattleOutcome.Fighting; tick++)
+        {
+            lastCast.Advance(waitForCommand: true);
+            if (lastCast.Action is { Applied: true, Command: { Priority: 0, QuadraMagic: { } series } } && series.Remaining == 4 - observed)
+            {
+                observed++;
+                if (observed == 2)
+                {
+                    lastCast = Session(repeated, RoundTrip(lastCast.Capture()));
+                }
+            }
+        }
+        Check(observed == 4 && lastCast.Outcome == Ff7BattleOutcome.Defeat, $"A knocked-out caster must complete all four Final Attack contacts before defeat. Observed {observed}.");
+        Check(lastCast.Actors[0].QuadraMagicUses?[27] == 0 && lastCast.Actors[0].FinalAttackUses?[0] == final.RateOrUses - 1 && lastCast.Actors[0].Actor.MagicPoints == pending.Actors[0].Actor.MagicPoints - Cost(27), "Final Attack and Quadra each charge once for the restored series.");
+        pending.Actors[0] = pending.Actors[0] with { Actor = pending.Actors[0].Actor with { MagicPoints = 0 } };
+        Ff7BattleSession refused = Session(repeated, RoundTrip(pending));
+        AdvanceUntil(refused, battle => battle.Outcome == Ff7BattleOutcome.Defeat);
+        Check(refused.Actors[0].QuadraMagicUses?[27] == 0 && refused.Actors[0].FinalAttackUses?[0] == final.RateOrUses - 1 && refused.Actors[0].Actor.MagicPoints == 0 && refused.Actors.Where(actor => actor.Actor.Slot >= 4).All(actor => actor.Actor.HitPoints == 9999), "A zero-MP Final Attack must consume both charges without starting the series.");
 
         foreach (bool mixed in new[] { false, true })
         {
@@ -84,12 +130,64 @@ internal static class NativeEquipmentReactionBattleTests
         Ff7BattleQueuedCommand counterCommand = hit.Capture().Queue.Slots.OfType<Ff7BattleQueueEntry>().Single(entry => entry.Command.EquipmentReaction == Ff7EquipmentReactionTrigger.OnHit).Command;
         Check(counterCommand is { Priority: 1, CommandId: 1, TargetMask: 0x10 } && hit.Actors[0].Actor.HitPoints is > 0 and < 100, "Counter Attack must queue the native Attack against the living resident's attacker.");
 
+        Ff7Progress magicCounter = Equip(25, 49, 23);
+        Ff7BattleSession counterCast = OpenEnemyImpact(magicCounter, 100, battle => battle.Action is { Applied: true, Command.EquipmentReaction: Ff7EquipmentReactionTrigger.OnHit });
+        Check(counterCast.Action!.Command is { CommandId: 2, Argument: 27, GroupTarget: false, TargetMask: 0x10 } && counterCast.Actors[0].AllUses?[27] == 1, "Magic Counter must target the attacker without spending linked All.");
+
         Ff7BattleSession Session(Ff7Progress progress, Ff7BattleSnapshot? snapshot = null, IReadOnlySet<int>? guestSlots = null)
         {
             return new(formation, progress, kernel, modifiers, 1, snapshot: snapshot, animations: animations, guestEquipmentSlots: guestSlots);
         }
 
-        Ff7Progress Equip(byte support, byte partner = byte.MaxValue)
+        long OpeningDamage(byte partner, bool turbo, bool quadra)
+        {
+            Ff7Progress progress = Equip(31, partner);
+            byte[] record = progress.Characters[0].NativeRecord;
+            record[28] = 4;
+            // Keep the stat modifiers identical by moving the partner outside the support pair.
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(72), 0xFFFFFF00u | 26);
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(turbo ? 76 : 88), partner);
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(80), 35);
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(quadra ? 84 : 92), partner);
+            Ff7BattleSnapshot start = Session(progress).Capture() with { Intro = new() };
+            start.Random.Indices[start.Random.Stream] = (byte)openingSeed;
+            start.Actors[0] = start.Actors[0] with { Actor = start.Actors[0].Actor with { MagicPoints = 999, MaxMagicPoints = 999 } };
+            for (int index = 1; index < start.Actors.Length; index++)
+            {
+                Ff7BattleActorState enemy = start.Actors[index];
+                start.Actors[index] = enemy with { Actor = enemy.Actor with { HitPoints = 9999, MaxHitPoints = 9999 } };
+            }
+            Ff7BattleSession battle = Session(progress, start);
+            byte ability = kernel[8].Data.Span[partner * 20 + 14];
+            int cost = Cost(ability);
+            int expected = turbo ? cost + cost / 2 + 1 : cost;
+            int casts = 0;
+            for (int tick = 0; tick < 5600; tick++)
+            {
+                battle.Advance(waitForCommand: true);
+                if (battle.Action is { Applied: true, Command: { EquipmentReaction: Ff7EquipmentReactionTrigger.BattleStart, QuadraMagic: { } series } } && series.Remaining == 4 - casts)
+                {
+                    casts++;
+                    if (casts == 2)
+                    {
+                        battle = Session(progress, RoundTrip(battle.Capture()));
+                    }
+                }
+                else if (battle.Action is null && battle.Actors[0].Actor.MagicPoints < 999)
+                {
+                    break;
+                }
+            }
+            Ff7BattleActorState caster = battle.Actors[0];
+            Check(battle.Action is null && caster.Actor.MagicPoints == 999 - expected, "An opening cast must complete and pay its adjusted cost once.");
+            if (quadra)
+            {
+                Check(casts == 4 && caster.QuadraMagicUses?[ability] == 0 && caster.SummonUses?.ContainsKey(ability) != true, "An opening reaction must spend one Quadra charge and retain summon stock through a restored repeat.");
+            }
+            return battle.Actors.Where(actor => actor.Actor.Slot >= 4).Sum(actor => 9999L - actor.Actor.HitPoints);
+        }
+
+        Ff7Progress Equip(byte support, byte partner = byte.MaxValue, byte? secondSupport = null)
         {
             Ff7CharacterState[] characters = original.Progress.Characters.ToArray();
             Ff7CharacterState cloud = characters[0];
@@ -102,6 +200,12 @@ internal static class NativeEquipmentReactionBattleTests
             if (partner != byte.MaxValue)
             {
                 BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(68), partner);
+            }
+            if (secondSupport is byte second)
+            {
+                record[28] = 4;
+                BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(72), second);
+                BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(76), partner);
             }
             characters[0] = cloud with { NativeRecord = record };
             return original.Progress with { Party = [0, 255, 255], Characters = characters };

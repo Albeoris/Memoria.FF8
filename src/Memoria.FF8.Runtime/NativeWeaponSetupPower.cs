@@ -12,13 +12,13 @@ public sealed record NativeBattleWeaponSetupPowerRule(NativeBattleWeaponSelector
 
     internal bool Matches(BattleCombatant actor, NativeCharacterVitals? vitals)
     {
-        return actor.IsPlayer && actor.NativeActorIndex is >= 0 and < 3 &&
+        return actor.IsPlayer && actor.MagicPoints == null && actor.NativeActorIndex is >= 0 and < 3 &&
             (MatchesSavedWeapon(actor, vitals) || Model == actor.ModelId);
     }
 
     private bool MatchesSavedWeapon(BattleCombatant actor, NativeCharacterVitals? vitals)
     {
-        return Equipped is { } equipped && actor.MagicRecordId == equipped.Character &&
+        return Equipped is { } equipped && actor.LoadoutRow == equipped.Character &&
             (vitals ?? throw new NotSupportedException("Weapon setup requires the selected character's current saved weapon.")).Records[equipped.Character].Weapon == equipped.Weapon;
     }
 }

@@ -46,12 +46,14 @@ public sealed class BattleInvincibilityItemTests
     }
 
     [Theory]
-    [InlineData(19, false)]
-    [InlineData(21, true)]
-    public void Installed_hero_effects_apply_only_to_eligible_targets_and_keep_history_after_the_status_expires(int id, bool group)
+    [InlineData(19, false, false)]
+    [InlineData(21, true, false)]
+    [InlineData(19, false, true)]
+    [InlineData(21, true, true)]
+    public void Installed_hero_effects_apply_only_to_eligible_targets_and_keep_history_after_the_status_expires(int id, bool group, bool useProfile)
     {
-        NativeBattleExecutionStack? execution = NativeExecutionStackSelection.Read(NativeExecutionStackSelection.ConfiguredPath);
-        Assert.SkipUnless(execution?.HeroCrtStack is not null, "Select an execution-stack profile with a Hero CRT contract.");
+        NativeBattleExecutionStack? execution = useProfile ? NativeExecutionStackSelection.Read(NativeExecutionStackSelection.ConfiguredPath) : null;
+        Assert.SkipUnless(!useProfile || execution?.HeroCrtStack is not null, "Select an execution-stack profile with a Hero CRT contract.");
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
         BattleActionDefinition item = Assert.Single(assets.ActionDefinitions, action => action.Ability == BattleAbility.Item && action.Id == id);

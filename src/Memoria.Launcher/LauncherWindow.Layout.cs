@@ -30,13 +30,18 @@ internal sealed partial class LauncherWindow
         ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Vertical })
     };
     private readonly Image launcherEmblem = new() { Width = 30, Height = 38, Stretch = Stretch.Uniform };
-    private Bitmap? silverCrest;
-    private Bitmap? meteor;
-    private WindowIcon? silverCrestIcon;
-    private WindowIcon? meteorIcon;
-    private readonly List<(Border Frame, Grid Layout, TextBlock Heading, Image Emblem, bool Ff7)> gameHeroes = [];
+    private readonly Dictionary<LauncherGame, GameBranding> gameBranding = new()
+    {
+        [LauncherGame.Ff8] = new("Memoria.Launcher.Crest.png", "Memoria.Application.ico"),
+        [LauncherGame.Ff7] = new("Memoria.Launcher.Meteor.png", "Memoria.Application.Meteor.ico"),
+        [LauncherGame.Ff9] = new("Memoria.Launcher.Crystal.png", "Memoria.Application.Crystal.ico")
+    };
+    private readonly List<(Border Frame, Grid Layout, TextBlock Heading, Image Emblem, LauncherGame Game)> gameHeroes = [];
     private Control? ff8Home;
     private Control? ff7Home;
+    private Control? ff9Home;
+    private LauncherGame SelectedGame => (LauncherGame)selectedGame.SelectedIndex;
+    private readonly List<Control> ff7AndFf8Controls = [];
     private readonly TextBlock installationProblem = new() { Foreground = LauncherProblem, TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
     internal static Border IncidentCard(Control content)
@@ -107,7 +112,7 @@ internal sealed partial class LauncherWindow
             }
         });
 
-        selectedGame.ItemsSource = new[] { "FINAL FANTASY VIII", Ui.Get("Core.Ff7Choice") };
+        selectedGame.ItemsSource = new[] { "FINAL FANTASY VIII", Ui.Get("Core.Ff7Choice"), Ui.Get("Core.Ff9Choice") };
         selectedGame.SelectedIndex = 0;
         ToolTip.SetTip(selectedGame, Ui.Get("Core.GameChoiceHelp"));
 
@@ -124,13 +129,16 @@ internal sealed partial class LauncherWindow
 
         ff8Home = CreateFf8Home();
         ff7Home = CreateFf7Selection();
+        ff9Home = CreateFf9Selection();
         StackPanel home = new() { Spacing = 18 };
         home.Children.Add(ff8Home);
         home.Children.Add(ff7Home);
+        home.Children.Add(ff9Home);
+        TabItem modsPage = CreateLauncherTab(Ui.Get("Core.Mods"), CreateModsPage(), scroll: false);
         launcherPages.ItemsSource = new[]
         {
             CreateLauncherTab(Ui.Get("Core.Play"), home),
-            CreateLauncherTab(Ui.Get("Core.Mods"), CreateModsPage(), scroll: false),
+            modsPage,
             CreateLauncherTab(Ui.Get("Core.Settings"), CreateSettingsPage()),
             CreateLauncherTab(Ui.Get("Core.Updates"), CreateUpdatesPage()),
             CreateLauncherTab(Ui.Get("Core.Tools"), CreateToolsPage()),
@@ -144,14 +152,22 @@ internal sealed partial class LauncherWindow
         Add(shell, launcherPages, 2);
         Content = shell;
 
-        selectedGame.SelectionChanged += (_, _) => UpdateSelectedGamePresentation();
+        selectedGame.SelectionChanged += async (_, _) =>
+        {
+            selectFf9WhenDiscovered = false;
+            UpdateSelectedGamePresentation();
+            ResetLauncherModGame();
+            await RecheckOfficialModSelectionAsync();
+        };
         UpdateSelectedGamePresentation();
         SizeChanged += (_, _) => UpdateNavigationWidth();
         Opened += (_, _) => FitLauncherToScreen();
         Closed += (_, _) =>
         {
-            silverCrest?.Dispose();
-            meteor?.Dispose();
+            foreach (GameBranding branding in gameBranding.Values)
+            {
+                branding.Emblem.Dispose();
+            }
         };
         UpdateNavigationWidth();
     }
@@ -181,7 +197,7 @@ internal sealed partial class LauncherWindow
     private Control CreateFf8Home()
     {
         StackPanel content = new() { Spacing = 20 };
-        content.Children.Add(CreateGameHero("FINAL FANTASY VIII", Ui.Get("Core.Ff8HeroSubtitle"), Ui.Get("Core.Ff8HeroEyebrow")));
+        content.Children.Add(CreateGameHero(LauncherGame.Ff8, "FINAL FANTASY VIII", Ui.Get("Core.Ff8HeroSubtitle"), Ui.Get("Core.Ff8HeroEyebrow")));
 
         installations.HorizontalAlignment = HorizontalAlignment.Stretch;
         installations.PlaceholderText = Ui.Get("Core.ChooseInstallation");
@@ -194,13 +210,13 @@ internal sealed partial class LauncherWindow
         installationContent.Children.Add(selection);
         installationContent.Children.Add(installationProblem);
         installationContent.Children.Add(cancel);
-        installationContent.Children.Add(CreateGameLanguageControl());
+        installationContent.Children.Add(gameLanguage);
         content.Children.Add(LauncherCard(Ui.Get("Core.GameInstallation"), Ui.Get("Core.Ff8InstallationHelp"), installationContent));
 
         return content;
     }
 
-    private Border CreateGameHero(string title, string subtitle, string eyebrow, bool ff7 = false)
+    private Border CreateGameHero(LauncherGame game, string title, string subtitle, string eyebrow)
     {
         Grid hero = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 158 };
         StackPanel words = new() { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
@@ -209,7 +225,7 @@ internal sealed partial class LauncherWindow
         words.Children.Add(heading);
         words.Children.Add(LauncherDescription(subtitle));
         hero.Children.Add(words);
-        Image image = new() { Source = GameEmblem(ff7), Opacity = ff7 ? 1 : 0.72, Stretch = Stretch.Uniform };
+        Image image = new() { Source = gameBranding[game].Emblem, Opacity = game == LauncherGame.Ff8 ? 0.72 : 1, Stretch = Stretch.Uniform };
         Grid.SetColumn(image, 1);
         hero.Children.Add(image);
         Border frame = new()
@@ -229,7 +245,7 @@ internal sealed partial class LauncherWindow
             },
             Child = hero
         };
-        gameHeroes.Add((frame, hero, heading, image, ff7));
+        gameHeroes.Add((frame, hero, heading, image, game));
         return frame;
     }
 
@@ -246,13 +262,20 @@ internal sealed partial class LauncherWindow
 
         achievementsLocalOnly.Margin = new Thickness(0);
         StackPanel preferences = new() { Spacing = 10 };
+        Control achievementsHelp = LauncherDescription(Ui.Get("Core.AchievementsHelp"));
         preferences.Children.Add(achievementsLocalOnly);
-        preferences.Children.Add(LauncherDescription(Ui.Get("Core.AchievementsHelp")));
+        preferences.Children.Add(achievementsHelp);
+        ff7AndFf8Controls.AddRange([achievementsLocalOnly, achievementsHelp]);
         if (!RecompLauncherEnvironment.IsActive)
         {
             preferences.Children.Add(closeAfterLaunch);
         }
-        page.Children.Add(LauncherCard(Ui.Get("Core.Launcher"), null, preferences));
+        Control preferencesCard = LauncherCard(Ui.Get("Core.Launcher"), null, preferences);
+        if (RecompLauncherEnvironment.IsActive)
+        {
+            ff7AndFf8Controls.Add(preferencesCard);
+        }
+        page.Children.Add(preferencesCard);
         page.Children.Add(LauncherCard(Ui.Get("Core.InterfaceLanguage"), null, CreateInterfaceLanguageSelection()));
         page.Children.Add(LauncherCard(Ui.Get("Core.Appearance"), Ui.Get("Core.AppearanceHelp"), CreateAppearanceSelection()));
 
@@ -262,7 +285,9 @@ internal sealed partial class LauncherWindow
     private Control CreateToolsPage()
     {
         StackPanel page = LauncherPage(Ui.Get("Core.Tools"), Ui.Get("Core.ToolsHelp"));
-        page.Children.Add(LauncherCard(Ui.Get("Core.ModelResources"), null, CreateModelSourceSelection()));
+        Control models = LauncherCard(Ui.Get("Core.ModelResources"), null, CreateModelSourceSelection());
+        ff7AndFf8Controls.Add(models);
+        page.Children.Add(models);
 
         StackPanel media = new() { Spacing = 12 };
         mediaStatus.TextWrapping = TextWrapping.Wrap;
@@ -286,7 +311,9 @@ internal sealed partial class LauncherWindow
         authoring.Children.Add(fieldEditor);
         authoring.Children.Add(LauncherDescription(Ui.Get("Core.FieldEditorHelp")));
         authoring.Children.Add(encodingEditor);
-        page.Children.Add(LauncherCard(Ui.Get("Core.ModAuthoring"), Ui.Get("Core.ModAuthoringHelp"), authoring));
+        Control editors = LauncherCard(Ui.Get("Core.ModAuthoring"), Ui.Get("Core.ModAuthoringHelp"), authoring);
+        ff7AndFf8Controls.Add(editors);
+        page.Children.Add(editors);
         return page;
     }
 
@@ -307,7 +334,7 @@ internal sealed partial class LauncherWindow
         headerUpdate.Content = updateContent;
         headerUpdate.Click += (_, _) => launcherPages.SelectedIndex = 3;
         actions.Children.Add(headerUpdate);
-        foreach (Button button in new[] { play, startFf7 })
+        foreach (Button button in new[] { play, startFf7, startFf9 })
         {
             button.IsDefault = false;
             button.Content = Ui.Get("Core.Play");
@@ -322,11 +349,11 @@ internal sealed partial class LauncherWindow
         return actions;
     }
 
-    private Bitmap GameEmblem(bool ff7)
+    private sealed class GameBranding(string emblemResource, string iconResource)
     {
-        return ff7
-            ? meteor ??= ReadBrandArtwork("Memoria.Launcher.Meteor.png", stream => new Bitmap(stream))
-            : silverCrest ??= ReadBrandArtwork("Memoria.Launcher.Crest.png", stream => new Bitmap(stream));
+        private WindowIcon? icon;
+        public Bitmap Emblem { get; } = ReadBrandArtwork(emblemResource, stream => Bitmap.DecodeToWidth(stream, 512));
+        public WindowIcon Icon => icon ??= ReadBrandArtwork(iconResource, stream => new WindowIcon(stream));
     }
 
     private static T ReadBrandArtwork<T>(string resource, Func<Stream, T> decode)
@@ -337,19 +364,37 @@ internal sealed partial class LauncherWindow
 
     private void UpdateSelectedGamePresentation()
     {
-        bool ff7 = selectedGame.SelectedIndex == 1;
-        launcherEmblem.Source = GameEmblem(ff7);
-        Icon = ff7
-            ? meteorIcon ??= ReadBrandArtwork("Memoria.Application.Meteor.ico", stream => new WindowIcon(stream))
-            : silverCrestIcon ??= ReadBrandArtwork("Memoria.Application.ico", stream => new WindowIcon(stream));
-        if (ff8Home is not null && ff7Home is not null)
+        bool ff7 = SelectedGame == LauncherGame.Ff7;
+        bool ff9 = SelectedGame == LauncherGame.Ff9;
+        GameBranding branding = gameBranding[SelectedGame];
+        launcherEmblem.Source = branding.Emblem;
+        Icon = branding.Icon;
+        if (ff8Home is not null && ff7Home is not null && ff9Home is not null)
         {
-            ff8Home.IsVisible = !ff7;
+            ff8Home.IsVisible = !ff7 && !ff9;
             ff7Home.IsVisible = ff7;
+            ff9Home.IsVisible = ff9;
         }
-        play.IsVisible = !ff7;
+        foreach (Control control in ff7AndFf8Controls)
+        {
+            control.IsVisible = !ff9;
+        }
+        play.IsVisible = !ff7 && !ff9;
         startFf7.IsVisible = ff7;
-        Title = ff7 ? Ui.Get("Core.Ff7Title") : "Memoria — FINAL FANTASY VIII";
+        startFf9.IsVisible = ff9;
+        if (ff9)
+        {
+            RefreshFf9QuickSave();
+        }
+        manageOfficialMods.Content = Ui.Get(ff7 || ff9 ? "Core.Mods" : "Updates.AdvancedInGame");
+        UpdateGameLanguageControl();
+        UpdateManageModsAvailability();
+        Title = SelectedGame switch
+        {
+            LauncherGame.Ff7 => Ui.Get("Core.Ff7Title"),
+            LauncherGame.Ff9 => Ui.Get("Core.Ff9Title"),
+            _ => "Memoria — FINAL FANTASY VIII"
+        };
     }
 
     private void UpdateNavigationWidth()
@@ -377,7 +422,7 @@ internal sealed partial class LauncherWindow
             hero.Layout.MinHeight = compact ? 108 : 158;
             hero.Heading.FontSize = compact ? 28 : 32;
             hero.Heading.LineHeight = compact ? 34 : 39;
-            hero.Emblem.Width = hero.Ff7 ? (compact ? 128 : 176) : (compact ? 96 : 122);
+            hero.Emblem.Width = hero.Game == LauncherGame.Ff7 ? (compact ? 128 : 176) : (compact ? 96 : 122);
             hero.Emblem.Height = compact ? 108 : 148;
         }
     }

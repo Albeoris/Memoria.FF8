@@ -135,7 +135,7 @@ public sealed class Ff7SnowboardPose
         Matrix4x4 endpointBasis = Matrix4x4.CreateScale(1, -1, -1) * basis;
         Matrix4x4 halfTurn = Matrix4x4.CreateRotationX(MathF.PI);
         List<Ff7SnowboardModelInstance> instances = [];
-        foreach (Ff7SnowboardDrawBinding binding in data.DrawBindings)
+        foreach (var (index, binding) in data.DrawBindings.Index())
         {
             if (binding.ModelIndex < 0)
             {
@@ -147,7 +147,7 @@ public sealed class Ff7SnowboardPose
             }
             Matrix4x4 transform = halfTurn * rotations[binding.RotationJoint] * halfTurn * basis;
             transform.Translation = origin + (binding.PositionJoint < 0 ? Vector3.Zero : Vector3.TransformNormal(endpoints[binding.PositionJoint], endpointBasis));
-            instances.Add(new(binding.ModelIndex, transform) { NativePrimitiveKind = binding.NativePrimitiveKind });
+            instances.Add(new(binding.ModelIndex, transform) { NativePrimitiveKind = binding.NativePrimitiveKind, RiderPart = (Ff7SnowboardRiderPart)index });
         }
         return instances;
     }

@@ -33,7 +33,7 @@ public sealed partial class MenuController
             return false;
         }
         bool selectsMemoria = action is { Kind: "config", SubjectId: "Chocobo World", Value: "Memoria" };
-        bool startsWithMemoria = action.Kind is "new-game-start" or "ng-begin" && ConfigValue("Chocobo World") == "Memoria";
+        bool startsWithMemoria = action.Kind is "new-game-start" or "new-game-crossworld" or "ng-begin" && ConfigValue("Chocobo World") == "Memoria";
         if ((selectsMemoria || startsWithMemoria) && readChocoboJourneyRequirement() is { } requirement)
         {
             ShowChocoboWorldRequirement(requirement);

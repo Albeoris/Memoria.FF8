@@ -17,7 +17,7 @@ public sealed partial class BattlePresentationProcess
         }
         if (phase == 1)
         {
-            ushort action = header.Action;
+            int action = header.PresentationData?.SummonEffect is { Kind: GuardianEffectKind.Gilgamesh } summon ? summon.Variant : header.Action;
             if (action is < 7 or > 10)
             {
                 graphics = PublishNativeOriginalEffectTitle(graphics, context);
@@ -63,7 +63,12 @@ public sealed partial class BattlePresentationProcess
                 graphics = graphics with { ActorModels = graphics.ActorModels.Set(originalSlot2, model with { Flags0 = (ushort)(model.Flags0 & ~2), EffectCounter97 = 0 }) };
             }
             NativeEffectMemory = (NativeEffectMemory ?? throw new InvalidDataException("Native50B830 lost its effect memory.")).CopyEntry50B830() with { GuardianCasterBank = 1 };
-            return (InvokeNativeOriginalEffect(graphics), 3, false);
+            graphics = InvokeNativeOriginalEffect(graphics);
+            if (header.Command == 254 && header.PresentationData?.ImmediateGuardianContacts != true)
+            {
+                graphics = RegisterNativeGuardianBoost(graphics, header);
+            }
+            return (graphics, 3, false);
         }
         if (phase == 3)
         {

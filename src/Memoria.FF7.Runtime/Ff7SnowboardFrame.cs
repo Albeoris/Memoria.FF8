@@ -11,8 +11,29 @@ public enum Ff7SnowboardPhase
     Finished
 }
 
+/// <summary>Semantic order of the native rider draw table. Terrain and props can use the same model bank.</summary>
+public enum Ff7SnowboardRiderPart
+{
+    Face,
+    Board,
+    Hip,
+    Chest,
+    Head,
+    LeftArm,
+    RightArm,
+    LeftHand,
+    RightHand,
+    LeftThigh,
+    RightThigh,
+    LeftShin,
+    RightShin,
+    LeftBoot,
+    RightBoot
+}
+
 public sealed record Ff7SnowboardModelInstance(int ModelIndex, Matrix4x4 Transform)
 {
+    public Ff7SnowboardRiderPart? RiderPart { get; init; }
     public int NativePrimitiveKind { get; init; }
     public int DrawArgument { get; init; }
 }

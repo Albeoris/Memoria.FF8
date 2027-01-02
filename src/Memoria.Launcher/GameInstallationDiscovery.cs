@@ -6,9 +6,16 @@ using Microsoft.Win32;
 
 namespace Memoria.Launcher;
 
+internal enum LauncherGame
+{
+    Ff8,
+    Ff7,
+    Ff9
+}
+
 internal static class GameInstallationDiscovery
 {
-    public static IReadOnlyList<GameInstallation> Find(Action<string> report, CancellationToken cancellationToken = default, bool ff7 = false)
+    public static IReadOnlyList<GameInstallation> Find(Action<string> report, CancellationToken cancellationToken = default, LauncherGame game = LauncherGame.Ff8)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows())
@@ -17,7 +24,7 @@ internal static class GameInstallationDiscovery
             string[] roots = OperatingSystem.IsMacOS()
                 ? [Path.Combine(home, "Library", "Application Support", "Steam")]
                 : [Path.Combine(home, ".steam", "steam"), Path.Combine(home, ".local", "share", "Steam"), Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam")];
-            return FindSteamInstallations(roots, report, cancellationToken, ff7);
+            return FindSteamInstallations(roots, report, cancellationToken, game);
         }
         // Same release IDs and classic registry locations as the FF8 Toolset installation sources.
         (RegistryHive Hive, string Key)[] classicLocations =
@@ -31,7 +38,7 @@ internal static class GameInstallationDiscovery
         ];
 
         List<GameInstallation> result = [];
-        foreach ((RegistryHive hive, string path) in ff7 ? [] : classicLocations)
+        foreach ((RegistryHive hive, string path) in game != LauncherGame.Ff8 ? [] : classicLocations)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
@@ -53,14 +60,14 @@ internal static class GameInstallationDiscovery
             SteamLibraryAccessor? steam = SteamLibraryAccessor.FindInstalled();
             if (steam is not null)
             {
-                AddSteamInstallations(steam, result, report, cancellationToken, ff7);
+                AddSteamInstallations(steam, result, report, cancellationToken, game);
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or SecurityException or UnauthorizedAccessException or FormatException or InvalidOperationException)
         {
             report(Ui.Get("Core.InspectSteamError", exception.Message));
         }
-        if (ff7)
+        if (game != LauncherGame.Ff8)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return GameInstallationSelection.Order(null, result);
@@ -90,7 +97,7 @@ internal static class GameInstallationDiscovery
         return result;
     }
 
-    internal static IReadOnlyList<GameInstallation> FindSteamInstallations(IEnumerable<string> roots, Action<string> report, CancellationToken cancellationToken = default, bool ff7 = false)
+    internal static IReadOnlyList<GameInstallation> FindSteamInstallations(IEnumerable<string> roots, Action<string> report, CancellationToken cancellationToken = default, LauncherGame game = LauncherGame.Ff8)
     {
         List<GameInstallation> result = [];
         foreach (string root in roots.Distinct(LauncherCapabilities.PathComparer))
@@ -103,7 +110,7 @@ internal static class GameInstallationDiscovery
             try
             {
                 SteamLibraryAccessor steam = new(root);
-                AddSteamInstallations(steam, result, report, cancellationToken, ff7);
+                AddSteamInstallations(steam, result, report, cancellationToken, game);
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or SecurityException or UnauthorizedAccessException or FormatException or InvalidOperationException)
             {
@@ -113,20 +120,24 @@ internal static class GameInstallationDiscovery
         return GameInstallationSelection.Order(null, result);
     }
 
-    private static void AddSteamInstallations(SteamLibraryAccessor steam, List<GameInstallation> result, Action<string> report, CancellationToken cancellationToken, bool ff7)
+    private static void AddSteamInstallations(SteamLibraryAccessor steam, List<GameInstallation> result, Action<string> report, CancellationToken cancellationToken, LauncherGame game)
     {
-        (uint AppId, string Release)[] releases = ff7
-            ? GameStorefrontProduct.Ff7Steam.Select(product => (product.SteamAppId, product.DisplayLabel)).ToArray()
-            : [(39150u, "Steam (2013)"), (1026680u, "Steam Remastered (2019)")];
+        (uint AppId, string Release)[] releases = game switch
+        {
+            LauncherGame.Ff8 => [(39150u, "Steam (2013)"), (1026680u, "Steam Remastered (2019)")],
+            LauncherGame.Ff7 => GameStorefrontProduct.Ff7Steam.Select(product => (product.SteamAppId, product.DisplayLabel)).ToArray(),
+            LauncherGame.Ff9 => [(377840u, "Steam (2016)")],
+            _ => throw new ArgumentOutOfRangeException(nameof(game))
+        };
         foreach ((uint appId, string release) in releases)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var game = steam.FindApplicationById(appId);
-                if (game is not null && Directory.Exists(game.InstallationDirectoryPath))
+                var application = steam.FindApplicationById(appId);
+                if (application is not null)
                 {
-                    result.Add(new GameInstallation(game.InstallationDirectoryPath, release));
+                    result.Add(new GameInstallation(application.InstallationDirectoryPath, release));
                 }
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or SecurityException or UnauthorizedAccessException or FormatException or InvalidOperationException)

@@ -96,7 +96,7 @@ public static partial class Ff7BattlePrimaryEffects
                 fragment = ElectromagCircle(radius, random() % 4096);
                 frame = random() % 6;
             }
-            pass.TailLaserSecondaries.Add(new Ff7BattleElectromagFragment(fragment, frame));
+            pass.SecondaryCallbacks.Add(new Ff7BattleElectromagFragment(fragment, frame));
             for (int index = 0; index < 4; index++)
             {
                 pass.Allocate(new Ff7BattlePrimaryElectromagSmoke(ElectromagCircle(radius, random() % 4096)) { Owner = owner });
@@ -115,7 +115,7 @@ public static partial class Ff7BattlePrimaryEffects
                     short lift = unchecked((short)(-200 + 2 * (random() % 100) - 100));
                     BattleRotationWords turn = new((short)(random() % 800 - 400), 0, (short)(random() % 800 - 400));
                     Ff7BattleBraverPoint velocity = Ff7BattleEffectMatrix.Transform(new(0, lift, 0), Ff7BattleEffectMatrix.RotateXyz(turn));
-                    pass.TailLaserSecondaries.Add(new Ff7BattleElectromagSpinningFragment(fragmentPoint, velocity, random() % 6));
+                    pass.SecondaryCallbacks.Add(new Ff7BattleElectromagSpinningFragment(fragmentPoint, velocity, random() % 6));
                 }
             }
             pass.PositionedSounds.Add(new(250, -1, 64));

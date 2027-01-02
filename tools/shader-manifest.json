@@ -8,35 +8,51 @@
   "effects": [
     {
       "source": "src/Memoria.FF8.App/Shaders/Triangles.fx",
-      "sourceSha256": "ac0d3465b7a72b6d0ac327b9a6e177247444d73ece62a585b075db86c8235edd",
+      "sourceSha256": "770ba347b49f36c68029d0e0991258729db24e58b59450b219a4f7beeea48885",
       "profile": "DirectX_12",
       "defines": "",
       "output": "src/Memoria.FF8.App/Shaders/Triangles.dx12.mgfxo",
-      "outputSha256": "9b402132f3c861fab832132e848db87260395c8e62ad9f33e6ec205a0febe6db"
+      "outputSha256": "168e5c1ac7092b7ec25d6a110e30176bfd0e15904cdf8d85b8062eb60e024ad4"
     },
     {
       "source": "src/Memoria.FF8.App/Shaders/Triangles.fx",
-      "sourceSha256": "ac0d3465b7a72b6d0ac327b9a6e177247444d73ece62a585b075db86c8235edd",
+      "sourceSha256": "770ba347b49f36c68029d0e0991258729db24e58b59450b219a4f7beeea48885",
       "profile": "Vulkan",
       "defines": "",
       "output": "src/Memoria.FF8.App/Shaders/Triangles.vulkan.mgfxo",
-      "outputSha256": "fc48e4ab1295a85befbfc97764f96e5609f60c68e017ff43cfb0f6ce0f9b131a"
+      "outputSha256": "3b2ec024851bfb3a1466a5fd963050a491de17dd392e11700dd634dbf7fbc01e"
     },
     {
       "source": "src/Memoria.FF8.App/Shaders/FrameDifference.fx",
-      "sourceSha256": "8a1320f1540bd760e69f31054354d288dc9fe6c74a1f03e4ef8ab2dca349a637",
+      "sourceSha256": "1b9af98e96d3acf808fdabe623102bab471b4a4f7fa2dacf05facd2a8d5bef9a",
       "profile": "DirectX_12",
       "defines": "",
       "output": "src/Memoria.FF8.App/Shaders/FrameDifference.dx12.mgfxo",
-      "outputSha256": "1ca4178f8dd06fbf4b514b06fac6d7a416c49ccef578f9a465f30df69b5a0c9e"
+      "outputSha256": "46e082cad5e9bc30a6ee12827f427b41d0dc011a1cdfc07b852face5b072d41a"
     },
     {
       "source": "src/Memoria.FF8.App/Shaders/FrameDifference.fx",
-      "sourceSha256": "8a1320f1540bd760e69f31054354d288dc9fe6c74a1f03e4ef8ab2dca349a637",
+      "sourceSha256": "1b9af98e96d3acf808fdabe623102bab471b4a4f7fa2dacf05facd2a8d5bef9a",
       "profile": "Vulkan",
       "defines": "",
       "output": "src/Memoria.FF8.App/Shaders/FrameDifference.vulkan.mgfxo",
-      "outputSha256": "59b5a164c232fc7d94287d68c27b529981683ce80aaec962a597a774634239eb"
+      "outputSha256": "76320983e8f761461570d569725291b38c4d5eecdb0ff5ecf3193d14e4e80768"
+    },
+    {
+      "source": "src/Memoria.FF8.App/Shaders/SceneFeedback.fx",
+      "sourceSha256": "9530203dededeb191949748b3a18458497d9972f65580ec4b339f3b7281b6d55",
+      "profile": "DirectX_12",
+      "defines": "",
+      "output": "src/Memoria.FF8.App/Shaders/SceneFeedback.dx12.mgfxo",
+      "outputSha256": "8bb58c83a48989a49f9d692ed1f857969e7a9423c408adb49a5dc664d16ebb1b"
+    },
+    {
+      "source": "src/Memoria.FF8.App/Shaders/SceneFeedback.fx",
+      "sourceSha256": "9530203dededeb191949748b3a18458497d9972f65580ec4b339f3b7281b6d55",
+      "profile": "Vulkan",
+      "defines": "",
+      "output": "src/Memoria.FF8.App/Shaders/SceneFeedback.vulkan.mgfxo",
+      "outputSha256": "018f00414d3e7ec841b221773072d3ef3d6a94c1d021c5bb477c22c9409554de"
     },
     {
       "source": "src/Memoria.FF8.TitleScene/Shaders/TitleScene.fx",
@@ -69,6 +85,22 @@
       "defines": "",
       "output": "src/Memoria.FF8.TitleScene/Shaders/MeteorScene.vulkan.mgfxo",
       "outputSha256": "155a1feeb72755bb7a923e052a79cc1f1c2b8f357bd6ae228c1ff5a016b86afb"
+    },
+    {
+      "source": "src/Memoria.FF8.TitleScene/Shaders/MistScene.fx",
+      "sourceSha256": "02a2b7168c1813fec41aa1a42f5aeafa4c09f48a799deac83e6677097d085425",
+      "profile": "DirectX_12",
+      "defines": "",
+      "output": "src/Memoria.FF8.TitleScene/Shaders/MistScene.dx12.mgfxo",
+      "outputSha256": "d1f85bf1575cb55812e8b2d5c2a627b3b4d1de46927ec0353f2574993264a12a"
+    },
+    {
+      "source": "src/Memoria.FF8.TitleScene/Shaders/MistScene.fx",
+      "sourceSha256": "02a2b7168c1813fec41aa1a42f5aeafa4c09f48a799deac83e6677097d085425",
+      "profile": "Vulkan",
+      "defines": "",
+      "output": "src/Memoria.FF8.TitleScene/Shaders/MistScene.vulkan.mgfxo",
+      "outputSha256": "5c8a2c646549e69930aa8b9602b1d27a8f01a19c14da129e87b57538a5a14bd9"
     }
   ]
 }

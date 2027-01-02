@@ -780,6 +780,39 @@ public sealed class NativePlayerDrawTests
         Assert.Equal(JsonSerializer.Serialize(fixedPower.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 
+    [Theory]
+    [InlineData(true, 1, "source2")]
+    [InlineData(true, 2, "ally")]
+    [InlineData(false, 1, null)]
+    public void FixedScaleCanOmitOnlyTheDrawCastRoll(bool cast, int selection, string? target)
+    {
+        BattleDrawCastRule rule = new(0, 138, 150) { ConsumeRandom = false };
+        Assert.Equal(92, NativeBattleDrawRules.ScaleCast(101, 0, rule));
+        Assert.Equal(-92, NativeBattleDrawRules.ScaleCast(-101, 255, rule));
+
+        BattleDefinition definition = Create().Capture().Definition;
+        BattleSession consuming = CreateHosted(definition with { DrawPolicy = new(Cast: rule with { ConsumeRandom = true }) });
+        BattleSession fixedScale = CreateHosted(definition with { DrawPolicy = new(Cast: rule) });
+        foreach (BattleSession battle in new[] { consuming, fixedScale })
+        {
+            battle.QueueAction("party", "source", BattleAbility.Draw, selection, cast, drawCastTargetId: target);
+            StepDraw(battle);
+            Assert.False(battle.ActiveAction!.NativeDraw!.Failed);
+        }
+        BattleSession restored = fixedScale.ForkForContinuation();
+        Complete(consuming);
+        Complete(fixedScale);
+        Complete(restored);
+        Assert.Equal(consuming.Combatants.Select(actor => actor.CurrentHp), fixedScale.Combatants.Select(actor => actor.CurrentHp));
+        NativeBattleRandomState expected = fixedScale.Capture().Random!;
+        if (cast)
+        {
+            expected = expected.Draw(out _);
+        }
+        Assert.Equal(expected.Indexes.ToArray(), consuming.Capture().Random!.Indexes.ToArray());
+        Assert.Equal(JsonSerializer.Serialize(fixedScale.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
     private static BattleSession CreateWithSecondCaster()
     {
         BattleDefinition definition = Create().Capture().Definition;

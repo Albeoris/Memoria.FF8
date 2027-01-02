@@ -42,8 +42,8 @@ public sealed class GameLanguageDistributionTests : IDisposable
         Assert.Contains(english.Offers, offer => offer.Title.Contains("story rewrite", StringComparison.Ordinal) && offer.Option is null);
         GameLanguageProfile german = new("Classic", "de");
         GameLanguageOffer germanIlp = GameLanguageInventory.Create([german], german, [], entries, []).Groups.Single(group => group.DisplayTag == "de").Offers[1];
-        Assert.False(germanIlp.CanSelect);
-        Assert.Contains("Classic English", germanIlp.Requirement);
+        Assert.True(germanIlp.CanSelect);
+        Assert.Equal(german, germanIlp.Profile);
         Assert.Equal("German (Deutsch)", inventory.Groups.Single(group => group.DisplayTag == "de").Label);
         Assert.Equal("fr", inventory.OfferForDisplayCulture(CultureInfo.GetCultureInfo("fr-FR"), "en")?.DisplayTag);
         Assert.Null(inventory.OfferForDisplayCulture(CultureInfo.GetCultureInfo("en-GB"), "en"));
@@ -64,6 +64,106 @@ public sealed class GameLanguageDistributionTests : IDisposable
         Assert.Null(restored.LanguageChoiceFor(Path.Combine(root, "other")));
         Assert.Null(restored.LegacyResourceLanguageFor(Path.Combine(root, "other")));
         Assert.Equal("ja", GameResourceLanguages.Normalize("jp"));
+    }
+
+    [Theory]
+    [InlineData("2.0", "Classic", "de")]
+    [InlineData("2.1", "Remastered", "ja")]
+    [InlineData("3.0.1", "Classic", "fr")]
+    public void ReviewedLanguageChoicesUseInstalledNamesAcrossCatalogAndManifestVersions(string version, string edition, string language)
+    {
+        Guid id = Guid.Parse("3d7436a1-2cd7-4503-821a-910b0f7aa7e3");
+        RemoteModEntry release = new(RemoteModCatalogAdapter.SourceId, id, "ILP", "2.0")
+        {
+            Tags = ["language", "english", "french", "spanish", "german", "italian", "japanese"]
+        };
+        GameLanguageProfile profile = new(edition, language);
+        GameLanguageInventory remote = GameLanguageInventory.Create([Classic, profile], profile, [], [release], []);
+        string mods = Path.Combine(root, "Mods");
+        string install = Path.Combine(mods, "Junction", "ILP");
+        Directory.CreateDirectory(Path.Combine(install, "Assets", "movies"));
+        File.WriteAllText(Path.Combine(install, "Assets", "movies", "intro.cam"), "fixture");
+        File.WriteAllText(Path.Combine(install, "mod.xml"), $"""
+            <ModInfo><Name>ILP</Name><ID>{id}</ID><Version>{version}</Version>
+            <GameLanguage>EN</GameLanguage><ModFolder Folder="Assets" />
+            <ConfigOption><Type>List</Type><Default>1</Default><ID>Language</ID><Name>Language</Name>
+            <Option Value="1" Name="English Retranslation" /><Option Value="2" Name="French" />
+            <Option Value="3" Name="German" /><Option Value="4" Name="Spanish" />
+            <Option Value="5" Name="Italian" /><Option Value="6" Name="Japanese" /><Option Value="7" Name="Vietnamese" />
+            </ConfigOption></ModInfo>
+            """);
+        using ModRuntime runtime = new(root, watch: false, modsDirectory: mods, edition: edition, language: language);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        ModPackage package = Assert.Single(runtime.InstalledPackages);
+        GameLanguageInventory installed = GameLanguageInventory.Create([profile], profile, [package], [release], []);
+        GameLanguageInventory offline = GameLanguageInventory.Create([profile], profile, [package], [], []);
+        string[] locales = ["en", "fr", "de", "es", "it", "ja", "vi"];
+        for (int index = 0; index < locales.Length; index++)
+        {
+            GameLanguageOffer Choice(GameLanguageInventory inventory) => Assert.Single(inventory.Groups.Single(group => group.DisplayTag == locales[index]).Offers, offer => !offer.IsOriginal);
+            GameLanguageOffer download = Choice(remote);
+            Assert.True(download.CanSelect);
+            Assert.Equal(profile, download.Profile);
+            Assert.Null(download.DownloadBytes);
+            Assert.True(Choice(installed).CanSelect);
+            Assert.True(Choice(offline).CanSelect);
+            Assert.Equal(download.ToChoice(package.Id), Choice(offline).ToChoice(package.Id));
+            using LanguageSelectionChange change = runtime.StageLanguageSelection(download, package.Id, null);
+            Assert.Contains($"option.Language = {index + 1}", File.ReadAllText(Path.Combine(install, "mod.ini")));
+        }
+        Assert.False(LanguagePackages.IsLanguage(release with { Version = "1.9", Tags = [] }));
+        Assert.False(LanguagePackages.IsLanguage(release with { Version = "unrecognized", Tags = [] }));
+    }
+
+    [Theory]
+    [InlineData("2.1", "Vietnamese", true)]
+    [InlineData("2.1", "Other", false)]
+    [InlineData("1.9", "Vietnamese", false)]
+    public async Task LanguageDownloadAcceptsOnlyReviewedNewerManifestWithSelectedOption(string version, string name, bool compatible)
+    {
+        const string id = "3d7436a1-2cd7-4503-821a-910b0f7aa7e3";
+        string feed = $"""
+            <Catalog><Mods><Mod><ID>{id}</ID><Name>ILP</Name>
+            <LatestVersion><Version>2.0</Version><Link>iroj://Url/https$example.test/ilp.zip</Link></LatestVersion>
+            <Tags><string>language</string><string>japanese</string></Tags></Mod></Mods></Catalog>
+            """;
+        string manifest = $"""
+            <ModInfo><Name>ILP</Name><ID>{id}</ID><Version>{version}</Version>
+            <ModFolder Folder="Assets" />
+            <ConfigOption><Type>List</Type><Default>1</Default><ID>Language</ID><Name>Language</Name>
+            <Option Value="1" Name="English Retranslation" /><Option Value="7" Name="{name}" /></ConfigOption></ModInfo>
+            """;
+        using MemoryStream payload = new();
+        using (ZipArchive archive = new(payload, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            Add(archive, "mod.xml", Encoding.UTF8.GetBytes(manifest));
+            Add(archive, "Assets/movies/intro.cam", "fixture"u8.ToArray());
+        }
+        using HttpClient client = new(new FixtureServer(request => request.RequestUri == RemoteModCatalogAdapter.DefaultFeed
+            ? new(HttpStatusCode.OK) { Content = new StringContent(feed) }
+            : request.RequestUri?.Host == "example.test" ? new(HttpStatusCode.OK) { Content = new ByteArrayContent(payload.ToArray()) } : new(HttpStatusCode.NotFound)));
+        string mods = Path.Combine(root, "Mods");
+        const string target = "Remastered/en/fixture";
+        ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(mods), mods, target);
+        using ModRuntime runtime = new(root, watch: false, modsDirectory: mods, edition: Remastered.Edition, language: Remastered.ResourceLanguage);
+        await using ModLibraryService library = new(Path.Combine(root, "library"), installer, runtime, target, true, client, refreshCatalogOnStartup: true);
+        RemoteModEntry release = await WaitForOffer(library, "2.0");
+        GameLanguageOffer offer = Assert.Single(Inventory(library, runtime).Groups.Single(group => group.DisplayTag == "vi").Offers);
+        if (!compatible)
+        {
+            InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => library.AcquireLanguageAsync(offer, installer, Token));
+            Assert.Contains("catalog lists version 2.0", error.Message);
+            Assert.Null(installer.GetStatus(release));
+            return;
+        }
+        string? packageId = await library.AcquireLanguageAsync(offer, installer, Token);
+        Assert.Equal(version, installer.GetStatus(release)?.Version);
+        using ModRuntime activated = new(root, watch: false, modsDirectory: mods, edition: Remastered.Edition, language: Remastered.ResourceLanguage);
+        using LanguageSelectionChange change = activated.StageLanguageSelection(offer, packageId, null);
+        Assert.True(activated.PreparePending(force: true));
+        Assert.True(activated.CommitPending());
+        Assert.Equal(7, Assert.Single(activated.InstalledPackages).JunctionMetadata!.Options["Language"]);
     }
 
     [Fact]

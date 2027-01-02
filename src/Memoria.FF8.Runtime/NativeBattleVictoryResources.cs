@@ -8,6 +8,17 @@ public sealed record NativeBattleVictoryResourceBinding(NativeBattleFileStaging 
 
 public static class NativeBattleVictoryResources
 {
+    public const int FileId = 766;
+    public const byte ResidentSequence = 18;
+    public const byte AlternateSequence = 1;
+    private const string BankPrefix = "victory-";
+
+    public static string Bank(int section) => BankPrefix + section;
+
+    public static bool IsVictoryPose(NativeBattleGraphicsModel model) => model.Sequence == ResidentSequence || model.ActiveAnimationBank?.StartsWith(BankPrefix, StringComparison.Ordinal) == true;
+
+    public static NativeBattleVictoryModelSection? Section(ImmutableArray<NativeBattleVictoryModelSection> sections, int? style) => sections.FirstOrDefault(entry => entry.Model == style);
+
     public static NativeBattleGraphicsResource ReadAnimationBank(NativeBattleArchiveFile file, NativeBattleGraphicsResource original, int section)
     {
         int start = file.Section(section);
@@ -26,7 +37,7 @@ public static class NativeBattleVictoryResources
             throw new InvalidDataException("The selected victory animation bank exceeds its resource extent.");
         }
         NativeBattleGraphicsResource resource = original.BindAnimationBytes(bank[body..sequence].ToArray().ToImmutableArray(), count == 3 && original.LinkedPoseSource is not null ? bank[linked..end].ToArray().ToImmutableArray() : []);
-        return (resource with { SequenceSection = bank[sequence..linked].ToArray().ToImmutableArray(), SequenceSectionAddress = null }).ApplyAnimationBankOverrides("victory-" + section);
+        return (resource with { SequenceSection = bank[sequence..linked].ToArray().ToImmutableArray(), SequenceSectionAddress = null }).ApplyAnimationBankOverrides(Bank(section));
     }
 
     public static NativeBattleGraphicsModel UseAnimationBank(NativeBattleGraphicsModel model)

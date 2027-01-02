@@ -10,6 +10,7 @@ public sealed partial class GpuTriangleRenderer
     private IReadOnlyList<PixelImage> fieldBackgroundPreload = [];
     private int fieldBackgroundIndex;
     private int fieldBackgroundRows;
+    private int fieldBackgroundLevel;
     private Texture2D? fieldBackgroundPending;
 
     internal void BeginFieldBackgroundPreload(IReadOnlyList<PixelImage> images)
@@ -34,31 +35,23 @@ public sealed partial class GpuTriangleRenderer
                 AdvanceFieldBackgroundImage();
                 continue;
             }
-            int rowBytes = checked(image.Width * 4);
-            int rows = Math.Min(image.Height - fieldBackgroundRows, FieldBackgroundUploadBudget / rowBytes);
-            if (rows == 0)
-            {
-                AdvanceFieldBackgroundImage();
-                continue;
-            }
             try
             {
-                fieldBackgroundPending ??= new(device, image.Width, image.Height, false, SurfaceFormat.Color);
-                UploadTextureRegions(fieldBackgroundPending, image, [new TexturePixelRegion(0, fieldBackgroundRows, image.Width, rows)]);
-                fieldBackgroundRows += rows;
-                if (fieldBackgroundRows == image.Height)
+                fieldBackgroundPending ??= CreateRgbaTexture(image);
+                int uploaded = PreloadTextureRows(fieldBackgroundPending, image, FieldBackgroundUploadBudget, ref fieldBackgroundLevel, ref fieldBackgroundRows);
+                if (fieldBackgroundLevel == fieldBackgroundPending.LevelCount)
                 {
                     RememberTexture(image, fieldBackgroundPending, bytes);
                     fieldBackgroundPending = null;
                     AdvanceFieldBackgroundImage();
                 }
+                return uploaded;
             }
             catch
             {
                 CancelFieldBackgroundPreload();
                 throw;
             }
-            return (long)rows * rowBytes;
         }
         return 0;
     }
@@ -68,6 +61,7 @@ public sealed partial class GpuTriangleRenderer
         fieldBackgroundPending?.Dispose();
         fieldBackgroundPending = null;
         fieldBackgroundRows = 0;
+        fieldBackgroundLevel = 0;
         fieldBackgroundIndex = 0;
         fieldBackgroundPreload = [];
     }
@@ -77,6 +71,7 @@ public sealed partial class GpuTriangleRenderer
         fieldBackgroundPending?.Dispose();
         fieldBackgroundPending = null;
         fieldBackgroundRows = 0;
+        fieldBackgroundLevel = 0;
         fieldBackgroundIndex++;
         if (fieldBackgroundIndex == fieldBackgroundPreload.Count)
         {

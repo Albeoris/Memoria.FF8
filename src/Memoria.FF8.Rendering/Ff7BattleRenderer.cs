@@ -8,9 +8,14 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
+public readonly record struct Ff7BattlePoseBlend(int PreviousFrame, float Fraction);
+
 public sealed record Ff7BattleActorVisual(string ModelPrefix, Vector3 Position, float FacingRadians, int ClipIndex, int ClipFrame, int? WeaponIndex = null, BattleLimitAnimation? Limit = null)
 {
+    public Ff7BattlePoseBlend? PoseBlend { get; init; }
     public int? Slot { get; init; }
+    internal int? PartyCharacter { get; init; }
+    internal CrossoverPose GuestPose { get; init; } = new(CrossoverMotion.Battle, 0);
     public Ff7BattleActorModelModifiers? ModelModifiers { get; init; }
     public bool ShadowSuppressed { get; init; }
     public Matrix4x4? PresentationTransform { get; init; }
@@ -35,14 +40,20 @@ public sealed record Ff7BattleRenderFrame(SceneCameraPlacement Camera, IReadOnly
     public Ff7BattleRocketState? Rockets { get; init; }
     public Ff7BattlePrimaryState? PrimaryEffects { get; init; }
     public Ff7BattleSummonModelDraw? SummonModel { get; init; }
-    public IReadOnlySet<NativeBattleArenaPrimitiveId> SuppressArenaPrimitives { get; init; } = new HashSet<NativeBattleArenaPrimitiveId>();
+    public Ff7BattleSummonAnimation? SummonAnimation { get; init; }
+    public Ff7BattleProjectileBlend? ProjectileBlend { get; init; }
+    public Ff7BattleSummonBlend? SummonBlend { get; init; }
+    public IReadOnlySet<NativeBattleArenaPrimitiveId> SuppressArenaPrimitives { get; init; } = ImmutableHashSet<NativeBattleArenaPrimitiveId>.Empty;
 }
 
 /// <summary>Submits original FFVII stage and rigid actor geometry without advancing the battle.</summary>
 public sealed partial class Ff7BattleRenderer
 {
+    internal ICrossoverAppearance? AppearanceProvider { get; set; }
+    private readonly Dictionary<string, float> partyHeights = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, Vector4> actorBounds = [];
     private readonly List<CameraPart> actorParts = [];
+    private readonly Ff7ModelMaterialState actorMaterial = new();
     private Vector3[] actorCameraPositions = [];
     private int[]? arenaPartOffsets;
     private Vector3[] arenaCameraPositions = [];
@@ -54,10 +65,11 @@ public sealed partial class Ff7BattleRenderer
 
     private readonly LgpArchive archive;
     private readonly Ff7BattleArenaResources arena;
+    private readonly bool groundDepthEnabled;
     private readonly LgpArchive? magicArchive;
     private readonly PcTexture? cureTexture;
     private readonly PcTexture? grenadeTexture;
-    private readonly Dictionary<(Ff7BattleCureKind Kind, byte AtlasY), Ff7BattleBillboardRenderer> cure = [];
+    private readonly Dictionary<(ushort Clut, byte AtlasY), Ff7BattleBillboardRenderer> particleStrips = [];
     private Ff7BattleBillboardRenderer? braverShine;
     private Ff7BattleBillboardRenderer? braverImpact;
     private PixelImage? braverTrail;
@@ -72,8 +84,12 @@ public sealed partial class Ff7BattleRenderer
     private readonly Ff7ModelTextureCache modelTextures = new();
     private readonly PcTexture[] arenaTextures;
 
-    public Ff7BattleRenderer(LgpArchive archive, int locationId, LgpArchive? magicArchive = null, PcTexture? cureTexture = null, PcTexture? grenadeTexture = null, Ff7BattleShadowResources? shadow = null)
-        : this(archive, Ff7BattleArenaResources.Load(archive, locationId), magicArchive, cureTexture, grenadeTexture, shadow)
+    private readonly Ff7Installation? effectInstallation;
+
+    private Ff7Installation EffectInstallation() => effectInstallation ?? throw new InvalidOperationException("FFVII effect requires the installation supplying the original battle tables.");
+
+    public Ff7BattleRenderer(LgpArchive archive, int locationId, LgpArchive? magicArchive = null, PcTexture? cureTexture = null, PcTexture? grenadeTexture = null, Ff7BattleShadowResources? shadow = null, Ff7Installation? effectInstallation = null)
+        : this(archive, Ff7BattleArenaResources.Load(archive, locationId), magicArchive, cureTexture, grenadeTexture, shadow, effectInstallation: effectInstallation)
     {
     }
 
@@ -84,20 +100,22 @@ public sealed partial class Ff7BattleRenderer
         return new(archive, empty, null, null, null, null);
     }
 
-    public static Ff7BattleRenderer ForArena(ArenaResourceCache stages, int locationId, LgpArchive? magicArchive = null, PcTexture? cureTexture = null, PcTexture? grenadeTexture = null, Ff7BattleShadowResources? shadow = null)
+    public static Ff7BattleRenderer ForArena(ArenaResourceCache stages, int locationId, LgpArchive? magicArchive = null, PcTexture? cureTexture = null, PcTexture? grenadeTexture = null, Ff7BattleShadowResources? shadow = null, Ff7Installation? effectInstallation = null)
     {
         ArgumentNullException.ThrowIfNull(stages);
-        return new(stages.Archive, stages.Get(locationId), magicArchive, cureTexture, grenadeTexture, shadow, stages);
+        return new(stages.Archive, stages.Get(locationId), magicArchive, cureTexture, grenadeTexture, shadow, stages, effectInstallation);
     }
 
-    private Ff7BattleRenderer(LgpArchive archive, Ff7BattleArenaResources arena, LgpArchive? magicArchive, PcTexture? cureTexture, PcTexture? grenadeTexture, Ff7BattleShadowResources? shadow, ArenaResourceCache? resourceCache = null)
+    private Ff7BattleRenderer(LgpArchive archive, Ff7BattleArenaResources arena, LgpArchive? magicArchive, PcTexture? cureTexture, PcTexture? grenadeTexture, Ff7BattleShadowResources? shadow, ArenaResourceCache? resourceCache = null, Ff7Installation? effectInstallation = null)
     {
+        this.effectInstallation = effectInstallation;
         this.archive = archive;
         this.magicArchive = magicArchive;
         this.cureTexture = cureTexture;
         this.grenadeTexture = grenadeTexture;
         this.shadow = shadow;
         this.arena = arena;
+        groundDepthEnabled = shadow?.GroundDepthEnabled ?? (effectInstallation is null || arena.LocationId < 0 || Ff7PcExecutableData.LoadBattleGroundDepthEnabled(effectInstallation, arena.LocationId));
         this.resourceCache = resourceCache;
         arenaTextures = arena.Textures.Select(entry => entry.Texture).ToArray();
     }
@@ -222,58 +240,124 @@ public sealed partial class Ff7BattleRenderer
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         Ff7BattlePrimaryState? primary = frame.PrimaryEffects ?? frame.SearchScope?.Primary ?? frame.Cure?.Primary ?? frame.Bolt?.Primary ?? frame.Destroyed?.Primary ?? frame.Fire?.Primary ?? frame.Ice?.Primary ?? frame.Braver?.Primary ?? frame.BeatRush?.Primary ?? frame.BigShot?.Primary ?? frame.SmokeShot?.Primary ?? frame.Smog?.Primary ?? frame.Rockets?.Primary;
-        Ff7BattleStageFadeState? stageFade = frame.StageFade ?? primary?.StageFade;
-        ModelColorBlend? stageTint = stageFade is { Alpha: < 255 } fade ? new(fade.Red, fade.Green, fade.Blue, fade.Alpha) : null;
+        // The presentation uses the committed channels. Only simulation needs the next fade ramp.
+        byte stageAlpha = frame.StageFade?.Alpha ?? Ff7BattleStageFade.Alpha(primary?.StageTransparency ?? 0);
+        ModelColorBlend? stageTint = null;
+        if (stageAlpha != 255)
+        {
+            stageTint = frame.StageFade is { } fade ? new(fade.Red, fade.Green, fade.Blue, stageAlpha) : new(primary!.StageRed, primary.StageGreen, primary.StageBlue, stageAlpha);
+        }
         IReadOnlyList<CrossoverFf8BattleActorVisual> guests = frame.Guests.Count > 0 ? frame.Guests : frame.Guest is { } guest ? [guest] : [];
         IReadOnlyList<CrossoverNativeEffectVisual> guestEffects = frame.GuestEffectLayers.Count > 0 ? frame.GuestEffectLayers : frame.GuestEffects is { } effectLayer ? [effectLayer] : [];
-        CrossoverNativeStageColor? guestStageColor = guestEffects.Select(effect => effect.StageColor).FirstOrDefault(color => color is not null);
+        CrossoverNativeStageColor? guestStageColor = null;
+        CrossoverNativeEffectVisual? guestProjection = null;
+        bool hideArena = false;
+        for (int i = 0; i < guestEffects.Count; i++)
+        {
+            CrossoverNativeEffectVisual effect = guestEffects[i];
+            guestStageColor ??= effect.StageColor;
+            hideArena |= effect.HideArena;
+            if (effect.NativeSceneProjection)
+            {
+                guestProjection ??= effect;
+            }
+        }
         actorBounds.Clear();
+        bool captureEscape = PrepareEscapeCapture(primary);
+        PreparePandoraCapture(primary);
+        SummonStage stage = PrepareSummonStage(renderer, primary);
+        Ff7BattlePrimaryWhirlsandSurfaceDraw? whirlsand = PrepareWhirlsandCapture(renderer, primary);
+        PrepareTifaCapture(renderer, primary);
+        PrepareTentacleCapture(renderer, primary);
+        PrepareTimeDamageCapture(primary);
+        PrepareIfritCapture(primary);
         CameraView view = CameraView.Create(frame.Camera, width, height);
+        view = RotateTypoonView(view, stage.Typoon);
+        PrepareOdinCapture(renderer, primary, frame, view);
         ITriangleRenderer world = renderer;
-        if (guestEffects.FirstOrDefault(effect => effect.NativeSceneProjection) is { Memory.PrimitiveProcess.Depth: { } sourceDepth } nativeScene)
+        if (guestProjection is { Memory.PrimitiveProcess.Depth: { } sourceDepth } nativeScene)
         {
             world = new NativeSceneDepthPass(renderer, sourceDepth, nativeScene.Scale, frame.Camera.FocalLength ?? 512);
         }
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            Ff7ModelMaterialState material = new() { Cull = true };
-            if (!guestEffects.Any(effect => effect.HideArena))
+            if (primary?.HideScene == true)
             {
-                int[] offsets = PrepareArenaCameraPositions(view);
-                for (int partIndex = 0; partIndex < arena.Geometry.Count; partIndex++)
+                switch (stage.Sky)
                 {
-                    PcPolygonModel model = arena.Geometry[partIndex].Polygon;
-                    ReadOnlyMemory<Vector3> positions = arenaCameraPositions.AsMemory(offsets[partIndex], model.Vertices.Count);
-                    DrawModel(world, model, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives, cameraPositions: positions);
+                    case Ff7BattlePrimaryZeroSkyDraw zeroSky:
+                        DrawZeroSky(world, zeroSky, view);
+                        break;
+                    case Ff7BattlePrimaryKnightsSkyDraw sky:
+                        DrawKnightsSky(world, sky, view);
+                        break;
                 }
             }
-            foreach (Ff7BattleActorVisual actor in frame.Actors)
+            bool showScene = primary?.HideScene != true || captureEscape;
+            ushort actorMask = showScene ? ushort.MaxValue : primary!.SceneActorMask;
+            if (showScene)
             {
-                DrawActorShadow(world, actor, view);
-            }
-            foreach (CrossoverFf8BattleActorVisual shadowActor in guests)
-            {
-                CrossoverFf8BattleActorRenderer.DrawShadow(world, shadowActor, view.Transform, width, height, view.Focal);
-            }
-            foreach (Ff7BattleActorVisual actor in frame.Actors)
-            {
-                if (actor.ModelModifiers is not { Deferred: true })
+                if (stage.Ground is not Ff7BattlePrimaryNeoBahamutTerrainDraw { Frame: >= 43 and < 534 } && !hideArena)
                 {
-                    DrawActor(world, actor, view, frame.CaptureActorBounds);
+                    DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives, primary, hideBackdrop: stage.Typoon is { Age: >= 331 and <= 404 });
+                }
+                DrawSummonGround(world, stage.Ground, view);
+                if (whirlsand is not null)
+                {
+                    DrawWhirlsandSurface(world, whirlsand, view);
+                }
+                if (tentacleArena is not null)
+                {
+                    DrawTentacleTerrain(world, primary!, view);
                 }
             }
-            foreach (CrossoverFf8BattleActorVisual actor in guests)
+            if (actorMask != 0)
             {
-                Vector4? bounds = CrossoverFf8BattleActorRenderer.DrawWithBounds(world, actor, view.Transform, width, height, view.Focal, frame.CaptureActorBounds && actor.HostSlot.HasValue);
-                if (actor.HostSlot is int slot && bounds is { } modelBounds)
+                for (int i = 0; i < frame.Actors.Count; i++)
                 {
-                    actorBounds[slot] = modelBounds;
+                    Ff7BattleActorVisual actor = frame.Actors[i];
+                    if (showScene || ActorSelected(actor.Slot, actorMask))
+                    {
+                        DrawActorShadow(world, actor, view);
+                    }
+                }
+                for (int i = 0; i < guests.Count; i++)
+                {
+                    CrossoverFf8BattleActorVisual shadowActor = guests[i];
+                    if (showScene || ActorSelected(shadowActor.HostSlot, actorMask))
+                    {
+                        CrossoverFf8BattleActorRenderer.DrawShadow(world, shadowActor, view.Transform, width, height, view.Focal);
+                    }
+                }
+                for (int i = 0; i < frame.Actors.Count; i++)
+                {
+                    Ff7BattleActorVisual actor = frame.Actors[i];
+                    if (actor.ModelModifiers is not { Deferred: true } && (showScene || ActorSelected(actor.Slot, actorMask)))
+                    {
+                        DrawActor(world, actor, view, frame.CaptureActorBounds);
+                    }
+                }
+                for (int i = 0; i < guests.Count; i++)
+                {
+                    CrossoverFf8BattleActorVisual actor = guests[i];
+                    if (!showScene && !ActorSelected(actor.HostSlot, actorMask))
+                    {
+                        continue;
+                    }
+                    Vector4? bounds = CrossoverFf8BattleActorRenderer.DrawWithBounds(world, actor, view.Transform, width, height, view.Focal, frame.CaptureActorBounds && actor.HostSlot.HasValue);
+                    if (actor.HostSlot is int slot && bounds is { } modelBounds)
+                    {
+                        actorBounds[slot] = modelBounds;
+                    }
                 }
             }
-            foreach (Ff7BattleHitmarkState hitmark in frame.Hitmarks ?? [])
+            if (frame.Hitmarks is { } hitmarks)
             {
-                DrawHitmark(renderer, hitmark, view);
+                for (int i = 0; i < hitmarks.Count; i++)
+                {
+                    DrawHitmark(renderer, hitmarks[i], view);
+                }
             }
             if (frame.SecondaryEffects is { } secondary)
             {
@@ -320,9 +404,12 @@ public sealed partial class Ff7BattleRenderer
             {
                 DrawBigShot(renderer, bigShot, view);
             }
-            if (frame.SmokeShot is { Sprites.Count: > 0 } smokeShot)
+            if (primary is null && frame.SmokeShot is { Sprites.Count: > 0 } smokeShot)
             {
-                DrawSmokeShot(renderer, smokeShot, view);
+                for (int i = 0; i < smokeShot.Sprites.Count; i++)
+                {
+                    DrawSmokeShot(renderer, smokeShot.Sprites[i], smokeShot.Frame, view);
+                }
             }
             if (primary is null && frame.Destroyed is { Completed: false } destroyedEffect)
             {
@@ -342,22 +429,26 @@ public sealed partial class Ff7BattleRenderer
             }
             if (primary is not null)
             {
-                DrawPrimaryEffects(renderer, primary, view);
+                DrawPrimaryEffects(renderer, primary, view, frame.ProjectileBlend);
             }
-            foreach (Ff7BattleActorVisual actor in frame.Actors)
+            if (primary?.HideScene != true || primary.SceneActorMask != 0)
             {
-                if (actor.ModelModifiers is { Deferred: true })
+                for (int i = 0; i < frame.Actors.Count; i++)
                 {
-                    DrawActor(world, actor, view, frame.CaptureActorBounds);
+                    Ff7BattleActorVisual actor = frame.Actors[i];
+                    if (actor.ModelModifiers is { Deferred: true } && (primary?.HideScene != true || ActorSelected(actor.Slot, primary.SceneActorMask)))
+                    {
+                        DrawActor(world, actor, view, frame.CaptureActorBounds);
+                    }
                 }
             }
             if (frame.SummonModel is { } summon)
             {
-                DrawSummonModel(renderer, summon, view);
+                DrawSummonModel(renderer, summon, view, frame.SummonAnimation, frame.SummonBlend);
             }
-            foreach (CrossoverNativeEffectVisual guestEffect in guestEffects)
+            for (int i = 0; i < guestEffects.Count; i++)
             {
-                guestEffect.Draw(renderer, frame.Camera, width, height);
+                guestEffects[i].Draw(renderer, frame.Camera, width, height);
             }
             afterDraw?.Invoke();
         }
@@ -375,8 +466,46 @@ public sealed partial class Ff7BattleRenderer
         }
         byte alpha = actor.ModelModifiers?.Alpha ?? 255;
         ModelColorBlend? tint = actor.ModelModifiers is { Alpha: < 255 } modifiers ? new(modifiers.Red, modifiers.Green, modifiers.Blue, alpha) : null;
-        Ff7ModelMaterialState material = new() { Cull = true };
+        Ff7ModelMaterialState material = actorMaterial;
+        material.Reset(cull: true);
         Ff7BattleScreenBounds bounds = default;
+        if (actor.PartyCharacter is int character && AppearanceProvider?.HasCharacter(character) == true)
+        {
+            CrossoverActorMesh mesh = AppearanceProvider.Sample(character, actor.GuestPose);
+            if (!partyHeights.TryGetValue(actor.ModelPrefix, out float height))
+            {
+                Ff7BattleActorVisual neutral = new(actor.ModelPrefix, Vector3.Zero, 0, 0, 0);
+                height = CrossoverActorMesh.Measure(CaptureActorGeometry(neutral).Vertices);
+                partyHeights.Add(actor.ModelPrefix, height);
+            }
+            Matrix4x4 transform = mesh.Fit(height) * BattleRigidPose.WorldTransform(actor.Position, actor.FacingRadians, actor.ModelModifiers?.PoseTransform) * (actor.PresentationTransform ?? Matrix4x4.Identity);
+            foreach (CrossoverActorPart part in mesh.Parts)
+            {
+                var positions = new CameraSpaceVertex[part.Positions.Length];
+                for (int i = 0; i < positions.Length; i++)
+                {
+                    Vector3 point = view.Transform(Vector3.Transform(part.Positions[i], transform));
+                    Vector4 color = part.Color(i);
+                    if (tint is { } blend)
+                    {
+                        color = Vector4.Lerp(new Vector4(blend.Red, blend.Green, blend.Blue, alpha) / 255, color, alpha / 255f);
+                        color.W = alpha / 255f;
+                    }
+                    positions[i] = new(point, part.Uvs[i], actor.NativeColor?.ApplyHost(color, 0) ?? color);
+                    if (captureBounds && alpha != 0)
+                    {
+                        bounds.Add(point, view.Width, view.Height, view.Focal);
+                    }
+                }
+                TriangleMaterial surface = part.Material with { DepthComparison = TriangleDepthComparison.GreaterEqual, Blend = alpha == 255 ? part.Material.Blend : TriangleBlend.Alpha, TextureSelectsAlpha = false };
+                CameraSpaceMesh.Draw(renderer, positions, part.Indices, view.Width, view.Height, view.Focal, surface, cull: false, affine: false);
+            }
+            if (actor.Slot is int mappedSlot && bounds.Value is { } mappedBounds)
+            {
+                actorBounds[mappedSlot] = mappedBounds;
+            }
+            return;
+        }
         actorParts.Clear();
         int nextPosition = 0;
         VisitActorGeometry(actor, (model, textures, transform) =>
@@ -452,7 +581,7 @@ public sealed partial class Ff7BattleRenderer
         return modelTextures.Get(texture, textureIndex, actorPalette);
     }
 
-    private void DrawModel(ITriangleRenderer renderer, PcPolygonModel model, IReadOnlyList<PcTexture> textures, Matrix4x4 transform, CameraView view, Ff7ModelMaterialState material, float opacity = 1, ModelColorBlend? colorBlend = null, CrossoverNativeStageColor? guestStageColor = null, int? arenaPart = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressedArenaPrimitives = null, CrossoverNativeActorColor? nativeActorColor = null, ImmutableDictionary<int, uint>? actorPalette = null, bool? actorTransparentPass = null, ushort? nativeUvOffset = null, ReadOnlyMemory<Vector3> cameraPositions = default)
+    private void DrawModel(ITriangleRenderer renderer, PcPolygonModel model, IReadOnlyList<PcTexture> textures, Matrix4x4 transform, CameraView view, Ff7ModelMaterialState material, float opacity = 1, ModelColorBlend? colorBlend = null, CrossoverNativeStageColor? guestStageColor = null, int? arenaPart = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressedArenaPrimitives = null, CrossoverNativeActorColor? nativeActorColor = null, ImmutableDictionary<int, uint>? actorPalette = null, bool? actorTransparentPass = null, ushort? nativeUvOffset = null, ReadOnlyMemory<Vector3> cameraPositions = default, int? effectBlendMode = null, PixelImage? effectTexture = null, (int First, int Second)? suppressedGroups = null)
     {
         if (model.Groups.Count != model.RenderStates.Count)
         {
@@ -460,6 +589,10 @@ public sealed partial class Ff7BattleRenderer
         }
         for (int index = 0; index < model.Groups.Count; index++)
         {
+            if (suppressedGroups is { } hidden && (index == hidden.First || index == hidden.Second))
+            {
+                continue;
+            }
             PcModelGroup group = model.Groups[index];
             PcRenderState state = model.GetRenderState(index);
             if (actorTransparentPass is bool transparent && ((state.Options & 0x400) != 0) != transparent)
@@ -467,6 +600,11 @@ public sealed partial class Ff7BattleRenderer
                 continue;
             }
             material.Apply(state);
+            float vertexAlpha = state.VertexAlpha;
+            if (effectBlendMode is int mode)
+            {
+                vertexAlpha = material.ApplyEffectBlend(mode);
+            }
             PixelImage? image = null;
             if (group.TexturesUsed != 0)
             {
@@ -474,9 +612,10 @@ public sealed partial class Ff7BattleRenderer
                 {
                     throw new InvalidDataException($"FFVII battle P group {index} references absent texture {group.TextureNumber}.");
                 }
-                image = BattleModelTexture(textures[group.TextureNumber], group.TextureNumber, actorPalette);
+                image = effectTexture ?? BattleModelTexture(textures[group.TextureNumber], group.TextureNumber, actorPalette);
             }
-            TriangleMaterial triangleMaterial = new(image, opacity < 1 ? TriangleBlend.Alpha : material.Blend, material.DepthTest ? TriangleDepthComparison.GreaterEqual : TriangleDepthComparison.Always, material.DepthWrite && opacity == 1, material.AlphaReference, material.Sampler) { PreserveTargetAlpha = false, TextureSelectsAlpha = false };
+            TriangleBlend blendMode = effectBlendMode is null && opacity < 1 ? TriangleBlend.Alpha : material.Blend;
+            TriangleMaterial triangleMaterial = new(image, blendMode, material.DepthTest ? TriangleDepthComparison.GreaterEqual : TriangleDepthComparison.Always, material.DepthWrite && opacity == 1, material.AlphaReference, material.Sampler) { PreserveTargetAlpha = false, TextureSelectsAlpha = false };
             triangleMaterial = nativeActorColor?.ApplyHostMaterial(triangleMaterial, material.BlendMode) ?? triangleMaterial;
             CameraSpaceVertex Vertex(int local)
             {
@@ -494,7 +633,9 @@ public sealed partial class Ff7BattleRenderer
                     green = MathF.Round(green * originalWeight + blend.Green * tintWeight);
                     blue = MathF.Round(blue * originalWeight + blend.Blue * tintWeight);
                 }
-                Vector4 color = new(red / 255f, green / 255f, blue / 255f, (argb >> 24) / 255f * state.VertexAlpha / 255f * opacity);
+                // ONE/ONE ignores source alpha. Fade the source color without dimming the destination.
+                float intensity = effectBlendMode == 1 ? opacity : 1;
+                Vector4 color = new(red * intensity / 255f, green * intensity / 255f, blue * intensity / 255f, (argb >> 24) / 255f * vertexAlpha / 255f * (effectBlendMode == 1 ? 1 : opacity));
                 color = nativeActorColor?.ApplyHost(color, material.BlendMode) ?? color;
                 Vector2 uv = image is null ? Vector2.Zero : ApplyActorUvOffset(model.TextureCoordinates[group.TextureCoordinateStart + local], nativeUvOffset);
                 Vector3 position = cameraPositions.IsEmpty ? view.Transform(Vector3.Transform(model.Vertices[vertex], transform)) : cameraPositions.Span[vertex];
@@ -531,7 +672,7 @@ public sealed partial class Ff7BattleRenderer
         {
             if (braverTrail is null)
             {
-                PcTexture texture = PcTexture.Read(Read(MagicArchive(), "blaver01.tex"));
+                PcTexture texture = ReadMagicTexture(MagicArchive(), "blaver01.tex");
                 byte[] header = texture.Header.ToArray();
                 BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xD0), (0x7888 >> 6) - BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(0xE0)));
                 braverTrail = Ff7TextureDecoder.Decode(texture with { Header = header });
@@ -584,33 +725,29 @@ public sealed partial class Ff7BattleRenderer
     private void DrawBoltStrike(ITriangleRenderer renderer, Ff7BattleBoltStrike strike, int frame, CameraView view)
     {
         const string archivePath = "ff7/data/battle/magic/thunder/";
-        shockwave ??= PcPolygonModel.Read(Read(MagicArchive(), archivePath + "thund_3.p"));
-        shockwaveTextures ??= [PcTexture.Read(Read(MagicArchive(), archivePath + "sonic_1.tex"))];
+        shockwave ??= PcPolygonModel.Read(Read(MagicArchive(), archivePath + "thund_3.p"), vertexScale: 25);
+        shockwaveTextures ??= [ReadMagicTexture(MagicArchive(), archivePath + "sonic_1.tex")];
         if (frame < 9)
         {
-            lightning ??= LoadBillboard("kami_1.s", [archivePath + "thunde00.tex"], 5, _ => 0);
+            lightning ??= LoadBillboard("kami_1.s", [archivePath + "thunde00.tex"], 5, _ => 0, TriangleBlend.Add);
             lightning.Draw(renderer, frame / 2, SpriteAnchor(strike.X, strike.Y, strike.Z, strike.CollisionRadius, view), view.Width, view.Height, view.Focal, scale: 2);
         }
         float scale = 1 + frame / 8f;
         float opacity = frame < 8 ? 1 : (16 - frame) / 8f;
         Matrix4x4 transform = Matrix4x4.CreateScale(scale) * Matrix4x4.CreateRotationX(MathF.PI / 2) * Matrix4x4.CreateTranslation(strike.X, strike.Y, strike.Z);
-        DrawModel(renderer, shockwave, shockwaveTextures, transform, view, new() { Cull = true }, opacity);
+        DrawModel(renderer, shockwave, shockwaveTextures, transform, view, BeginEffectMaterial(), opacity, effectBlendMode: 1);
     }
 
     private void DrawBoltSpark(ITriangleRenderer renderer, Ff7BattleBoltSpark spark, CameraView view)
     {
         const string archivePath = "ff7/data/battle/magic/thunder/";
-        sparks ??= LoadBillboard(archivePath + "spark_1.s", [archivePath + "thunde01.tex"], 8, _ => 0);
+        sparks ??= LoadBillboard(archivePath + "spark_1.s", [archivePath + "thunde01.tex"], 8, _ => 0, TriangleBlend.Add);
         sparks.Draw(renderer, spark.Frame, SpriteAnchor(spark.X, spark.Y, spark.Z, spark.CollisionRadius, view), view.Width, view.Height, view.Focal, scale: 2, flip: spark.Flip);
     }
 
     private void DrawCureParticle(ITriangleRenderer renderer, Ff7BattleCureKind kind, Ff7BattleCureParticle particle, CameraView view)
     {
-        if (!cure.TryGetValue((kind, particle.AtlasY), out Ff7BattleBillboardRenderer? particles))
-        {
-            particles = LoadCure(kind, particle.AtlasY);
-            cure.Add((kind, particle.AtlasY), particles);
-        }
+        Ff7BattleBillboardRenderer particles = SharedParticleStrip(particle.Clut(kind), particle.AtlasY);
         particles.Draw(renderer, particle.Frame, SpriteAnchor(particle.X, particle.Y, particle.Z, 500, view), view.Width, view.Height, view.Focal, particle.Scale / 4096f);
     }
 
@@ -621,28 +758,35 @@ public sealed partial class Ff7BattleRenderer
             0x2C => 0,
             0x2D => 1,
             _ => throw new NotSupportedException($"FFVII Fire billboard uses unsupported texture page 0x{page:X4}.")
-        });
+        }, TriangleBlend.Add);
         fire.Draw(renderer, sprite.Frame, SpriteAnchor(sprite.X, sprite.Y, sprite.Z, sprite.CollisionRadius, view), view.Width, view.Height, view.Focal);
     }
 
     private void DrawIceCrystal(ITriangleRenderer renderer, Ff7BattleIceCrystal crystal, int frame, CameraView view)
     {
+        float opacity = Ff7BattleIceEffect.Opacity(frame);
+        if (opacity == 0 || frame == 0)
+        {
+            return;
+        }
         ice ??= LoadIce();
         Matrix4x4 transform = Matrix4x4.CreateScale(Ff7BattleIceEffect.Scale(frame, crystal.CollisionRadius)) * Matrix4x4.CreateTranslation(crystal.X, crystal.Y, crystal.Z);
-        DrawModel(renderer, ice, [], transform, view, new() { Cull = true }, Ff7BattleIceEffect.Opacity(frame));
+        DrawModel(renderer, ice, [], transform, view, BeginEffectMaterial(), opacity, effectBlendMode: 1);
     }
 
-    private Ff7BattleBillboardRenderer LoadBillboard(string name, string[] textures, int frames, Func<ushort, int> selectPage, TriangleBlend blend = TriangleBlend.Replace, bool nativePageOrigin = false)
+    private Ff7BattleBillboardRenderer LoadBillboard(string name, string[] textures, int frames, Func<ushort, int> selectPage, TriangleBlend blend, bool nativePageOrigin = false, int? paletteOverride = null)
     {
         LgpArchive magic = MagicArchive();
-        PcTexture[] pages = textures.Select(texture => PcTexture.Read(Read(magic, texture))).ToArray();
-        Ff7BattleBillboardRenderer renderer = new(BattleBillboard.Read(Read(magic, name)), pages, selectPage, blend, nativePageOrigin: nativePageOrigin);
+        PcTexture[] pages = textures.Select(texture => ReadMagicTexture(magic, texture)).ToArray();
+        Ff7BattleBillboardRenderer renderer = new(BattleBillboard.Read(Read(magic, name)), pages, selectPage, blend, paletteOverride, nativePageOrigin);
         if (renderer.FrameCount != frames)
         {
             throw new InvalidDataException($"FFVII battle billboard '{name}' differs from its native callback duration.");
         }
         return renderer;
     }
+
+    private static bool ActorSelected(int? slot, ushort mask) => slot is >= 0 and < 16 && (mask & (1 << slot.Value)) != 0;
 
     private static Vector3 SpriteAnchor(short x, short y, short z, int radius, CameraView view)
     {
@@ -669,27 +813,32 @@ public sealed partial class Ff7BattleRenderer
         return magicArchive ?? throw new InvalidOperationException("FFVII battle effect presentation requires its original magic archive.");
     }
 
-    private Ff7BattleBillboardRenderer LoadCure(Ff7BattleCureKind kind, byte atlasY)
+    private void DrawTranquilizer(ITriangleRenderer renderer, Ff7BattlePrimaryTranquilizerDraw draw, CameraView view)
     {
-        PcTexture texture = cureTexture ?? throw new InvalidOperationException("FFVII Cure presentation requires its original battle effect texture.");
-        ushort clut = kind switch
+        Vector3 anchor = view.Transform(new(draw.X, draw.Y, draw.Z));
+        SharedParticleStrip(0x7947, 0).Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, brightness: draw.Brightness / 128f);
+    }
+
+    private Ff7BattleBillboardRenderer SharedParticleStrip(ushort clut, byte atlasY)
+    {
+        if (particleStrips.TryGetValue((clut, atlasY), out Ff7BattleBillboardRenderer? particles))
         {
-            Ff7BattleCureKind.Ether => 0x7A47,
-            Ff7BattleCureKind.Antidote => 0x7887,
-            Ff7BattleCureKind.PhoenixDown => 0x78C7,
-            _ => 0x7807
-        };
+            return particles;
+        }
+        PcTexture texture = cureTexture ?? throw new InvalidOperationException("FFVII particles require the original shared battle effect texture.");
         IReadOnlyList<BattleBillboardQuad>[] frames = new IReadOnlyList<BattleBillboardQuad>[atlasY == 0x80 ? 8 : 9];
         for (int frame = 0; frame < frames.Length; frame++)
         {
             frames[frame] = [new(0, 0, -16, -16, (short)(frame % 8 * 32), atlasY, 0x3A, clut, 31, 31)];
         }
-        return new(frames, [texture], _ => 0, TriangleBlend.Add);
+        particles = new(frames, [texture], _ => 0, TriangleBlend.Add);
+        particleStrips.Add((clut, atlasY), particles);
+        return particles;
     }
 
     private PcPolygonModel LoadIce()
     {
-        return PcPolygonModel.Read(Read(MagicArchive(), "brizad.p"));
+        return PcPolygonModel.Read(Read(MagicArchive(), "brizad.p"), vertexScale: 25);
     }
 
     private ActorModel LoadActor(string prefix)
@@ -717,7 +866,8 @@ public sealed partial class Ff7BattleRenderer
         PcTexture[] textures = new PcTexture[textureCount];
         for (int index = 0; index < textures.Length; index++)
         {
-            textures[index] = PcTexture.Read(ReadPart(EncodeLetters(2 + index)));
+            PcTexture texture = PcTexture.Read(ReadPart(EncodeLetters(2 + index)));
+            textures[index] = Ff7BattleTextureName.EnemyName(prefix, index) is { } key ? archive.BindTexture(texture, key) : texture;
         }
         PcPolygonModel?[] parts = new PcPolygonModel?[data.Bones.Count];
         for (int index = 0; index < parts.Length; index++)
@@ -812,7 +962,7 @@ public sealed partial class Ff7BattleRenderer
 
     private readonly record struct ModelColorBlend(byte Red, byte Green, byte Blue, byte OriginalWeight);
 
-    private readonly record struct CameraView(Vector3 Position, Vector3 Right, Vector3 Up, Vector3 Forward, int Width, int Height, float Focal, Vector2 ProjectionShift)
+    private readonly record struct CameraView(Vector3 Position, Vector3 Right, Vector3 Up, Vector3 Forward, int Width, int Height, float Focal, Vector2 ProjectionShift, int NativeFocal)
     {
         public static CameraView Create(SceneCameraPlacement camera, int width, int height)
         {
@@ -824,14 +974,18 @@ public sealed partial class Ff7BattleRenderer
                 Vector2 scale = new(projection.Width / 320f, projection.Height / (float)CrossoverNativeSpriteRenderer.NativeDrawHeight);
                 Vector2 centerOffset = new(projection.X + projection.Width / 2f - width / 2f, projection.Y + projection.Height / 2f - height / 2f);
                 float focal = nativeFocal * scale.X;
-                return new(basis.Position, basis.Right, basis.Up * (scale.Y / scale.X), basis.Forward, width, height, focal, (camera.ScreenOffset * scale + centerOffset) / focal);
+                return new(basis.Position, basis.Right, basis.Up * (scale.Y / scale.X), basis.Forward, width, height, focal, (camera.ScreenOffset * scale + centerOffset) / focal, nativeFocal);
             }
-            return new(basis.Position, basis.Right, basis.Up, basis.Forward, width, height, nativeFocal * height / 240f, camera.ScreenOffset / nativeFocal);
+            return new(basis.Position, basis.Right, basis.Up, basis.Forward, width, height, nativeFocal * height / 240f, camera.ScreenOffset / nativeFocal, nativeFocal);
         }
 
         public Vector3 Transform(Vector3 world)
         {
-            Vector3 relative = world - Position;
+            return TransformDirection(world - Position);
+        }
+
+        public Vector3 TransformDirection(Vector3 relative)
+        {
             float depth = Vector3.Dot(relative, Forward);
             return new(Vector3.Dot(relative, Right) + ProjectionShift.X * depth, Vector3.Dot(relative, Up) - ProjectionShift.Y * depth, depth);
         }

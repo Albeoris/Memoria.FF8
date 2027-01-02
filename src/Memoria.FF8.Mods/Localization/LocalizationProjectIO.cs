@@ -349,12 +349,20 @@ public static partial class LocalizationProjectIO
     private static void ValidateCore(LocalizationProject project, LocalizationProjectReadCache? cache, bool validateTargetText)
     {
         ValidateManifest(project.Manifest);
+        if (project.Manifest.MappingVersion == "ff7-1" && (project.Manifest.SchemaVersion != 1 || project.Manifest.SourceLanguage != project.Manifest.FieldScriptBaseLanguage))
+        {
+            throw new InvalidDataException("An FFVII translation requires matching source and resource languages.");
+        }
         LocalizationEditionProjection.ValidateBindings(project);
         ValidateArtworkFiles(project, cache);
         HashSet<string> keys = new(StringComparer.Ordinal);
         Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase);
         foreach (LocalizationRecord row in project.Entries)
         {
+            if (project.Manifest.MappingVersion == "ff7-1" || row.Category == "FF7")
+            {
+                _ = Ff7Localization.ResourceKey(row, project.Manifest.SourceLanguage);
+            }
             if (validateTargetText)
             {
                 LocalizationTextValidation.Validate(row);
@@ -373,6 +381,7 @@ public static partial class LocalizationProjectIO
             string keyPattern = row.Category switch
             {
                 "Fields" => @"\A[0-9]{4,}(_ctx_[a-fA-F0-9]{8,64})?\z",
+                "FF7" when project.Manifest.MappingVersion == "ff7-1" && row.File.StartsWith("ff7.", StringComparison.Ordinal) => @"\A[A-Za-z0-9_.-]+\z",
                 "System" when row.File == SystemTextCatalog.File => @"\A[A-Za-z0-9_.-]+\z",
                 _ => @"\A[0-9]{4,}\z"
             };

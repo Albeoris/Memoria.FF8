@@ -14,6 +14,7 @@ public sealed partial class BattleSession
             BattleModelOwner owner = RequirePresentationModelOwner(roster, actor);
             NativeBattleModelActorFacts captured = new(actor.Id, actor.IsPlayer, actor.ModelId, actor.NativeStatusTimers[12], actor.NativeStatusTimers[10])
             {
+                UsesWeaponTrigger = IsGunbladeAttack(actor, BattleAbility.Attack),
                 EnemyMessages = actor.NativeAi?.Texts,
                 InnateSavedStatuses = actor.NativeTemplate?.NativeStatusAllocation?.Saved ?? 0,
                 RawBattleStatuses = NativeBattleStatusBits(actor),
@@ -49,6 +50,7 @@ public sealed partial class BattleSession
             }
             facts.Add(owner, new(actor.Id, actor.IsPlayer, actor.ModelId, actor.NativeStatusTimers[12], actor.NativeStatusTimers[10])
             {
+                UsesWeaponTrigger = IsGunbladeAttack(actor, BattleAbility.Attack),
                 EnemyMessages = actor.NativeAi?.Texts,
                 RawBattleStatuses = NativeBattleStatusBits(actor),
                 CurrentHp = actor.CurrentHp,

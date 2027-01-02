@@ -123,7 +123,7 @@ internal sealed partial class CrossoverGuestHostActions
                 capabilityVersion++;
             }
             IEnumerable<MenuProbe> requests = process.HasValue ? ReadProcessCapabilityRequests() : ReadCapabilityRequests(limitReady);
-            MenuProbe[] probes = requests.Where(request => !prioritizedOnly || (ActorSlot, AbilityCapabilityKey(request.Ability, request.Target, request.Targets)) == prioritizedCapability).ToArray();
+            MenuProbe[] probes = requests.Where(request => !prioritizedOnly || (ActorSlot, AbilityCapabilityKey(request.Ability, request.Target, request.Targets, request.Action.SummonEffect)) == prioritizedCapability).ToArray();
             if (probes.Length != 0)
             {
                 capabilityRound = new(probes, CreateProbeCapture(visual.Model, process.HasValue));
@@ -144,7 +144,7 @@ internal sealed partial class CrossoverGuestHostActions
                 return;
             }
             CapturedProbeContext context = current.Capture.Complete();
-            var requests = current.Requests.Select(request => (Request: request, Key: AbilityCapabilityKey(request.Ability, request.Target, request.Targets)))
+            var requests = current.Requests.Select(request => (Request: request, Key: AbilityCapabilityKey(request.Ability, request.Target, request.Targets, request.Action.SummonEffect)))
                 .OrderByDescending(entry => (ActorSlot, entry.Key) == prioritizedCapability);
             foreach (var group in requests.GroupBy(entry => SharedInputs(entry.Request)))
             {
@@ -155,7 +155,9 @@ internal sealed partial class CrossoverGuestHostActions
                 ImmutableArray<CrossoverMenuChoice> aliases = group.Skip(1).Select(entry => MenuChoice(entry.Request)).Where(alias => alias != choice).Distinct().ToImmutableArray();
                 // Native Limit processes and an owned dispatch reservation establish their own
                 // demand outside the ordinary command menu or target picker.
-                CrossoverMenuProbe? menu = process.HasValue || prioritizedOnly ? null : new(ActorSlot, choice, request.Targets, aliases);
+                // A GF can switch sides or choose another target after it charges. The picker still shows the initial side.
+                ushort interestTargets = request.Action.SummonEffect is null ? request.Targets : (ushort)0x3F7;
+                CrossoverMenuProbe? menu = process.HasValue || prioritizedOnly ? null : new(ActorSlot, choice, interestTargets, aliases);
                 bool zombie = group.Key.Zombie;
                 Task<string?> proof = capabilityPreparation.Enqueue(queueKey, current.Cancel.Token, (game, stop) => context.ProbeMenu(game, request, zombie, stop), urgentlyRequested, menu);
                 foreach (var entry in group)
@@ -373,11 +375,24 @@ internal sealed partial class CrossoverGuestHostActions
         }
     }
 
+    private static IEnumerable<CrossoverGuestAbility> GuardianCapabilityChoices(CrossoverGuestAbility choice)
+    {
+        if (choice.GuardianSummon is not { Attacks.Length: > 1 } summon)
+        {
+            yield return choice;
+            yield break;
+        }
+        foreach (BattleNativeAction attack in summon.Attacks)
+        {
+            yield return choice with { NativeAction = attack };
+        }
+    }
+
     private IEnumerable<MenuProbe> ReadCapabilityRequests(bool limitReady)
     {
         List<MenuProbe> first = [];
         List<MenuProbe> rest = [];
-        foreach (CrossoverGuestAbility choice in ReadOriginAbilities())
+        foreach (CrossoverGuestAbility choice in ReadOriginAbilities().SelectMany(GuardianCapabilityChoices))
         {
             if (choice.NativeAction is not { TargetFlags: byte flags } action || UsesOrdinaryPresentationBridge(action) || IsTargetOperation(choice.Key) || choice.RuleUnsupportedReason is not null || CrossoverBattleAbilityRules.UnsupportedReason(action) is not null || TargetingUnsupportedReason(action) is not null ||
                 IsDrawCast(choice.Key) && !OperationAvailable((ushort)(DrawStockKey | DrawMagic(choice.Key)), DrawSource(choice.Key)))
@@ -424,7 +439,7 @@ internal sealed partial class CrossoverGuestHostActions
     {
         ushort targets = AbilityTargetMask(action, slot);
         return targets != 0 && !host.Actors.Any(actor => (targets & (1 << actor.Actor.Slot)) != 0 && !host.IsActorPresentationReady(actor.Actor.Slot)) &&
-            !abilityCapabilities.ContainsKey(AbilityCapabilityKey(key, slot, targets)) ? new(action, key, slot, targets) : null;
+            !abilityCapabilities.ContainsKey(AbilityCapabilityKey(key, slot, targets, action.SummonEffect)) ? new(action, key, slot, targets) : null;
     }
 
     private ProbeCapture CreateProbeCapture(NativeBattleGraphicsModel source, bool process = false)

@@ -96,7 +96,7 @@ public sealed partial class FfnxTextureResolver
             return null;
         }
         string name = $"field/mapdata/{owner[1]}/{owner[1]}";
-        string[] roots = context.Source.Language is null or "en" ? ["mods/textures/eng/", "mods/textures/"] : ["mods/textures/"];
+        string[] roots = LanguageRoots(context.Source.Language);
         return new[] { ".dds", ".png" }.SelectMany(extension => roots.SelectMany(root => catalog.FindAll(ModFormat.Junction, root + name + extension))).FirstOrDefault();
     }
 

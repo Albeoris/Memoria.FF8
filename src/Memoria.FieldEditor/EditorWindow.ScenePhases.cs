@@ -113,7 +113,7 @@ internal sealed partial class EditorWindow
         return descriptions.Length > 0 ? string.Join("\n", descriptions) : T("Scene setup", "Настройка сцены");
     }
 
-    private void DrawAuthoredScene(EditorDocument selected, EditorScene scene, FieldScriptEdit edit)
+    private void DrawAuthoredScene(EditorDocument selected, EditorScene scene, FieldScriptEdit edit, int? focusLine)
     {
         if (selected.OriginalQuestion(edit) is { } original && selected.ExtendedChoice(original) is { } extension)
         {
@@ -122,7 +122,7 @@ internal sealed partial class EditorWindow
             {
                 sceneBody.Children.Add(Copy(extension.Reply));
             }
-            foreach (string phrase in BranchTitles(selected, extension.Actions))
+            foreach (string phrase in BranchTitles(selected, EditorSceneSyntax.Read(extension.Actions)))
             {
                 sceneBody.Children.Add(Copy(phrase));
             }
@@ -130,70 +130,119 @@ internal sealed partial class EditorWindow
             InspectSceneStep(selected, original);
             return;
         }
-        string[][] lines = EditorChoicePath.Lines(EditorSceneActions.Format(edit.Actions, edit.AuthoringSource));
-        int ask = Array.FindIndex(lines, words => words[0] == "ask");
-        string[] options = ask >= 0 ? AuthoredOptions(selected, lines[ask]).ToArray() : [];
-        EditorChoicePath[] routes = options.Select((_, index) => EditorChoicePath.Trace(lines, ask, index)).ToArray();
+        EditorSceneSyntax syntax = EditorSceneSyntax.ForActions(edit.Actions, edit.AuthoringSource);
+        EditorSceneCommand[] commands = syntax.Commands;
+        int[] questions = Enumerable.Range(0, commands.Length).Where(index => commands[index].Words[0] == "ask").ToArray();
         var key = (selected.Field.Id, scene.Key);
+        int focus = Array.FindIndex(commands, command => command.Line == focusLine);
+        int ask = focus < 0
+            ? questions.FirstOrDefault(index => commands[index].Line == selectedQuestionLines.GetValueOrDefault(key, -1), -1)
+            : questions.LastOrDefault(index => index <= focus, -1);
+        if (ask < 0)
+        {
+            ask = questions.FirstOrDefault(-1);
+        }
+        if (ask >= 0)
+        {
+            selectedQuestionLines[key] = commands[ask].Line;
+        }
+        if (questions.Length > 1)
+        {
+            string[] prompts = questions.Select(index => $"#{commands[index].Line + 1} · {ShortLine(AuthoredMessage(selected, commands[index].Words[1]), 44)}").ToArray();
+            ComboBox questionPicker = new() { Name = "SceneQuestion", ItemsSource = prompts, SelectedIndex = Array.IndexOf(questions, ask) };
+            questionPicker.SelectionChanged += (_, _) =>
+            {
+                if (questionPicker.SelectedIndex >= 0)
+                {
+                    ChangeSceneSelection(() => SelectQuestion(questions[questionPicker.SelectedIndex]));
+                }
+            };
+            sceneBody.Children.Add(Labeled(T("Question", "Вопрос"), questionPicker));
+        }
+        string[] options = ask >= 0 ? AuthoredOptions(selected, commands[ask].Words).ToArray() : [];
+        EditorChoicePath[] routes = options.Select((_, index) => EditorChoicePath.Trace(syntax, ask, index)).ToArray();
         int active = sceneBranches.GetValueOrDefault(key) ?? -1;
         if ((uint)active >= routes.Length)
         {
             active = -1;
         }
-        EditorChoicePath path = active < 0 ? EditorChoicePath.Trace(lines, ask, null) : routes[active];
-        int answerEnd = routes.Length > 1 ? Enumerable.Range(ask + 1, lines.Length - ask - 1).Where(index => routes.Any(route => route.Visible.Contains(index)) && !routes.All(route => route.Visible.Contains(index))).DefaultIfEmpty(ask).Max() : lines.Length;
-        int end = ask < 0 ? Array.FindIndex(lines, words => words[0] is "restore-input" or "transfer") : -1;
+        EditorChoicePath path = active < 0 ? EditorChoicePath.Trace(syntax, ask, null) : routes[active];
+        int answerEnd = routes.Length > 1 ? Enumerable.Range(ask + 1, commands.Length - ask - 1).Where(index => routes.Any(route => route.Visible.Contains(index)) && !routes.All(route => route.Visible.Contains(index))).DefaultIfEmpty(ask).Max() : commands.Length;
+        int end = ask < 0 ? Array.FindIndex(commands, command => command.Words[0] is "restore-input" or "transfer") : -1;
         if (options.Length > 1)
         {
-            ComboBox picker = new() { ItemsSource = options.Prepend(T("All branches", "Все ветки")).ToArray(), SelectedIndex = active + 1 };
-            picker.SelectionChanged += (_, _) =>
+            ComboBox picker = new() { Name = "SceneChoicePath", ItemsSource = options.Prepend(T("All branches", "Все ветки")).ToArray(), SelectedIndex = active + 1 };
+            picker.SelectionChanged += (_, _) => ChangeSceneSelection(() =>
             {
                 sceneBranches[key] = picker.SelectedIndex - 1;
                 DrawScene(scene, edit);
-            };
+            });
             sceneBody.Children.Add(Labeled(T("Choice path", "Ветка ответа"), picker));
         }
         if (path.Uncertain.Count > 0)
         {
-            sceneBody.Children.Add(Copy(T("◇ Depends on game state or a later choice. Both possible paths are shown in script order.", "◇ Зависит от состояния игры или следующего выбора. Показаны обе возможные ветки в порядке сценария.")));
+            sceneBody.Children.Add(Copy(T("◇ Depends on game state or another choice. Both possible paths are shown in script order.", "◇ Зависит от состояния игры или другого выбора. Показаны обе возможные ветки в порядке сценария.")));
         }
         Grid matrix = PhaseGrid(ask >= 0 ? T("Conversation", "Разговор") : T("Scene actions", "Действия"), T("After the answer", "После ответа"), T("Exit and completion", "Выход и завершение"));
         int row = AddActorRow(matrix, scene.Entry.ObjectName);
-        var groups = lines.Select((words, index) => (Words: words, Index: index)).Where(item => path.Visible.Contains(item.Index))
+        var groups = commands.Select((command, index) => (command.Words, Index: index)).Where(item => path.Visible.Contains(item.Index))
             .ToLookup(item => item.Index > answerEnd || end >= 0 && item.Index >= end ? 2 : ask >= 0 && item.Index > ask ? 1 : 0);
         for (int phase = 0; phase < 3; phase++)
         {
-            string[] phrases = groups[phase].Where(item => active < 0 || !path.Decisions.Contains(item.Index) || EditorChoicePath.Compare(active, item.Words[1], int.Parse(item.Words[2], CultureInfo.InvariantCulture)))
-                .Select(item => AuthoredActionTitle(selected, item.Words, item.Index, path, options)).ToArray();
-            if (phrases.Length == 0 && phase != 0)
+            StackPanel cells = new() { Spacing = 5 };
+            var visible = groups[phase].Where(item => active < 0 || !path.Decisions.Contains(item.Index) || EditorChoicePath.Compare(active, item.Words[1], int.Parse(item.Words[2], CultureInfo.InvariantCulture)));
+            foreach (var group in visible.GroupBy(item => questions.LastOrDefault(index => index <= item.Index, -1)))
             {
-                continue;
+                string[] phrases = group.Select(item => AuthoredActionTitle(selected, item.Words, item.Index, path, options)).ToArray();
+                string summary = string.Join("\n", phrases);
+                Button cell = PhaseButton(summary, () =>
+                {
+                    if (group.Key >= 0 && group.Key != ask)
+                    {
+                        SelectQuestion(group.Key);
+                    }
+                    else
+                    {
+                        Inspect(phrases, commands[group.First().Index].Line);
+                    }
+                    return Task.CompletedTask;
+                });
+                cell.Content = new TextBlock { Text = summary, TextWrapping = TextWrapping.Wrap };
+                cells.Children.Add(cell);
             }
-            string summary = phrases.Length == 0 ? T("Edited source", "Изменённый исходник") : string.Join("\n", phrases);
-            Button cell = PhaseButton(summary, () =>
+            if (cells.Children.Count > 0)
             {
-                InspectAuthoredScene(selected, scene, edit, phrases, options, ask >= 0 ? lines[ask][1] : null);
-                return Task.CompletedTask;
-            });
-            cell.Content = new TextBlock { Text = summary, TextWrapping = TextWrapping.Wrap };
-            AddCell(matrix, cell, row, phase + 1);
+                AddCell(matrix, cells, row, phase + 1);
+            }
         }
         sceneBody.Children.Add(matrix);
         foreach (FieldScriptActor npc in selected.SceneNpcs(scene, new HashSet<EditorHandler>(), null))
         {
             sceneBody.Children.Add(BuildNpcRow(npc));
         }
-        InspectAuthoredScene(selected, scene, edit, [], options, ask >= 0 ? lines[ask][1] : null);
+        Inspect(focus >= 0 ? [AuthoredActionTitle(selected, commands[focus].Words, focus, path, options)] : [], focusLine);
+
+        void SelectQuestion(int index)
+        {
+            sceneBranches.Remove(key);
+            DrawScene(scene, edit, commands[index].Line);
+        }
+
+        void Inspect(IReadOnlyList<string> phrases, int? line)
+        {
+            int questionLine = ask >= 0 ? commands[ask].Line : 0;
+            InspectAuthoredScene(selected, scene, edit, syntax, phrases, options, ask >= 0 ? commands[ask].Words[1] : null, questionLine, line ?? questionLine);
+        }
     }
 
-    private void InspectAuthoredScene(EditorDocument selected, EditorScene scene, FieldScriptEdit edit, IReadOnlyList<string> phrases, IReadOnlyList<string> options, string? question)
+    private void InspectAuthoredScene(EditorDocument selected, EditorScene scene, FieldScriptEdit edit, EditorSceneSyntax syntax, IReadOnlyList<string> phrases, IReadOnlyList<string> options, string? question, int questionLine, int line)
     {
         sceneInspector.Children.Clear();
         sceneInspector.Children.Add(Heading(edit.Title!));
         if (question is not null)
         {
             sceneInspector.Children.Add(Copy(AuthoredMessage(selected, question)));
-            if (EditorQuestionBlock.Read(EditorSceneActions.Format(edit.Actions, edit.AuthoringSource), question, AuthoredMessage(selected, question)) is { } block)
+            if (EditorQuestionBlock.Read(syntax, question, AuthoredMessage(selected, question), questionLine) is { } block)
             {
                 sceneInspector.Children.Add(Action(T("Edit question and answers…", "Изменить вопрос и ответы…"), () => EditQuestionBlockAsync(selected, scene, edit, block)));
             }
@@ -212,29 +261,7 @@ internal sealed partial class EditorWindow
             sceneInspector.Children.Add(Copy(phrase));
         }
         sceneInspector.Children.Add(Action(T("Edit scene…", "Изменить сцену…"), () => ComposeEpisodeAsync(selected, scene.Entry, null, edit)));
-        sceneInspector.Children.Add(Action(T("Code", "Код"), () => OpenCodeAsync(scene.Entry, edit.Operation)));
-    }
-
-    private void FocusAuthoredAction(EditorDocument selected, EditorScene scene, FieldScriptEdit edit, int lineIndex)
-    {
-        if (selected.OriginalQuestion(edit) is { } original)
-        {
-            InspectSceneStep(selected, original);
-            return;
-        }
-        string source = EditorSceneActions.Format(edit.Actions, edit.AuthoringSource);
-        string[] sourceLines = source.ReplaceLineEndings("\n").Split('\n');
-        if ((uint)lineIndex >= sourceLines.Length)
-        {
-            return;
-        }
-        string[][] lines = EditorChoicePath.Lines(source);
-        int index = EditorChoicePath.Lines(string.Join("\n", sourceLines.Take(lineIndex))).Length;
-        int ask = Array.FindIndex(lines, words => words[0] == "ask");
-        string[] options = ask >= 0 ? AuthoredOptions(selected, lines[ask]).ToArray() : [];
-        EditorChoicePath path = EditorChoicePath.Trace(lines, ask, null);
-        string title = EditorChoicePath.Lines(sourceLines[lineIndex]).Length == 0 ? sourceLines[lineIndex] : AuthoredActionTitle(selected, lines[index], index, path, options);
-        InspectAuthoredScene(selected, scene, edit, [title], options, ask >= 0 ? lines[ask][1] : null);
+        sceneInspector.Children.Add(Action(T("Code", "Код"), () => OpenAuthoredCodeAsync(scene.Entry, edit, line)));
     }
 
     private string AuthoredActionTitle(EditorDocument selected, string[] words, int index, EditorChoicePath path, string[] options)

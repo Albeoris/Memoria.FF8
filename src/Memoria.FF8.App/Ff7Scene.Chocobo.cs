@@ -41,7 +41,7 @@ internal sealed partial class Ff7Scene
         }
         float fraction = PresentationFraction(PresentationPreferences.FieldFps);
         var (previous, _) = chocoboHistory.Sample((race, race.Tick), fraction, () => race.Frame, frame => frame.Tick == race.Tick);
-        chocoboPresentation!.Render(triangles, race, bounds.Width, bounds.Height, appearance, chocoboHud, previous, fraction);
+        chocoboPresentation!.Render(triangles, race, bounds.Width, bounds.Height, FieldAppearance, chocoboHud, previous, fraction);
     }
 
     private void ReleaseChocoboVisuals()

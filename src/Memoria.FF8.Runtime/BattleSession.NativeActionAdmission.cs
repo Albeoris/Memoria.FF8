@@ -6,6 +6,10 @@ public sealed partial class BattleSession
 
     private static byte NativeHeaderCommand(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native)
     {
+        if (native.Command is EngineGuardianAbilities.SightUnseeingCommand or EngineGuardianAbilities.TauntCommand)
+        {
+            return 1;
+        }
         return NativeMagicInvocationSilenced(actor, command, native) || command.NativeDraw is { Failed: true } || NativeSpecialInvocationFailed(command, native) ? (byte)0 : command.IndependentGuardian?.Action?.Command == 244 && command.NativeQueuedCommand is 4 or 13 ? (byte)244 : command.NativeQueuedCommand ?? native.Command;
     }
 
@@ -74,6 +78,17 @@ public sealed partial class BattleSession
         if (native.HitCount == 2 && FindNativeCommandVariant(original, native.ActionId, NativeBattleCommandVariantKind.RepeatedWeaponAttack) is { Sequence: byte repeatedSequence })
         {
             sequence = repeatedSequence;
+        }
+        if (native.SummonEffect is { } summon)
+        {
+            sequence = summon.Kind switch
+            {
+                GuardianEffectKind.Odin or GuardianEffectKind.Gilgamesh => 0,
+                GuardianEffectKind.Moomba => 11,
+                GuardianEffectKind.Angelo or GuardianEffectKind.Howl => ResolveNativeDispatchSequence(actor, 19, 0, checked((ushort)GuardianEffectRules.Source(summon).Action)),
+                GuardianEffectKind.Native when summon.Variant == 6 => 11,
+                _ => 14
+            };
         }
         ushort action = original == 14 ? checked((ushort)(native.ActionId + 101)) : native.ActionId;
         ushort effect = original is 0 or 1 or 12 or 28 ? (ushort)0 : native.MagicId;
@@ -178,7 +193,12 @@ public sealed partial class BattleSession
     private static NativeBattleActionPresentationData ReadPresentationData(BattleNativeAction native, byte command, bool hasMagicPrompt)
     {
         byte? magicPrompt = hasMagicPrompt && native.KernelSection == 1 ? unchecked((byte)(0x8E + 60 * native.KernelIndex)) : null;
-        return new(native.Element, native.StatusAttack, native.Statuses1, command, magicPrompt);
+        return new(native.Element, native.StatusAttack, native.Statuses1, command, magicPrompt)
+        {
+            SummonEffect = native.SummonEffect,
+            SplitOnDefeat = native.SplitOnDefeat,
+            ImmediateGuardianContacts = native.SummonEffect is not null && !GuardianEffectRules.UsesBoost(native)
+        };
     }
 
     private byte ResolveNativeDispatchSequence(BattleCombatant actor, byte command, byte supplied, ushort action)
@@ -197,7 +217,11 @@ public sealed partial class BattleSession
 
     private bool HasInstalledNativeAction(BattleCombatant actor, BattleAttackCommand command)
     {
-        return command.Ability == BattleAbility.Draw && command.ActionId >= 64 && definition.NativeCommandSequences.Length == 39 || command.NativeAction is not null || command.NativeGraphic is not null || command.IndependentGuardian is not null || command.Ability == BattleAbility.Attack && actor.NativeAttack is not null || definition.ActionDefinitions.Any(action => action.Ability == (command.Ability == BattleAbility.Draw ? BattleAbility.Magic : command.Ability) && action.Id == command.ActionId && action.NativeAction is not null);
+        BattleAbility ability = command.Ability == BattleAbility.Draw ? BattleAbility.Magic : command.Ability;
+        return command.Ability == BattleAbility.Draw && command.ActionId >= 64 && definition.NativeCommandSequences.Length == 39 ||
+            command.NativeAction != null || command.NativeGraphic != null || command.IndependentGuardian != null ||
+            command.Ability == BattleAbility.Attack && actor.NativeAttack != null ||
+            installedActions.Find(ability, command.ActionId)?.NativeAction != null;
     }
 
     private static BattleActionPresentation NativeCommandPresentation(BattleAttackCommand command)

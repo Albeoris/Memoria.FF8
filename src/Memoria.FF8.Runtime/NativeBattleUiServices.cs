@@ -15,6 +15,8 @@ public sealed record NativeBattleUiServices([property: JsonRequired] uint Counte
     public byte? WindowFrame { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public uint WindowPublicationCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HoldNextTriggerPose { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public BattleWaitInteraction WaitInteraction { get; init; }
     public static NativeBattleUiServices Initialize()
@@ -24,6 +26,15 @@ public sealed record NativeBattleUiServices([property: JsonRequired] uint Counte
     }
 
     public NativeBattleUiServices AdvancePublication() => AdvancePublication(NativeBattleFrameCadence.Original);
+
+    // At 30 Hz the trigger's four-tick pose clock consumes alternate publications. Other widgets see every BYTE33.
+    internal NativeBattleUiServices SampleTriggerPose30(bool reset, out bool advance)
+    {
+        bool hold = !reset && HoldNextTriggerPose;
+        advance = Frame33 == true && !hold;
+        bool next = Frame33 == true ? !hold : hold;
+        return next == HoldNextTriggerPose ? this : this with { HoldNextTriggerPose = next };
+    }
 
     internal NativeBattleUiServices AdvancePublication(NativeBattleFrameCadence cadence)
     {

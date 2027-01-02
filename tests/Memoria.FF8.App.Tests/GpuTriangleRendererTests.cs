@@ -33,6 +33,9 @@ public sealed class GpuTriangleRendererTests
     [InlineData(TriangleBlend.HalfAdd, 70)]
     [InlineData(TriangleBlend.Subtract, 0)]
     [InlineData(TriangleBlend.QuarterAdd, 65)]
+    [InlineData(TriangleBlend.Screen, 124)]
+    [InlineData(TriangleBlend.PremultipliedAlpha, 120)]
+    [InlineData(TriangleBlend.OneSourceAlpha, 120)]
     public void Hardware_blend_equations_preserve_destination_and_alpha(TriangleBlend blend, int expected)
     {
         using GpuTestDevice device = new();
@@ -47,6 +50,87 @@ public sealed class GpuTriangleRendererTests
             Assert.Equal(pixel.R, pixel.B);
             Assert.Equal(255, pixel.A);
         }
+    }
+
+    [Fact]
+    public void Covered_color_cutoff_preserves_depth_and_premultiplication_is_per_draw()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        PixelImage texture = new(1, 1, [new Rgba32(100, 40, 60, 128)]);
+        TriangleMaterial material = new(texture, TriangleBlend.Add) { PremultiplyAlpha = true, MinimumCoveredColor = 0.21f };
+        renderer.Begin(16, 16, Vector4.UnitW);
+        Quad(renderer, material, Vector4.One, 0.1f);
+        Quad(renderer, material with { MinimumCoveredColor = 0.19f }, Vector4.One, 0.6f);
+        Quad(renderer, material with { MinimumCoveredColor = 0, PremultiplyAlpha = false }, Vector4.One, 0.5f);
+        renderer.End();
+        foreach (Color pixel in GpuTestDevice.Read(renderer.Target))
+        {
+            Assert.InRange((int)pixel.R, 149, 151);
+            Assert.InRange((int)pixel.G, 59, 61);
+            Assert.InRange((int)pixel.B, 89, 91);
+            Assert.Equal(255, pixel.A);
+        }
+    }
+
+    [Fact]
+    public void Signed_tint_precedes_luminance_detail_and_resets_with_the_material()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        PixelImage texture = new(1, 1, [new Rgba32(120, 48, 30)]);
+        PixelImage pattern = new(1, 1, [new Rgba32(0, 255, 0)]);
+        TriangleDetail detail = new(pattern, Vector2.One, Vector2.Zero, 0, 0.5f, 1) { Luminance = true };
+        TriangleMaterial material = new(texture) { SignedAdd = true };
+        Vector4 tint = new(0.25f, 0.75f, 0.5f, 1);
+        Check(material, tint, 56, 112, 30);
+        Check(material with { Detail = detail }, tint, 47, 94, 47);
+        Check(new TriangleMaterial(texture), Vector4.One, 120, 48, 30);
+
+        void Check(TriangleMaterial surface, Vector4 color, int red, int green, int blue)
+        {
+            renderer.Begin(16, 16, Vector4.UnitW);
+            Quad(renderer, surface, color);
+            renderer.End();
+            Color pixel = GpuTestDevice.Read(renderer.Target)[120];
+            Assert.InRange((int)pixel.R, red - 1, red + 1);
+            Assert.InRange((int)pixel.G, green - 1, green + 1);
+            Assert.InRange((int)pixel.B, blue - 1, blue + 1);
+        }
+    }
+
+    [Fact]
+    public void Tiled_detail_preserves_secondary_uv_and_reserves_one_binding_only_while_active()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        PixelImage stripes = new(2, 1, [new Rgba32(0, 255, 0), new Rgba32(255, 0, 0)]);
+        TriangleDetail layer = new(stripes, new Vector2(2, 1), new Vector2(0.1875f, 0), 0.5f, 1, 0.5f);
+        PixelImage[] bases = Enumerable.Range(0, 8).Select(i => new PixelImage(1, 1, [new Rgba32(200, 200, (byte)i)])).ToArray();
+        renderer.Begin(16, 16, Vector4.UnitW);
+        foreach (PixelImage image in bases)
+        {
+            Quad(renderer, new TriangleMaterial(image) { Detail = layer }, Vector4.One);
+        }
+        renderer.End();
+        Assert.Equal(2, renderer.FrameDrawCalls);
+        Color[] pixels = GpuTestDevice.Read(renderer.Target);
+        // The pixel centres at X=0 and X=4 address opposite texels. The half-distance
+        // blend leaves 50% of the suppressed channel and 75% of the brightness.
+        Assert.InRange((int)pixels[0].R, 74, 76);
+        Assert.InRange((int)pixels[0].G, 149, 151);
+        Assert.InRange((int)pixels[4].R, 149, 151);
+        Assert.InRange((int)pixels[4].G, 74, 76);
+        Assert.Equal(pixels[0], pixels[8]);
+
+        renderer.Begin(16, 16, Vector4.UnitW);
+        foreach (PixelImage image in bases)
+        {
+            Quad(renderer, new TriangleMaterial(image), Vector4.One);
+        }
+        renderer.End();
+        Assert.Equal(1, renderer.FrameDrawCalls);
+        Assert.Equal(new Color(200, 200, 7), GpuTestDevice.Read(renderer.Target)[0]);
     }
 
     [Fact]
@@ -135,6 +219,35 @@ public sealed class GpuTriangleRendererTests
             Assert.InRange((int)actual.B, expected.B - 1, expected.B + 1);
             Assert.InRange((int)actual.A, expected.A - 1, expected.A + 1);
         }
+    }
+
+    [Fact]
+    public void Retained_framebuffer_textures_survive_rebinding_and_keep_draw_order_without_readback()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        using IFramebufferTexture first = renderer.CreateFramebufferTexture(8, 8);
+        using IFramebufferTexture second = renderer.CreateFramebufferTexture(4, 4);
+        TriangleMaterial copy = new(null, TriangleBlend.Replace, TriangleDepthComparison.Always, false, 0) { Framebuffer = first, PreserveTargetAlpha = false };
+        renderer.Begin(16, 16, Vector4.Zero);
+        Quad(renderer, new(null), new Vector4(1, 0, 0, 1));
+        renderer.CaptureTexture(new PixelBounds(0, 0, 16, 16), first, FramebufferFormat.Rgb24);
+        Quad(renderer, new(null), new Vector4(0, 1, 0, 1));
+        renderer.CaptureTexture(new PixelBounds(1, 2, 8, 10), second);
+        Quad(renderer, copy, Vector4.One);
+        Quad(renderer, copy with { Framebuffer = second, Blend = TriangleBlend.Add, PreserveTargetAlpha = true }, Vector4.One);
+        renderer.End();
+        Assert.Equal(0, renderer.FrameReadbacks);
+        Assert.Equal(0, renderer.FrameTextureUploads);
+        Assert.All(GpuTestDevice.Read(renderer.Target), pixel => Assert.Equal(new Color(255, 255, 0, 255), pixel));
+
+        renderer.Begin(16, 16, Vector4.One);
+        Quad(renderer, copy with { Framebuffer = second }, Vector4.One);
+        renderer.CaptureTexture(new PixelBounds(0, 0, 16, 16), first);
+        Quad(renderer, copy, Vector4.One);
+        renderer.End();
+        Assert.Equal(0, renderer.FrameReadbacks);
+        Assert.All(GpuTestDevice.Read(renderer.Target), pixel => Assert.Equal(new Color(0, 255, 0, 0), pixel));
     }
 
     [Fact]

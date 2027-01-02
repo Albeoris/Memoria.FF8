@@ -41,6 +41,7 @@ public sealed class ExpandedPartySavePreviewTests
         {
             UiImage image = images[index];
             Assert.Equal(UiImageKind.CharacterPortrait, image.Source!.Value.Kind);
+            Assert.True(image.Source.Value.GetTextureIdentity().UseSavedIdentity);
             Assert.Equal(thumbnailWidth, image.Bounds.Width, 2);
             Assert.Equal(index / columns, image.GridRow);
             Assert.Equal(index % columns, image.GridColumn);

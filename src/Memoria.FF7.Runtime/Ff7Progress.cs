@@ -12,8 +12,8 @@ public sealed record Ff7BattleReward(uint Gil, uint Experience, uint AbilityPoin
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7MonsterCardReward[]? DroppedMonsterCards { get; init; }
 
-    [System.Text.Json.Serialization.JsonIgnore]
-    public uint Ff8AbilityPoints => Math.Max(1u, AbilityPoints / 2);
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public uint Ff8AbilityPoints { get; init; }
 }
 public sealed record Ff7VictoryCharacterGrowth(int CharacterId, string Name, uint PreviousExperience, uint Experience, int PreviousLevel, int Level);
 public sealed record Ff7VictoryMateriaGrowth(int CharacterId, string CharacterName, int Slot, int MateriaId, uint PreviousAp, uint Ap, uint EarnedAp, int LearnedLevels, bool Mastered, bool OffspringAdded);
@@ -55,6 +55,8 @@ public sealed record Ff7Progress
     public Ff7FieldBattleResultReceipt[]? FieldBattleResults { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? PartyAiAliases { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleEnemyGroup[]? EnemyGroups { get; init; }
 
     public Ff7Progress AddGil(uint amount)
     {
@@ -65,6 +67,10 @@ public sealed record Ff7Progress
     {
         Clock?.Validate();
         BattleRng?.Validate();
+        if (EnemyGroups is { } groups && (groups.Any(group => group is null || group.Group is < 0 or >= Ff7BattleSession.EnemyGroupCount || group.HitPoints is not { Length: 6 }) || groups.Select(group => group.Group).Distinct().Count() != groups.Length))
+        {
+            throw new InvalidDataException("FFVII enemy groups require distinct native group numbers and six HP values each.");
+        }
         if (PartyAiAliases is { Length: not Ff7KernelBattleAi.IdentityCount })
         {
             throw new InvalidDataException("FFVII party AI aliases require their complete native table.");
@@ -85,11 +91,12 @@ public sealed record Ff7Progress
         {
             throw new InvalidDataException("FFVII character progression is invalid.");
         }
-        if (Party.Any(character => character != 255 && Characters.All(candidate => candidate.Id != Ff7NativeCharacterIdentity.RecordId(character))) || Inventory.Length > Ff7NativeInventory.SlotCount || Inventory.Any(item => item is null || item.ItemId is < 0 or > 511 || item.Quantity is < 0 or > 127 || item.ItemId == 511 && item.Quantity == 127) || Inventory.Select(item => item.ItemId).Distinct().Count() != Inventory.Length || Materia.Length > 200 || Materia.Any(materia => materia.MateriaId is < 0 or > 254 || materia.AbilityPoints > 0xFFFFFF))
+        if (Party.Any(character => character != 255 && Characters.All(candidate => candidate.Id != Ff7NativeCharacterIdentity.RecordId(character))))
         {
-            throw new InvalidDataException("FFVII party or inventory is invalid.");
+            throw new InvalidDataException("FFVII party is invalid.");
         }
-        _ = Ff7NativeInventory.Normalize(Inventory);
+        Ff7NativeInventory.Validate(Inventory);
+        Ff7NativeMateriaInventory.Validate(Materia);
         if (CompletedBattles.Any(receipt => receipt.FieldGeneration < 0 || receipt.RequestId < 1 || receipt.Reward is null ||
             receipt.Reward.CapturedCardEnemyIds?.Any(id => id < 0) == true ||
             receipt.Reward.DroppedMonsterCards?.Any(offer => offer is null || offer.EnemyId < 0 || offer.Card is not { DefeatRate: not null }) == true) ||
@@ -105,6 +112,5 @@ public sealed record Ff7Progress
         {
             throw new InvalidDataException("FFVII field battle result receipts are invalid.");
         }
-        _ = Ff7NativeMateriaInventory.Normalize(Materia);
     }
 }

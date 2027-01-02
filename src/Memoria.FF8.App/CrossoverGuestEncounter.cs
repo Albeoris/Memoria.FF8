@@ -12,6 +12,14 @@ internal sealed record CrossoverGuestDrawPolicy([property: JsonRequired] BattleD
     [JsonIgnore]
     public int MaximumQuantity => NativeBattleDrawRules.MaximumQuantity(Rules?.Quantity, Bonus);
 
+    public int Quantity(CrossoverFf8BattleKit kit, NativeCharacterVitals vitals, int sourceLevel, int spellResistance, int slotResistance, int random)
+    {
+        BattleDrawQuantityRule? rule = Rules?.Quantity;
+        bool assignedGuardianForce = rule?.AssignedGuardianForce is int gf && vitals.Records[kit.RecordRow].Junction.GuardianForceAssignments.Contains(gf);
+        int quantity = NativeBattleDrawRules.Quantity(kit.Level, sourceLevel, kit.Stats.Magic, spellResistance, slotResistance, random, rule, assignedGuardianForce);
+        return quantity > 0 ? Math.Min(100, quantity + Bonus) : 0;
+    }
+
     public void Validate()
     {
         if (Bonus is < 0 or > 100)
@@ -213,9 +221,17 @@ internal sealed class CrossoverGuestEncounter
             }
         }
         GuardianCharge = saved?.GuardianCharge;
-        if (GuardianCharge is { } charge && (!slots.Contains(charge.Caster) || charge.Tick < 0 || charge.Tick > host.Tick || charge.Remaining > charge.Initial || charge.Queued && charge.Remaining != 0 || charge.Ability is < 0xFE40 or > 0xFE4F || charge.Targets == 0 || (charge.Targets & ~0x3F7) != 0))
+        if (GuardianCharge is { } charge && (!slots.Contains(charge.Caster) || charge.Tick < 0 || charge.Tick > host.Tick || charge.Remaining > charge.Initial || charge.Queued && charge.Remaining != 0 || charge.Ability < 0xFE40 || charge.Ability - 0xFE40 >= origin.GuardianForces.Length || charge.Targets == 0 || (charge.Targets & ~0x3F7) != 0))
         {
             throw new InvalidDataException("A mixed battle Guardian Force charge has a different caster or target occurrence.");
+        }
+        if (GuardianCharge is { AttackIndex: not 0 } active)
+        {
+            GuardianDefinition? definition = origin.GetGuardianDefinition(active.Ability - 0xFE40);
+            if (definition is null || active.AttackIndex < 0 || active.AttackIndex >= definition.Effects.Length || active.Remaining != 0 || definition.Mode == GuardianEffectMode.Random && !active.Queued)
+            {
+                throw new InvalidDataException("A mixed battle Guardian Force attack cursor contradicts its summon list.");
+            }
         }
         CommittedSpells = saved?.CommittedSpells ?? (NextOrdinal == 1 ? [] : Enumerable.Range(1, checked((int)(NextOrdinal - 1))).Select(ordinal => new CrossoverGuestCommittedSpell(ordinal, 1, rows.Single())).ToImmutableArray());
         int maximumDraw = DrawPolicy.MaximumQuantity;

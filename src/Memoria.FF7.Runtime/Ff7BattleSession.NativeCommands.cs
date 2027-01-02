@@ -7,14 +7,40 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7BattleSession
 {
-    private static Ff7BattleDamageAction ReadWeaponCommandDamage(Ff7BattleQueuedCommand command, Ff7BattleDamageAction weapon)
+    private byte WeaponTargetFlags(Ff7BattleCommand command, Ff7BattlePlayerStats stats)
     {
-        return (Ff7BattleCommand)command.CommandId switch
+        if (command == Ff7BattleCommand.Attack && stats.Attack.Healing)
+        {
+            // Default to the party and allow either side, retaining the weapon's reach.
+            return (byte)(stats.AttackTargetFlags & ~0x12);
+        }
+        if (command is not (Ff7BattleCommand.SlashAll or Ff7BattleCommand.DoubleCut or Ff7BattleCommand.Flash or Ff7BattleCommand.FourCut))
+        {
+            return stats.AttackTargetFlags;
+        }
+        byte flags = NativeResourceTargetFlags(command);
+        return flags == byte.MaxValue ? stats.AttackTargetFlags : flags;
+    }
+
+    public static Ff7BattleDamageAction ReadWeaponCommandDamage(Ff7BattleCommand command, Ff7BattleDamageAction weapon)
+    {
+        return command switch
         {
             Ff7BattleCommand.Morph => weapon with { Power = 2 },
             Ff7BattleCommand.Deathblow => weapon with { Accuracy = (byte)(weapon.Accuracy / 3), ForceCritical = true },
-            Ff7BattleCommand.SlashAll => weapon with { LongRange = true },
+            Ff7BattleCommand.SlashAll or Ff7BattleCommand.FourCut => weapon with { LongRange = true },
+            Ff7BattleCommand.Flash => weapon with { LongRange = true, Formula = 0xB0, Accuracy = (byte)(weapon.Accuracy / 2) },
             _ => weapon
+        };
+    }
+
+    public static int ContactCount(Ff7BattleCommand command, Ff7BattleAttack? record)
+    {
+        return command switch
+        {
+            Ff7BattleCommand.DoubleCut => 2,
+            Ff7BattleCommand.FourCut => 4,
+            _ => record is { AdditionalEffect: 0 } ? record.AdditionalEffectModifier : 1
         };
     }
 

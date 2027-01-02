@@ -10,6 +10,8 @@ public sealed class PcmStreamSource : IAudioSource, IDisposable
     private const int FrameBytes = 4;
     private readonly Stream pcm;
     private readonly double amplitude;
+    private readonly double relativeSpeed;
+    private double fraction;
     private readonly byte[] ring = new byte[SampleRate * FrameBytes];
     private readonly CancellationTokenSource stopping = new();
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -25,10 +27,11 @@ public sealed class PcmStreamSource : IAudioSource, IDisposable
     private int disposed;
     private ExceptionDispatchInfo? failure;
 
-    private PcmStreamSource(Stream pcm, long offsetFrames, double amplitude)
+    private PcmStreamSource(Stream pcm, long offsetFrames, double amplitude, double relativeSpeed)
     {
         this.pcm = pcm;
         this.amplitude = amplitude;
+        this.relativeSpeed = relativeSpeed;
         this.offsetFrames = offsetFrames;
         timeline.Reset(offsetFrames);
         worker = Task.Run(ProduceAsync);
@@ -50,7 +53,7 @@ public sealed class PcmStreamSource : IAudioSource, IDisposable
     }
 
     /// <summary>Seeks by an exact decoded PCM frame count without floating-point position conversion.</summary>
-    public static async Task<PcmStreamSource> CreateAtFrameAsync(Stream pcm, long offsetFrames, CancellationToken cancellationToken = default, double amplitude = 1)
+    public static async Task<PcmStreamSource> CreateAtFrameAsync(Stream pcm, long offsetFrames, CancellationToken cancellationToken = default, double amplitude = 1, double relativeSpeed = 1)
     {
         ArgumentNullException.ThrowIfNull(pcm);
         if (offsetFrames < 0 || offsetFrames > long.MaxValue / FrameBytes)
@@ -61,7 +64,11 @@ public sealed class PcmStreamSource : IAudioSource, IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(amplitude));
         }
-        var source = new PcmStreamSource(pcm, offsetFrames, amplitude);
+        if (!double.IsFinite(relativeSpeed) || relativeSpeed is <= 0 or > 16)
+        {
+            throw new ArgumentOutOfRangeException(nameof(relativeSpeed));
+        }
+        var source = new PcmStreamSource(pcm, offsetFrames, amplitude, relativeSpeed);
         try
         {
             await source.ready.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -135,7 +142,15 @@ public sealed class PcmStreamSource : IAudioSource, IDisposable
         left = 0;
         right = 0;
         long read = Volatile.Read(ref readFrames);
-        if (Volatile.Read(ref disposed) != 0 || Volatile.Read(ref paused) || read == Volatile.Read(ref writtenFrames))
+        bool atEnd = Volatile.Read(ref completed);
+        long available = Volatile.Read(ref writtenFrames) - read;
+        if (Volatile.Read(ref disposed) != 0 || Volatile.Read(ref paused) || available == 0)
+        {
+            return;
+        }
+        double next = fraction + relativeSpeed;
+        int advance = (int)next;
+        if (!atEnd && (available < advance || fraction != 0 && available == 1))
         {
             return;
         }
@@ -143,7 +158,14 @@ public sealed class PcmStreamSource : IAudioSource, IDisposable
         double gain = amplitude * Volatile.Read(ref volume);
         left = BinaryPrimitives.ReadInt16LittleEndian(ring.AsSpan(index, 2)) * gain;
         right = BinaryPrimitives.ReadInt16LittleEndian(ring.AsSpan(index + 2, 2)) * gain;
-        Volatile.Write(ref readFrames, read + 1);
+        if (fraction != 0 && available > 1)
+        {
+            int following = (index + FrameBytes) % ring.Length;
+            left += (BinaryPrimitives.ReadInt16LittleEndian(ring.AsSpan(following, 2)) * gain - left) * fraction;
+            right += (BinaryPrimitives.ReadInt16LittleEndian(ring.AsSpan(following + 2, 2)) * gain - right) * fraction;
+        }
+        fraction = next - advance;
+        Volatile.Write(ref readFrames, read + Math.Min(advance, available));
     }
 
     private async Task ProduceAsync()

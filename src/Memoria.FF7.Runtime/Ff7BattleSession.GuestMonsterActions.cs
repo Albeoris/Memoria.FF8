@@ -51,12 +51,16 @@ public sealed partial class Ff7BattleSession
         Ff7GuestMonsterDefeat defeat = new(Formation.FormationId, targetSlot, sourceSlot, profile.EnemyId, meal is null ? profile.Card : null, meal);
         state = state with { GuestMonsterDefeats = [.. state.GuestMonsterDefeats ?? [], defeat] };
         Ff7BattleQueuedCommand attribution = new(3, sourceSlot, (byte)Ff7BattleCommand.Magic, 0, (ushort)(1 << targetSlot)) { GuestAttack = true };
+        PublishMonsterDefeat(attribution, target, meal is null ? 0 : profile.Devour!.Outcome);
+        return true;
+    }
+
+    private void PublishMonsterDefeat(Ff7BattleQueuedCommand attribution, Ff7BattleActorState target, int amount)
+    {
         Ff7BattleActionVitals before = BattleContactVitals(target);
         Ff7BattleActionVitals after = before with { Hp = 0, Statuses = before.Statuses | Ff7NativeBattleActionResolver.Death };
-        int amount = meal is null ? 0 : profile.Devour!.Outcome;
-        Ff7BattleActionReceipt contact = new(BattleContactVitals(Actor(sourceSlot)), after, new(false, false, amount), Ff7NativeBattleActionResolver.Death, 0) { SuppressNumericPopup = amount == 0 };
+        Ff7BattleActionReceipt contact = new(BattleContactVitals(Actor(attribution.ActorSlot)), after, new(false, false, amount), Ff7NativeBattleActionResolver.Death, 0) { SuppressNumericPopup = amount == 0 };
         PublishHit(attribution, target with { Actor = target.Actor with { Conditions = target.Actor.Conditions & ~8u }, AwaitingTurn = false }, default, contact, runCounters: false);
-        return true;
     }
 
     public void ResolveGuestDevourMiss(int sourceSlot, int targetSlot)

@@ -311,7 +311,7 @@ public sealed class NativeBattleIfritFormPresentationTests
                 battle.AdvanceNativeGraphicsPresentation(elapsed, TimeSpan.Zero);
                 restored.AdvanceNativeGraphicsPresentation(elapsed, TimeSpan.Zero);
                 Assert.Equal(before + 1, battle.Presentation!.Graphics.Callback);
-                AssertSameContinuation(battle.Capture(), restored.Capture());
+                AssertSameContinuation(battle.CaptureForContinuation(), restored.CaptureForContinuation());
                 for (int callback = 0; callback < 1200 && battle.GuardianAnimationSkipPending; callback++)
                 {
                     Assert.True(restored.GuardianAnimationSkipPending);
@@ -329,7 +329,7 @@ public sealed class NativeBattleIfritFormPresentationTests
                 battle.Tick();
                 restored.Tick();
             }
-            AssertSameContinuation(battle.Capture(), restored.Capture());
+            AssertSameContinuation(battle.CaptureForContinuation(), restored.CaptureForContinuation());
         }
 
         void AssertCommonTexture()
@@ -417,12 +417,12 @@ public sealed class NativeBattleIfritFormPresentationTests
             battle.Tick();
             if (!restoredEmergence && battle.Presentation?.Graphics?.GuardianFormPresentation is { Phase: 1 } && ++emergenceCallbacks == 30)
             {
-                BattleSnapshot emerging = battle.Capture();
+                BattleSnapshot emerging = battle.CaptureForContinuation();
                 BattleSession emergingRestored = NativeBattleTypedFixture.RestoreBattle(emerging);
                 battle.Tick();
                 emergingRestored.Tick();
-                BattleSnapshot originalNext = battle.Capture();
-                BattleSnapshot restoredNext = emergingRestored.Capture();
+                BattleSnapshot originalNext = battle.CaptureForContinuation();
+                BattleSnapshot restoredNext = emergingRestored.CaptureForContinuation();
                 string? emergenceOutput = Environment.GetEnvironmentVariable("MEMORIA_FF8_IFRIT_FORM_EVIDENCE");
                 NativeBattleRestorationPresentationTests.Publish(emergenceOutput, "emergence-original-next", originalNext, null);
                 NativeBattleRestorationPresentationTests.Publish(emergenceOutput, "emergence-restored-next", restoredNext, null);
@@ -432,7 +432,17 @@ public sealed class NativeBattleIfritFormPresentationTests
         }
         Assert.True(restoredEmergence);
         BattleSnapshot landed = battle.CaptureForContinuation();
-        Assert.Throws<InvalidDataException>(() => NativeBattleTypedFixture.RestoreBattle(landed.WithFixturePresentation(facts => facts with { NativeGraphics = landed.ReadFixturePresentation().NativeGraphics! with { GuardianFormPresentation = landed.ReadFixturePresentation().NativeGraphics!.GuardianFormPresentation! with { HumanFocalLength = 0 } } })));
+        NativeBattleGraphicsState graphics = landed.ReadFixturePresentation().NativeGraphics!;
+        NativeBattleGuardianFormPresentation form = Assert.IsType<NativeBattleGuardianFormPresentation>(graphics.GuardianFormPresentation);
+        Assert.Throws<InvalidDataException>(() => NativeBattleTypedFixture.RestoreBattle(WithForm(form with { HumanFocalLength = 0 })));
+        Assert.Throws<InvalidDataException>(() => NativeBattleTypedFixture.RestoreBattle(WithForm(form with { InvocationId = form.InvocationId + 1 })));
+        Assert.Throws<InvalidDataException>(() => NativeBattleTypedFixture.RestoreBattle(WithForm(null)));
+
+        BattleSnapshot WithForm(NativeBattleGuardianFormPresentation? presentation)
+        {
+            return landed.WithFixturePresentation(facts => facts with { NativeGraphics = graphics with { GuardianFormPresentation = presentation } });
+        }
+
         Assert.Equal(BattleGuardianFormPhase.Active, battle.GetGuardianForm("party")?.Phase);
         Assert.DoesNotContain(battle.Events, item => item.Kind == "Damage" && item.ActorId == "party");
         Assert.Equal(9999, battle.Combatants.Single(actor => actor.Id == "enemy").CurrentHp);
@@ -443,7 +453,7 @@ public sealed class NativeBattleIfritFormPresentationTests
         BattleSession restored = NativeBattleTypedFixture.RestoreBattle(landed);
         battle.Tick();
         restored.Tick();
-        AssertSameContinuation(battle.Capture(), restored.Capture());
+        AssertSameContinuation(battle.CaptureForContinuation(), restored.CaptureForContinuation());
     }
 
     private static void AssertSameContinuation(BattleSnapshot original, BattleSnapshot restored)

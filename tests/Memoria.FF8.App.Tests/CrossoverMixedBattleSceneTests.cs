@@ -117,9 +117,6 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         injured.Records[reserveRow] = injured.Records[reserveRow] with { Status = reserveGuestStatus };
         injured.Records[otherRow] = injured.Records[otherRow] with { Status = poison };
         GameplaySaveComponentDocument origin = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(injured) };
-        NativeCharacterVitals restoredVitals = origin.RestoreCharacterVitals(installed);
-        ushort reserveMaximumHp = CrossoverGuestRecord.MaximumHitPoints(restoredVitals, reserveRow, squall);
-        ushort otherMaximumHp = CrossoverGuestRecord.MaximumHitPoints(restoredVitals, otherRow, zell);
 
         using Ff7Session initial = Ff7Session.NewGame(installation);
         long requestId = 1L << 59;
@@ -149,6 +146,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         IFf7GuestFieldVitals entryVitals = Assert.IsAssignableFrom<IFf7GuestFieldVitals>(entry.ForParty(roster));
         Assert.Same(entryVitals, entry.ForParty([cloud, barret, tifa]));
         var entryViews = entryVitals.ReadAll();
+        ushort reserveMaximumHp = Assert.Single(entryViews, guest => guest.StoryCharacter == tifa).MaximumHp;
         Assert.Same(entryViews, entry.ForParty(roster)!.ReadAll());
         Assert.IsAssignableFrom<IFf7GuestFieldRecovery>(entryVitals).SetFieldHitPoints(tifa, 36);
         Assert.Same(entryVitals, entry.ForParty(roster));
@@ -167,6 +165,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         NativeCharacterVital expectedOther = origin.Characters.Records[otherRow];
         if (hasActiveGuest)
         {
+            ushort otherMaximumHp = Assert.Single(entryViews, guest => guest.StoryCharacter == barret).MaximumHp;
             expectedOther = expectedOther with { HitPoints = new(otherMaximumHp, otherMaximumHp) };
         }
         Assert.Equal(JsonSerializer.Serialize(expectedOther), JsonSerializer.Serialize(activeOnly.Characters.Records[otherRow]));
@@ -272,6 +271,13 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         using BattleAssets battleAssets = new(ff8Root!);
         NativeCharacterVitals origin = game.ReadNewGameCharacterVitals();
         int originRow = origin.FindPhysicalRow((byte)characterId);
+        bool withGuardian = !useWorldSwitch && !useLimit;
+        if (withGuardian)
+        {
+            origin = origin.AcquireGuardianForce(0);
+            origin.GuardianForces[0] = origin.GuardianForces[0] with { Experience = 2500 };
+            origin.Records[originRow] = origin.Records[originRow] with { Junction = origin.Records[originRow].Junction with { GuardianForces = 1 } };
+        }
         if (useLimit)
         {
             origin = origin.WithSavedHitPoints(originRow, 60);
@@ -299,6 +305,10 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         GameplaySaveCodec.Write(payload, document);
         using Ff7Session initial = Ff7Session.NewGame(installation);
         CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = initial.Capture(), Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec };
+        if (withGuardian)
+        {
+            source = source with { GuardianExperienceRemainders = System.Collections.Immutable.ImmutableDictionary<int, decimal>.Empty.Add(0, 0.5m) };
+        }
         using GpuTestDevice device = new();
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), Movie, source, audioEnabled: false);
         Ff7ProfileTestResources.Configure(scene, ff8Root!);
@@ -335,11 +345,12 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         }
         else
         {
-            scene.Continue(source with { Mappings = mappings });
+            scene.Continue(source with { Mappings = mappings, EnemyIntegration = useLimit ? new(Ff7EnemyIntegrationPreference.Disabled) : new() });
         }
         Assert.True(scene.MixedCombatEnabled);
         Ff7Session session = scene.Session!;
         Assert.True(session.Progress.FullCombatEnabled);
+        ushort fieldMaximumHp = session.GuestFieldVitals!.Read().MaximumHp;
         for (int tick = 0; tick < 4500 && session.Battle is null; tick++)
         {
             if (session.Host.Process.Movie is { Playing: true } movie)
@@ -382,7 +393,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         Assert.Same(openingAssets, typeof(CrossoverMixedBattle).GetField("assets", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(openedBattle));
         string originName = CrossoverGuestFieldVitals.ReadGuestName(document, characterId);
         Assert.Equal(originName, session.Battle!.Name(0));
-        Assert.Equal((uint)origin.Records[originRow].HitPoints.Minimum, session.Battle!.Actors.Single(actor => actor.Actor.Slot == 0).Actor.HitPoints);
+        Assert.Equal((uint)Math.Min(origin.Records[originRow].HitPoints.Minimum, fieldMaximumHp), session.Battle!.Actors.Single(actor => actor.Actor.Slot == 0).Actor.HitPoints);
         CombinedSessionSave active = scene.Capture();
         Assert.NotEmpty(active.MixedBattlePayload!);
         if (useWorldSwitch)
@@ -390,6 +401,8 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
             Assert.Equal(characterId, active.MixedCombat?.OriginCharacter);
             Assert.Equal(characterId, active.Ff7!.Battle!.GuestVitals?.OriginCharacter);
             CrossoverMixedBattleSnapshot mixed = JsonSerializer.Deserialize<CrossoverMixedBattleSnapshot>(active.MixedBattlePayload!)!;
+            Assert.Equal(new Ff7GuestExperienceCurve(0, 1), mixed.ExperienceCurve);
+            Assert.Equal(new Ff7GuardianExperienceCurve(0, 500), mixed.GuardianExperienceCurve);
             Assert.Equal((byte)characterId, mixed.Attack.Presentation!.Model.ModelId4);
             Assert.Equal((byte)battleAssets.WeaponDefinitions[origin.Records[originRow].Weapon].Tier, mixed.Attack.Presentation.Model.FileSelector128);
             CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(origin, battleAssets, characterId);
@@ -403,6 +416,13 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
             Assert.Equal(active.Ff7!.Battle!.Tick, scene.Session.Battle!.Tick);
             Assert.Equal(active.Ff7.Battle.GuestVitals, Assert.Single(scene.Session.Battle.GuestVitalsBindings));
             return;
+        }
+        if (useLimit)
+        {
+            // Choose native draws that offer Renzokuken and its finisher on the first turn.
+            CrossoverMixedBattleSnapshot snapshot = JsonSerializer.Deserialize<CrossoverMixedBattleSnapshot>(active.MixedBattlePayload!)!;
+            CrossoverGuestHostActionsSnapshot actions = snapshot.Actions! with { LimitSelection = new(NativeBattleRandomState.ForecastPhase(1)) };
+            active = active with { MixedBattlePayload = JsonSerializer.SerializeToUtf8Bytes(snapshot with { Actions = actions }) };
         }
         scene.Continue(active);
         session = scene.Session!;
@@ -528,8 +548,24 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         Assert.Null(scene.Session!.Battle);
         Assert.True(committed.GuestBattleSettlements is { Length: > 0 }, $"Mixed settlement published a field continuation without a guest receipt. Host complete count {committed.Ff7?.Progress.CompletedBattles.Length}, mixed active payload {committed.MixedBattlePayload?.Length}.");
         Assert.Equal(expectedAbilityPoints, Assert.Single(committed.Ff7!.Progress.CompletedBattles).Reward.AbilityPoints);
+        Assert.Equal(2u, Assert.Single(committed.Ff7.Progress.CompletedBattles).Reward.Ff8AbilityPoints);
         NativeCharacterVital startingVitals = document.Characters.Records[originRow];
         NativeCharacterVital settledVitals = CrossoverSaveAdapter.ReadFf8(committed).Characters.Records[originRow];
+        uint rawExperience = Assert.Single(committed.Ff7.Progress.CompletedBattles).Reward.Experience;
+        decimal converted = rawExperience * 1000m / (characterId == 0 ? 244 : 333);
+        Assert.Equal(startingVitals.Experience + (uint)converted, settledVitals.Experience);
+        Assert.Equal(converted % 1, committed.GuestExperienceRemainders![characterId], 12);
+        Assert.Equal(committed.GuestExperienceRemainders, scene.Capture().GuestExperienceRemainders);
+        CombinedSessionSave retained = scene.CaptureWorldState();
+        Assert.Equal(committed.GuestExperienceRemainders, retained.GuestExperienceRemainders);
+        if (withGuardian)
+        {
+            decimal guardianGain = 0.5m + rawExperience * 500m / 244;
+            Assert.Equal(2500u + (uint)guardianGain, CrossoverSaveAdapter.ReadFf8(committed).Characters.GuardianForces[0].Experience);
+            Assert.Equal(guardianGain % 1, committed.GuardianExperienceRemainders![0], 12);
+            Assert.Equal(committed.GuardianExperienceRemainders, scene.Capture().GuardianExperienceRemainders);
+            Assert.Equal(committed.GuardianExperienceRemainders, retained.GuardianExperienceRemainders);
+        }
         Assert.Equal(unchecked((ushort)(startingVitals.KillCount + observed.KillsObserved)), settledVitals.KillCount);
         Assert.Equal(startingVitals.DeathCount is ushort startingDeaths ? unchecked((ushort)(startingDeaths + observed.DeathsObserved)) : (ushort?)null, settledVitals.DeathCount);
         Assert.Null(committed.MixedBattlePayload);

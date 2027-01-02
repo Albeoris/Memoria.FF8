@@ -50,7 +50,8 @@ public sealed partial class BattleAssets : IDisposable
             archive = openedArchive;
             entries = archive.Entries.ToDictionary(entry => entry.RelativePath.Replace('\\', '/').Split('/')[^1], StringComparer.OrdinalIgnoreCase);
             byte[] kernel = resources.Read(new ResourceKey("main/kernel.bin"));
-            WeaponDefinitions = BattleKernelReader.Weapons(kernel, resources.Source.Language);
+            string kernelLanguage = resources.TextLanguage(new("main/kernel.bin"));
+            WeaponDefinitions = BattleKernelReader.Weapons(kernel, kernelLanguage);
             byte[] initialContent = resources.Read(new ResourceKey("main/init.out"));
             NativeInitialData.Validate(initialContent);
             string GuardianName(int id)
@@ -59,17 +60,18 @@ public sealed partial class BattleAssets : IDisposable
                 int end = name.IndexOf((byte)0);
                 return NativeTextEncoding.Create(resources.Source.Language).GetString(end < 0 ? name : name[..end]);
             }
-            BattleActionCatalog actionCatalog = BattleActionKernelReader.ReadCatalogue(kernel, resources.Source.Language, NativeActionFormulaResources.Read(resources));
+            BattleActionCatalog actionCatalog = BattleActionKernelReader.ReadCatalogue(kernel, kernelLanguage, NativeActionFormulaResources.Read(resources), CombatFormulaResources.ReadExtensions(resources));
             ActionDefinitions = actionCatalog.Actions.Select(action => action.Ability == Memoria.FF8.Runtime.BattleAbility.GuardianForce ? action with { DisplayName = GuardianName(action.Id) } : action).ToArray();
             NativeActions = actionCatalog.NativeActions;
             NativePrimaryDamageLimit = NativeActionFormulaResources.ReadPrimaryDamageLimit(resources);
+            FormulaRules = CombatFormulaResources.ReadRules(resources);
             NativeDamageStages = NativeActionFormulaResources.ReadDamageStages(resources);
             NativeDamagePreparation = NativeDamagePreparationResources.Read(resources);
             NativeWeaponDamage = NativeActionFormulaResources.ReadWeaponDamage(resources);
             NativeCommandVariants = NativeBattleCommandVariantResources.Read(resources);
             NativeKernelRecords = actionCatalog.Records;
             playerStats = new BattlePlayerStatReader(kernel);
-            battleKernel = Albeoris.Games.FF8.KernelBin.KernelData.ReadFromArray(kernel, NativeTextEncoding.Create(resources.Source.Language));
+            battleKernel = Albeoris.Games.FF8.KernelBin.KernelData.ReadFromArray(kernel, NativeTextEncoding.Create(kernelLanguage));
             encounters = Read("scene.out");
             if (encounters.Length != 1024 * 128)
             {
@@ -95,6 +97,7 @@ public sealed partial class BattleAssets : IDisposable
     public IReadOnlyList<BattleNativeAction> NativeActions { get; }
     public IReadOnlyList<BattleNativeKernelRecord> NativeKernelRecords { get; }
     public int? NativePrimaryDamageLimit { get; }
+    public BattleFormulaRules? FormulaRules { get; }
     public NativeBattleDamageStages? NativeDamageStages { get; }
     public NativeBattleDamagePreparation? NativeDamagePreparation { get; }
     public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; }
@@ -229,13 +232,19 @@ public sealed partial class BattleAssets : IDisposable
         {
             throw new InvalidDataException("Original enemy name lies outside its information section.");
         }
-        ReadOnlySpan<byte> name = bytes.AsSpan(offset, 24);
+        return DecodeEnemyName(bytes.AsSpan(offset, 24), EnemyLanguage(modelId));
+    }
+
+    private string EnemyLanguage(int modelId) => resources.TextLanguage(new($"battle/c0m{modelId:000}.dat"));
+
+    private static string DecodeEnemyName(ReadOnlySpan<byte> name, string language)
+    {
         int end = name.IndexOf((byte)0);
         if (end < 0)
         {
             throw new InvalidDataException("Original enemy name has no terminator.");
         }
-        return NativeTextEncoding.Create(resources.Source.Language).GetString(name[..end]);
+        return NativeTextEncoding.Create(language).GetString(name[..end]);
     }
 
     public int ReadEnemyAbilityPoints(int modelId)

@@ -47,6 +47,8 @@ internal sealed partial class EditorWindow
         private readonly ModelPreviewCamera camera = new();
         private readonly WriteableBitmap frame = CreateBitmap(292, 219);
         private ModelItem[] available = [];
+        private FieldChoice? chosenField;
+        private ModelItem? chosenModel;
         private FieldScriptActorModel? requested;
         private Task loading = Task.CompletedTask;
         private int revision;
@@ -92,7 +94,7 @@ internal sealed partial class EditorWindow
                     }
                 };
             }
-            fieldSearch.TextChanged += (_, _) =>
+            fieldSearch.TextChanging += (_, _) =>
             {
                 if (updating)
                 {
@@ -100,15 +102,17 @@ internal sealed partial class EditorWindow
                 }
                 string query = fieldSearch.Text?.Trim() ?? "";
                 FieldChoice[] matches = fields.Where(field => field.Matches(query)).ToArray();
-                FieldChoice? current = donor.SelectedItem as FieldChoice;
-                FieldChoice? next = matches.FirstOrDefault(field => field.Id.ToString(CultureInfo.InvariantCulture) == query) ?? matches.FirstOrDefault(field => field == current) ?? matches.FirstOrDefault();
+                FieldChoice? exact = matches.FirstOrDefault(field => field.Id.ToString(CultureInfo.InvariantCulture) == query);
                 updating = true;
-                donor.ItemsSource = matches;
-                donor.SelectedItem = next;
+                EditorSelection.ShowMatches(donor, matches, exact?.Id ?? chosenField?.Id, field => field.Id);
                 updating = false;
-                if (next != current)
+                if (exact is not null && exact != chosenField)
                 {
                     SelectField(null, debounce: true);
+                }
+                else
+                {
+                    RefreshSelection();
                 }
             };
             donor.SelectionChanged += (_, _) =>
@@ -131,18 +135,19 @@ internal sealed partial class EditorWindow
                     SelectField(actor.Model);
                 }
             };
-            modelSearch.TextChanged += (_, _) =>
+            modelSearch.TextChanging += (_, _) =>
             {
                 if (!updating)
                 {
-                    FilterModels((models.SelectedItem as ModelItem)?.Id);
+                    FilterModels(chosenModel?.Id);
+                    RefreshSelection();
                 }
             };
             models.SelectionChanged += (_, _) =>
             {
                 if (!updating)
                 {
-                    SelectClips();
+                    SelectModel(models.SelectedItem as ModelItem);
                 }
             };
             StackPanel catalog = new() { Width = 328, Spacing = 6, Children = { fieldSearch, donor, modelSearch, models } };
@@ -219,11 +224,15 @@ internal sealed partial class EditorWindow
 
         private void SelectField(FieldScriptActorModel? wanted, bool debounce = false)
         {
+            chosenField = donor.SelectedItem as FieldChoice;
             requested = wanted;
+            updating = true;
             modelSearch.Text = "";
             ClearModels();
+            updating = false;
+            SelectModel(null);
             message.Text = T("Loading field models…", "Загружаем модели поля…");
-            loading = LoadAsync(loading, ++revision, donor.SelectedItem as FieldChoice, debounce);
+            loading = LoadAsync(loading, ++revision, chosenField, debounce);
         }
 
         private async Task LoadAsync(Task previous, int version, FieldChoice? field, bool debounce)
@@ -253,7 +262,9 @@ internal sealed partial class EditorWindow
                 if (version == revision)
                 {
                     available = loaded.Select(item => new ModelItem(item.id, item.model, item.clips, item.thumbnail is { } pixels ? Fill(CreateBitmap(96, 72), pixels) : null)).ToArray();
-                    FilterModels(requested?.ModelId);
+                    ModelItem? initial = requested is null ? available.FirstOrDefault() : available.FirstOrDefault(item => item.Id == requested.ModelId);
+                    FilterModels(initial?.Id);
+                    SelectModel(initial);
                 }
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or NotSupportedException or InvalidOperationException or OverflowException)
@@ -268,29 +279,18 @@ internal sealed partial class EditorWindow
             }
         }
 
-        private void FilterModels(int? wanted)
+        private void FilterModels(int? selectedId)
         {
             string query = modelSearch.Text?.Trim() ?? "";
             ModelItem[] matches = available.Where(item => item.Model.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Id.ToString(CultureInfo.InvariantCulture) == query).ToArray();
-            ModelItem? previous = models.SelectedItem as ModelItem;
-            bool requireRequested = wanted.HasValue && wanted == requested?.ModelId && query.Length == 0;
             updating = true;
-            models.ItemsSource = matches;
-            models.SelectedItem = matches.FirstOrDefault(item => item.Id == wanted) ?? (requireRequested ? null : matches.FirstOrDefault());
-            if (models.SelectedItem is not null)
-            {
-                models.ScrollIntoView(models.SelectedItem);
-            }
+            EditorSelection.ShowMatches(models, matches, selectedId, item => item.Id);
             updating = false;
-            if (previous is null || !ReferenceEquals(models.SelectedItem, previous))
-            {
-                SelectClips();
-            }
         }
 
-        private void SelectClips()
+        private void SelectModel(ModelItem? model)
         {
-            ModelItem? model = models.SelectedItem as ModelItem;
+            chosenModel = model;
             PresentationClip[] clips = model?.Clips ?? [];
             FieldScriptActorModel? source = requested?.ModelId == model?.Id ? requested : null;
             updating = true;
@@ -298,15 +298,31 @@ internal sealed partial class EditorWindow
             Choose(walk, source?.WalkAnimation ?? 1);
             Choose(run, source?.RunAnimation ?? 2);
             updating = false;
-            message.Text = model is null ? T("No matching model with playable clips. Choose a different model or field.", "Нет подходящей модели с анимациями. Выберите другую модель или поле.") : "";
             role.SelectedIndex = 0;
-            Restart();
+            clock.Reset();
+            RefreshSelection();
 
             void Choose(ComboBox picker, int slot)
             {
                 picker.ItemsSource = clips;
-                picker.SelectedItem = clips.FirstOrDefault(clip => clip.Id == slot) ?? clips.FirstOrDefault();
+                picker.SelectedItem = clips.FirstOrDefault(clip => clip.Id == slot) ?? (source is null ? clips.FirstOrDefault() : null);
             }
+        }
+
+        private void RefreshSelection()
+        {
+            bool fieldVisible = donor.SelectedItem is not null;
+            models.IsEnabled = fieldVisible;
+            modelSearch.IsEnabled = fieldVisible;
+            bool modelVisible = fieldVisible && models.SelectedItem is not null;
+            idle.IsEnabled = modelVisible;
+            walk.IsEnabled = modelVisible;
+            run.IsEnabled = modelVisible;
+            message.Text = !fieldVisible ? T("Choose a field or clear the field filter.", "Выберите поле или очистите поиск поля.")
+                : !modelVisible ? T("Choose a playable model or clear the model filter.", "Выберите модель с анимациями или очистите поиск модели.")
+                : "";
+            SetPlayback();
+            Render();
         }
 
         private void Restart()
@@ -318,7 +334,7 @@ internal sealed partial class EditorWindow
 
         private void SetPlayback()
         {
-            if (play.IsChecked == true && models.SelectedItem is not null)
+            if (play.IsChecked == true && donor.SelectedItem is not null && models.SelectedItem is not null)
             {
                 clock.Start();
                 timer.Start();
@@ -333,7 +349,7 @@ internal sealed partial class EditorWindow
         private void Render()
         {
             ComboBox clip = role.SelectedIndex switch { 1 => walk, 2 => run, _ => idle };
-            if (models.SelectedItem is not ModelItem item || clip.SelectedItem is not PresentationClip animation)
+            if (donor.SelectedItem is null || models.SelectedItem is not ModelItem item || clip.SelectedItem is not PresentationClip animation)
             {
                 preview.Source = null;
                 return;

@@ -1,0 +1,38 @@
+id	en	fr	de	it	es	ja	ru
+ff7.hud.stop	Confirm to stop	Confirmer pour arrêter	Bestätigen zum Anhalten	Conferma per fermare	Confirma para detener	決定で止める	Нажмите подтверждение, чтобы остановить
+ff7.hud.checking	Checking…	Vérification…	Prüfen…	Verifica…	Comprobando…	確認中…	Проверка…
+ff7.hud.no-choices	No choices available	Aucun choix disponible	Keine Auswahl möglich	Nessuna scelta disponibile	No hay opciones	選択肢がありません	Нет доступных вариантов
+ff7.hud.dismiss	Confirm or Cancel to return	Confirmer ou annuler pour revenir	Zurück mit Bestätigen oder Abbrechen	Conferma o annulla per tornare	Confirma o cancela para volver	決定かキャンセルで戻る	Подтвердите или отмените для возврата
+ff7.hud.unavailable	Ability unavailable	Capacité indisponible	Fähigkeit nicht verfügbar	Abilità non disponibile	Habilidad no disponible	アビリティが使えません	Способность недоступна
+ff7.hud.target-all	TARGET  < ALL >	CIBLE  < TOUS >	ZIEL  < ALLE >	OBIETTIVO  < TUTTI >	OBJETIVO  < TODOS >	対象  < 全体 >	ЦЕЛЬ  < ВСЕ >
+ff7.hud.target-enemies	TARGET  < ENEMIES >	CIBLE  < ENNEMIS >	ZIEL  < GEGNER >	OBIETTIVO  < NEMICI >	OBJETIVO  < ENEMIGOS >	対象  < 敵 >	ЦЕЛЬ  < ВРАГИ >
+ff7.hud.target-allies	TARGET  < ALLIES >	CIBLE  < ALLIÉS >	ZIEL  < VERBÜNDETE >	OBIETTIVO  < ALLEATI >	OBJETIVO  < ALIADOS >	対象  < 味方 >	ЦЕЛЬ  < СОЮЗНИКИ >
+ff7.hud.triple	Triple: 75% damage per cast	Triple : 75% de dégâts par sort	Tripel: 75% Schaden pro Zauber	Triple: 75% dei danni per magia	Triple: 75% de daño por hechizo	トリプル：各魔法のダメージは75%	Тройная магия даёт 75% урона за заклинание
+ff7.hud.multicast	Select a target for each cast	Choisissez une cible par sort	Ziel für jeden Zauber wählen	Scegli un bersaglio per ogni magia	Elige un objetivo para cada hechizo	魔法ごとに対象を選択	Выберите цель для каждого заклинания
+ff7.hud.mastered	Mastered	Maîtrise	Gemeistert	Completata	Dominada	マスター	Освоено
+ff7.hud.rank	+{0} rank	Rang +{0}	Rang +{0}	Grado +{0}	Rango +{0}	ランク +{0}	Ранг +{0}
+ff7.hud.offspring	+1 materia	+1 matéria	+1 Substanz	+1 materia	+1 materia	マテリア +1	+1 материя
+ff7.hud.full	Materia inventory full	Stock de matérias plein	Substanzvorrat voll	Inventario materie pieno	Inventario de materias lleno	マテリアをこれ以上持てません	Нет места для материи
+ff7.hud.rejected	{0} could not fit	Place insuffisante pour {0}	Kein Platz für {0}	Spazio insufficiente per {0}	No caben {0}	{0}個持てませんでした	Не поместилось {0}
+ff7.hud.confirm	Confirm	Confirmer	Bestätigen	Conferma	Confirmar	決定	Подтвердить
+ff7.hud.victory	Victory!	Victoire !	Sieg!	Vittoria!	¡Victoria!	勝利！	Победа!
+ff7.hud.escaped	Escaped	Fuite réussie	Entkommen	Fuga riuscita	Has escapado	逃げきれた	Удалось сбежать
+ff7.hud.game-over	Game Over	Partie terminée	Spiel vorbei	Fine partita	Fin de la partida	ゲームオーバー	Игра окончена
+ff7.hud.rewards	{0} EXP   {1} Gil	{0} EXP   {1} Gils	{0} EXP   {1} Gil	{0} ESP   {1} Guil	{0} EXP   {1} Guiles	{0} EXP   {1} ギル	{0} опыта   {1} гил
+ff7.hud.miss	Miss	Raté	Verfehlt	Mancato	Fallo	ミス	Промах
+ff7.hud.full-cure	Full Cure	Soin total	Vollheilung	Cura totale	Cura total	全回復	Полное лечение
+ff7.hud.death	Death	Mort	Tod	Morte	Muerte	戦闘不能	Смерть
+ff7.hud.name	Name	Nom	Name	Nome	Nombre	名前	Имя
+ff7.hud.barrier	Barrier	Barrière	Barriere	Barriera	Barrera	バリア	Барьер
+ff7.hud.mp	MP	MP	MP	MP	PM	MP	МП
+ff7.hud.limit	Limit	Limite	Limit	Limite	Límite	リミット	Лимит
+ff7.hud.time	Time	Temps	Zeit	Tempo	Tiempo	時間	Время
+ff7.hud.single	Single target	Une cible	Ein Ziel	Un bersaglio	Un objetivo	単体	Одна цель
+ff7.hud.all	All targets	Toutes les cibles	Alle Ziele	Tutti i bersagli	Todos los objetivos	全体	Все цели
+ff7.hud.pending	Checking selection…  {0} to cancel	Vérification…  {0} pour annuler	Auswahl wird geprüft…  Abbrechen mit {0}	Verifica in corso…  {0} per annullare	Comprobando…  {0} para cancelar	確認中…  {0}でキャンセル	Проверка…  {0} для отмены
+ff7.hud.escape-blocked	Can't escape!	Fuite impossible !	Flucht unmöglich!	Impossibile fuggire!	¡No puedes escapar!	逃げられない！	Нельзя сбежать!
+ff7.hud.reform.party	Party {0} of {1}	Équipe {0} sur {1}	Gruppe {0} von {1}	Gruppo {0} di {1}	Grupo {0} de {1}	第{0}パーティ（全{1}組）	Отряд {0} из {1}
+ff7.hud.reform.members	Required party members: {0}	Membres requis : {0}	Benötigte Mitglieder: {0}	Membri richiesti: {0}	Miembros necesarios: {0}	必要人数：{0}人	Требуется бойцов: {0}
+ff7.hud.party.stay	Keep fighting	Continuer le combat	Weiterkämpfen	Continua a combattere	Seguir luchando	戦闘を続ける	Продолжить бой
+ff7.hud.party.change	Switch parties	Changer d’équipe	Gruppe wechseln	Cambia gruppo	Cambiar de grupo	パーティを交代する	Сменить отряд
+ff7.hud.party.prompt	Switch parties?	Changer d’équipe ?	Gruppe wechseln?	Cambiare gruppo?	¿Cambiar de grupo?	パーティを交代しますか？	Сменить отряд?

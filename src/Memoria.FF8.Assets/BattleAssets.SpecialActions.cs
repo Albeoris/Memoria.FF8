@@ -31,7 +31,7 @@ public sealed partial class BattleAssets
 
     public static BattleNativeDevourEffect[] ReadNativeDevourEffects(ResourceService resources)
     {
-        return ReadNativeDevourEffects(KernelData.ReadFromArray(resources.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(resources.Source.Language)));
+        return ReadNativeDevourEffects(KernelData.ReadFromArray(resources.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(resources.TextLanguage(new("main/kernel.bin")))));
     }
 
     private static BattleNativeDevourEffect[] ReadNativeDevourEffects(KernelData kernel)

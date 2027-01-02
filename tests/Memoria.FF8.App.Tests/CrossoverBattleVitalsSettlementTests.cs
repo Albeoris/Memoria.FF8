@@ -28,8 +28,10 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.NotEqual(original, CrossoverBattleVitalsSettlement.ExpectedCharacterHash(dormant, battleRow));
     }
 
-    [Fact]
-    public void Mixed_reward_preview_uses_guest_junction_edits_admitted_to_the_battle()
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 5)]
+    public void Mixed_reward_preview_uses_guest_junction_edits_admitted_to_the_battle(bool convert, int shown)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -51,19 +53,26 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         CrossoverSuspendedGuestState guests = new(envelope);
         NativeCharacterVitals edited = guests.ReadFieldVitals(game.ReadNewGameCharacterVitals, game).DeepCopy();
         int row = edited.FindPhysicalRow(0);
-        Assert.Equal(0, edited.Records[row].Junction.GuardianForces);
+        Assert.Equal(0u, edited.Records[row].Junction.GuardianForces);
         edited.Records[row] = edited.Records[row] with { Junction = edited.Records[row].Junction with { GuardianForces = 1 } };
         guests.Commit(guests.Revision, guests.Read() with { Characters = GameplaySaveCharacters.Capture(edited) });
-        Assert.Equal(0, CrossoverSaveAdapter.ReadFf8(envelope).Characters.Records[row].Junction.GuardianForces);
+        Assert.Equal(0u, CrossoverSaveAdapter.ReadFf8(envelope).Characters.Records[row].Junction.GuardianForces);
 
-        CombinedSessionSave admitted = guests.Capture(envelope);
-        using CrossoverMixedBattle mixed = new(ff8Root!, admitted, host, originDocument: guests.Read());
-        Ff7BattleReward reward = new(0, 1, 8, []);
+        CombinedSessionSave admitted = guests.Capture(envelope) with { GuestExperienceRemainders = ImmutableDictionary<int, decimal>.Empty.Add(0, 0.95m) };
+        using CrossoverMixedBattleResources resources = new(ff8Root!, null, null);
+        using CrossoverMixedBattle mixed = new(resources.Acquire(), admitted, host, originDocument: guests.Read(), experienceCurve: convert ? new(0, 1) : null, guardianExperienceCurve: convert ? new(0, 500) : null);
+        Ff7BattleReward reward = new(0, 1, 19, []) { Ff8AbilityPoints = 4 };
         string before = JsonSerializer.Serialize(guests.Read());
         byte[] mixedBefore = mixed.Capture();
         CrossoverGuestBattleRewardPreview preview = mixed.PreviewRewards(reward);
+        Ff7BattleReward largerReward = reward with { Experience = 28 };
+        Assert.Equal(convert ? 3 : 2, Assert.Single(mixed.PreviewRewards(largerReward).Guardians).Level);
         Assert.Equal(4, preview.GuardianAbilityPoints);
-        Assert.Equal("Semantic   +1 EXP", Assert.Single(preview.CharacterRows));
+        Assert.Equal($"Semantic   +{shown} EXP", Assert.Single(preview.CharacterRows));
+        if (convert)
+        {
+            Assert.Equal("Semantic   +500 EXP   Lv 7 → 8", Assert.Single(mixed.PreviewRewards(reward with { Experience = 122 }).CharacterRows));
+        }
         Ff7GuardianResultRow guardian = Assert.Single(preview.Guardians);
         Assert.Equal(game.ReadNameDefault(GameNames.GuardianForceSubject(0)), guardian.Name);
         Assert.Equal(nextLevel, guardian.Level);
@@ -75,8 +84,9 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
 
         CombinedSessionSave saved = admitted with { Ff7 = session.Capture(), MixedBattlePayload = mixed.Capture() };
         using Ff7Session reopened = Ff7Session.Restore(installation, saved.Ff7!);
-        using CrossoverMixedBattle cold = new(ff8Root!, saved, reopened.Battle!);
+        using CrossoverMixedBattle cold = new(resources.Acquire(), saved, reopened.Battle!, experienceCurve: convert ? null : new(0, 1), guardianExperienceCurve: convert ? null : new(0, 500));
         CrossoverGuestBattleRewardPreview restored = cold.PreviewRewards(reward);
+        Assert.Equal(convert ? 3 : 2, Assert.Single(cold.PreviewRewards(largerReward).Guardians).Level);
         Assert.Equal(JsonSerializer.Serialize(preview), JsonSerializer.Serialize(restored));
     }
 
@@ -277,13 +287,17 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         NativeInputConfiguration input = game.ReadNewGameInputConfiguration();
         GameplaySaveInputOptions options = new(input.WithExperienceDisabled(false).Options, input.ButtonMap, null, null, null, null);
         document = document with { Progression = progression with { Rules = progression.Rules with { Input = options } } };
-        Ff7BattleReward victory = new(25, 7, 7, []);
+        Ff7BattleReward victory = new(25, 7, 71, []) { Ff8AbilityPoints = 3 };
         CrossoverGuestBattleRewards allowed = CrossoverGuestBattleRewards.Project(victory, false, document, tuning, vitals, [squall, zell]);
         Assert.Equal((ushort)11, allowed.Experience.Characters[squall]);
         Assert.DoesNotContain(zell, allowed.Experience.Characters.Keys);
         Assert.DoesNotContain(quistis, allowed.Experience.Characters.Keys);
         Assert.Equal(new ushort[] { 5, 5 }, allowed.Experience.GuardianForces.Values);
         Assert.Equal((ushort)5, allowed.AbilityPoints);
+        Assert.Equal(new ushort[] { 5, 5 }, allowed.GuardianAbilityPoints.Values);
+        CrossoverGuestBattleRewards noAp = CrossoverGuestBattleRewards.Project(victory with { Ff8AbilityPoints = 0 }, false, document, tuning, vitals, [squall, zell]);
+        Assert.Empty(noAp.GuardianAbilityPoints);
+        Assert.Equal(allowed.Experience.Characters[squall], noAp.Experience.Characters[squall]);
 
         NativeCharacterVitals withoutLearning = vitals.DeepCopy();
         for (int id = 0; id < 2; id++)
@@ -421,6 +435,8 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         GameplaySaveCodec.Write(originalPayload, document);
         byte[] sourcePayload = originalPayload.ToArray();
         using Ff7Session host = Ff7Session.NewGame(installation);
+        Ff7EnemyExtensionCatalog catalog = new([new(1, "test.guardian-rewards", [new() { EnemyId = 16, Ff8AbilityPoints = 7 }])]);
+        host.ConfigureEnemyExtensions(catalog.GuestRewardsOnly(), enabled: true);
         host.SetRandomEncountersEnabled(false);
         host.SetFullCombatEnabled(true);
         for (int tick = 0; tick < 4500 && host.Battle is null; tick++)
@@ -575,7 +591,8 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Equal(new[] { 4, 5 }, creditedEnemySlots.Order());
         ushort expectedKills = unchecked((ushort)(original.KillCount + creditedEnemySlots.Count));
         Ff7BattleReward expectedReward = battle.PreviewVictory();
-        Assert.True(expectedReward.Ff8AbilityPoints > 0);
+        Assert.Equal(14u, expectedReward.Ff8AbilityPoints);
+        Assert.Equal(4u, expectedReward.AbilityPoints);
         int potionDrops = expectedReward.Items.Where(item => item.ItemId == 0).Sum(item => item.Quantity);
         Assert.False(cold.ConfirmBattleVictory());
         ushort expectedHp = checked((ushort)GuestHp(battle));
@@ -608,6 +625,21 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         GameplaySaveCharacters expectedCharacters = GameplaySaveCharacters.Capture(expectedProgress);
         Assert.Equal(JsonSerializer.Serialize(expectedCharacters.GuardianForces), JsonSerializer.Serialize(updated.Characters.GuardianForces));
         NativeCharacterVitals rewarded = updated.Characters.Restore(installed);
+        CrossoverBattleVitalsSettlementResult converted = CrossoverBattleVitalsSettlement.PrepareResult(terminal, installation, game, [gunblade.Capture()], profile: new CrossoverMixedBattleProfile { ExperienceCurve = new(0, 1) });
+        GameplaySaveCharacters convertedCharacters = CrossoverSaveAdapter.ReadFf8(converted.Save).Characters;
+        decimal convertedGain = expectedReward.Experience * 1000m / 244;
+        Assert.Equal(original.Experience + (uint)convertedGain, convertedCharacters.Records[rewardRow].Experience);
+        Assert.Equal(convertedGain % 1, converted.Save.GuestExperienceRemainders![binding.OriginCharacter], 12);
+        Assert.Equal(JsonSerializer.Serialize(updated.Characters.GuardianForces), JsonSerializer.Serialize(convertedCharacters.GuardianForces));
+        Assert.Equal(expectedReward.Experience, Assert.Single(converted.Save.Ff7!.Progress.CompletedBattles).Reward.Experience);
+        using MemoryStream convertedStream = new();
+        CombinedSessionCodec.Write(convertedStream, converted.Save);
+        convertedStream.Position = 0;
+        CombinedSessionSave loaded = CombinedSessionCodec.Read(convertedStream);
+        Assert.Equal(converted.Save.GuestExperienceRemainders, loaded.GuestExperienceRemainders);
+        Assert.Same(loaded, CrossoverBattleVitalsSettlement.PrepareVictory(loaded, installation, game, converted.Receipt).Save);
+        Assert.Throws<InvalidDataException>(() => (loaded with { GuestExperienceRemainders = loaded.GuestExperienceRemainders!.SetItem(0, 1m) }).Validate());
+        Assert.Throws<InvalidDataException>(() => (loaded with { GuestExperienceRemainders = loaded.GuestExperienceRemainders!.SetItem(11, 0.1m) }).Validate());
         Assert.True(rewarded.GuardianForceAbilities(0).Single(ability => ability.Ability == learning.Ability).Learned);
         Assert.NotEqual(learning.Ability, rewarded.GuardianForces[0].Learning);
         Assert.Equal((int)expectedReward.Ff8AbilityPoints, rewarded.GuardianForceAbilities(1).Single(ability => ability.Ability == secondLearning.Ability).Progress);
@@ -619,6 +651,36 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Equal((int)(2 * expectedReward.Ff8AbilityPoints), boostedRewards.GuardianForceAbilities(1).Single(ability => ability.Ability == secondLearning.Ability).Progress);
         Assert.Equal(withGuardianForces.GuardianForces[1].Experience + 2u * guardianShare, boostedRewards.GuardianForces[1].Experience);
         Assert.Equal(rewarded.GuardianForces[0].Experience, boostedRewards.GuardianForces[0].Experience);
+        CrossoverBattleVitalsSettlementResult personal = CrossoverBattleVitalsSettlement.PrepareResult(terminal, installation, game, [gunblade.Capture()], profile: new CrossoverMixedBattleProfile { RewardGrowth = new(packageGrowth), GuardianExperienceCurve = new(0, 500) });
+        NativeCharacterVitals personalRewards = CrossoverSaveAdapter.ReadFf8(personal.Save).Characters.Restore(installed);
+        Assert.Equal(boostedRewards.Records[rewardRow].Experience, personalRewards.Records[rewardRow].Experience);
+        for (int id = 0; id < 4; id++)
+        {
+            NativeGuardianForceVital guardian = personalRewards.GuardianForces[id];
+            NativeGuardianForceVital previous = boostedRewards.GuardianForces[id];
+            Assert.Equal(previous.AbilityProgress.ToArray(), guardian.AbilityProgress.ToArray());
+            Assert.Equal(previous.LearnedBank, guardian.LearnedBank);
+            Assert.Equal(previous.Learning, guardian.Learning);
+            Assert.Equal(previous.HitPoints, guardian.HitPoints);
+            if (id < 2)
+            {
+                Assert.True(guardian.Experience > previous.Experience);
+                Assert.True(guardian.MaximumHitPoints > previous.MaximumHitPoints);
+            }
+            else
+            {
+                Assert.Equal(JsonSerializer.Serialize(previous), JsonSerializer.Serialize(guardian));
+            }
+        }
+        Assert.Equal(new[] { 0, 1 }, personal.Save.GuardianExperienceRemainders!.Keys.Order());
+        using MemoryStream personalStream = new();
+        CombinedSessionCodec.Write(personalStream, personal.Save);
+        personalStream.Position = 0;
+        CombinedSessionSave reloaded = CombinedSessionCodec.Read(personalStream);
+        Assert.Equal(personal.Save.GuardianExperienceRemainders, reloaded.GuardianExperienceRemainders);
+        Assert.Same(reloaded, CrossoverBattleVitalsSettlement.PrepareVictory(reloaded, installation, game, personal.Receipt).Save);
+        Assert.Throws<InvalidDataException>(() => (reloaded with { GuardianExperienceRemainders = reloaded.GuardianExperienceRemainders!.SetItem(0, 1m) }).Validate());
+        Assert.Throws<InvalidDataException>(() => (reloaded with { GuardianExperienceRemainders = reloaded.GuardianExperienceRemainders!.SetItem(16, 0.1m) }).Validate());
         Assert.Same(boosted.Save, CrossoverBattleVitalsSettlement.PrepareResult(boosted.Save, installation, game).Save);
         Assert.Equal(JsonSerializer.Serialize(document.Characters.GuardianForces[2]), JsonSerializer.Serialize(updated.Characters.GuardianForces[2]));
         Assert.Equal(JsonSerializer.Serialize(document.Characters.GuardianForces[3]), JsonSerializer.Serialize(updated.Characters.GuardianForces[3]));
@@ -764,7 +826,7 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Ff7SessionSave host = terminal.Ff7!;
         Ff7BattleSnapshot battle = host.Battle!;
         Ff7BattleActorState guest = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot);
-        uint statuses = Ff7NativeBattleActionResolver.Poison | Ff7NativeBattleStatuses.Sadness | Ff7NativeBattleStatuses.Paralysis;
+        uint statuses = Ff7NativeBattleActionResolver.Poison | Ff7NativeBattleStatuses.Sadness | Ff7NativeBattleStatuses.Paralysis | Ff7NativeBattleStatuses.LuckyGirl;
         CombinedSessionSave WithActor(Ff7BattleAiActor actor, ushort? originSavedStatuses = null)
         {
             return terminal with { Ff7 = host with { Battle = battle with { Actors = battle.Actors.Select(candidate => candidate.Actor.Slot == binding.HostSlot ? candidate with { Actor = actor, OriginSavedStatuses = originSavedStatuses } : candidate).ToArray() } } };
@@ -785,9 +847,26 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Single(settled.Save.GuestBattleSettlements!);
         Assert.Same(settled.Save, CrossoverBattleVitalsSettlement.PrepareVictory(settled.Save, installation, game).Save);
         Assert.Single(settled.Save.Ff7.Progress.CompletedBattles);
+        Ff7BattleActorState absent = guest with
+        {
+            Actor = guest.Actor with { HitPoints = 0, Statuses = 0, Conditions = 0 },
+            RemovedFromParty = true,
+            AwaitingTurn = false,
+            Gauge = 0,
+            Timers = default
+        };
+        Ff7BattleSnapshot retired = battle with { Actors = battle.Actors.Select(actor => actor == guest ? absent : actor).ToArray(), AiMasks = null };
+        foreach (Ff7BattleOutcome outcome in new[] { Ff7BattleOutcome.Victory, Ff7BattleOutcome.Escaped })
+        {
+            CombinedSessionSave result = terminal with { Ff7 = host with { Battle = retired with { Outcome = outcome } } };
+            CombinedSessionSave returned = CrossoverBattleVitalsSettlement.PrepareResult(result, installation, game, presentation: presentation).Save;
+            NativeCharacterVital removed = CrossoverSaveAdapter.ReadFf8(returned).Characters.Records[binding.OriginRow];
+            Assert.Equal(1, removed.Status & 1);
+            Assert.Equal(new NativeHpWord(0, 0), removed.HitPoints);
+        }
         foreach (Ff7BattleAiActor invalid in new[]
         {
-            guest.Actor with { Statuses = statuses | 0x40000000 },
+            guest.Actor with { Statuses = statuses | Ff7NativeBattleStatuses.Manipulate },
             guest.Actor with { Statuses = statuses | 1 },
             guest.Actor with { Statuses = statuses, HitPoints = 0 },
             guest.Actor with { Statuses = statuses, MaxHitPoints = guest.Actor.MaxHitPoints + 1 }

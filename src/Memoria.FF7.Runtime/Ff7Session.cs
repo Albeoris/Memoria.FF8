@@ -25,10 +25,10 @@ public sealed partial class Ff7Session : IDisposable
         materiaRecords = Ff7MateriaResources.ReadRecords(MenuKernel());
         materiaTypes = materiaRecords.Select(record => record.Span[13]).ToArray();
         fieldEncounterRandom = executable.NativeFieldRandomTable.ToArray();
-        fields = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
+        fields = installation.OpenArchive(Ff7ResourceRole.FieldArchive);
         try
         {
-            characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+            characters = installation.OpenArchive(Ff7ResourceRole.CharacterArchive);
             fieldModels = new(characters);
             IReadOnlyList<LgpEntry> entries = fields.Find("maplist");
             if (entries.Count != 1)
@@ -54,6 +54,8 @@ public sealed partial class Ff7Session : IDisposable
         battleKernel = source.battleKernel;
         fieldEncounterRandom = source.fieldEncounterRandom;
         mapList = source.mapList;
+        selectedContext = source.selectedContext;
+        selectedResources = source.selectedResources;
         fields = source.fields.ForkReader();
         try
         {
@@ -69,14 +71,25 @@ public sealed partial class Ff7Session : IDisposable
 
     public Ff7Progress Progress { get; private set; } = null!;
     public Ff7FieldResources Field { get; private set; } = null!;
-    public IReadOnlyList<Ff7FieldModelResources> Models => models;
+    public IReadOnlyList<Ff7FieldModelResources> Models => DisplayedModels();
     public FieldMachine Machine { get; private set; } = null!;
     public Ff7FieldHost Host { get; private set; } = null!;
     public long FieldGeneration { get; private set; }
     public ushort MapId { get; private set; }
     public float FieldNearPlane => executable.NativePresentation.NearPlane(MapId);
     public Action<FieldCommand>? PresentationCommand { get; set; }
-    public Ff7WorldRuntime? World { get; private set; }
+    public Ff7WorldRuntime? World
+    {
+        get;
+        private set
+        {
+            field = value;
+            if (value is not null && installation.HasConditionalReplacements)
+            {
+                value.SelectModelResources = () => CurrentResources;
+            }
+        }
+    }
     public event Action<Ff7Session>? PartyChanged;
 
     /// <summary>Whether the native owners can be serialized at this boundary, including internal battle state.</summary>
@@ -95,19 +108,13 @@ public sealed partial class Ff7Session : IDisposable
         try
         {
             KernelInitialData initial = Ff7InitialGameData.Load(installation);
-            string[] names = installation.Language switch
-            {
-                "ja" => ["クラウド", "バレット", "ティファ", "エアリス", "レッドXIII", "ユフィ", "ケット・シー", "ヴィンセント", "シド"],
-                "fr" => ["Clad", "Barret", "Tifa", "Aeris", "Rouge XIII", "Yuffie", "Cait Sith", "Vincent", "Cid"],
-                _ => ["Cloud", "Barret", "Tifa", "Aeris", "Red XIII", "Yuffie", "Cait Sith", "Vincent", "Cid"]
-            };
             session.Progress = new Ff7Progress
             {
                 InitialKernelData = initial.NativeData.ToArray(),
-                Characters = initial.Characters.Select((character, slot) => new Ff7CharacterState(slot, names[slot], character.Level, character.Experience, character.CurrentHp, character.CurrentMp, character.Raw.ToArray())).ToArray(),
+                Characters = initial.Characters.Select((character, slot) => new Ff7CharacterState(slot, Ff7GameTextExport.OriginalCharacterName(installation, slot), character.Level, character.Experience, character.CurrentHp, character.CurrentMp, character.Raw.ToArray())).ToArray(),
                 Party = session.executable.InitialParty.Select(character => (int)character).ToArray(),
-                Inventory = initial.Inventory.Select((item, index) => (item, index)).Where(value => value.item.Encoded != 0xFFFF).Select(value => new Ff7InventorySlot(value.item.ItemId, value.item.Quantity, value.index)).ToArray(),
-                Materia = initial.Materia.Where(materia => materia.MateriaId != 255).Select(materia => new Ff7MateriaState(materia.MateriaId, materia.AbilityPoints)).ToArray(),
+                Inventory = Ff7NativeInventorySlots.Items(initial),
+                Materia = Ff7NativeInventorySlots.Materia(initial),
                 Gil = initial.Gil,
                 Clock = new Ff7ClockState(),
                 NativeBattleSpeed = Ff7Progress.DefaultNativeBattleSpeed,
@@ -131,7 +138,12 @@ public sealed partial class Ff7Session : IDisposable
 
     public static Ff7Session Restore(Ff7Installation installation, Ff7SessionSave save)
     {
-        return Restore(installation, save, null);
+        return Restore(installation, save, resourceSource: null);
+    }
+
+    public static Ff7Session Restore(Ff7Installation installation, Ff7SessionSave save, IReadOnlyList<Ff7BattleVisitor> battleVisitors)
+    {
+        return Restore(installation, save, resourceSource: null, battleVisitors: battleVisitors);
     }
 
     internal Ff7Session ReadOnlyNavigationSnapshot(Ff7SessionSave save) => RestoreNavigationSnapshot(save);
@@ -142,7 +154,7 @@ public sealed partial class Ff7Session : IDisposable
         return Restore(installation, save, OperatingSystem.IsWindows() ? this : null);
     }
 
-    private static Ff7Session Restore(Ff7Installation installation, Ff7SessionSave save, Ff7Session? resourceSource)
+    private static Ff7Session Restore(Ff7Installation installation, Ff7SessionSave save, Ff7Session? resourceSource, IReadOnlyList<Ff7BattleVisitor>? battleVisitors = null)
     {
         ArgumentNullException.ThrowIfNull(save);
         save.Validate();
@@ -169,7 +181,7 @@ public sealed partial class Ff7Session : IDisposable
             session.scannedEnemies.UnionWith(save.ScannedEnemies ?? []);
             session.FieldGeneration = save.FieldGeneration;
             Ff7FieldProcess process = resourceSource is null ? save.Process : save.Process with { Actors = save.Process.Actors.ToArray() };
-            session.LoadField(checked((ushort)map), null, process, resourceSource: resourceSource);
+            session.LoadField(checked((ushort)map), null, process, resourceSource: resourceSource, restoredContext: session.RestoredFieldContext(map, save));
             session.Host.RestorePlayerSelection();
             session.Host.RestoreDialoguePresentation();
             FieldEntitySnapshot[] fieldEntities = save.Vm.Entities.ToArray();
@@ -208,7 +220,7 @@ public sealed partial class Ff7Session : IDisposable
             }
             if (save.Battle is { } battle)
             {
-                session.RestoreBattle(battle);
+                session.RestoreBattle(battle, battleVisitors);
             }
             session.RestoreChocobo(save);
             session.RestoreCondor(save);
@@ -409,12 +421,12 @@ public sealed partial class Ff7Session : IDisposable
         {
             vm = vm with { PersistentVariables = World.Machine.CopyPersistent() };
         }
-        return new Ff7SessionSave { GatewayDeparture = GatewayDeparture, NativeSaveData = nativeSaveData?.ToArray(), ResourceProfile = installation.ResourceCompatibilityIdentity, Language = installation.Language, FieldName = Field.Name, FieldGeneration = FieldGeneration, Progress = Progress, Vm = vm, Process = Host.Capture(), TickContinuation = tickContinuation is null ? null : tickContinuation with { ScriptReturns = tickContinuation.ScriptReturns?.ToArray() }, World = World?.Process, WorldPartyMenuPending = World is null ? null : worldPartyMenuPending, EventCoverage = !includeObservations || EventCoverage is null ? null : new Memoria.AutoPlay.AutoPlayEventCoverageLedger(EventCoverage).Capture(), AutoPlay = includeObservations ? AutoPlayState : null, Battle = Battle?.Capture(), ChocoboRace = ChocoboRace?.Capture(), ChocoboCarry = chocoboCarry, Condor = Condor?.Capture(), Submarine = Submarine?.Capture(), BattleBigShotChargeRotation = Battle?.BigShotChargeRotation ?? battleBigShotChargeRotation, BattleBigShotCounterRotation = Battle?.BigShotCounterRotation ?? battleBigShotCounterRotation, BattleSearchScopeScaleCounter = Battle?.SearchScopeScaleCounter ?? battleSearchScopeScaleCounter, BattleSilkDirection = Battle?.SilkDirection ?? battleSilkDirection, BattleCameraPresentationCounter = Battle?.CameraPresentationCounter ?? battleCameraPresentationCounter, ScannedEnemies = scannedEnemies.Count == 0 ? null : scannedEnemies.Order().ToArray() };
+        return new Ff7SessionSave { GatewayDeparture = GatewayDeparture, NativeSaveData = nativeSaveData?.ToArray(), ResourceProfile = installation.ResourceCompatibilityIdentity, Language = installation.Language, FieldName = Field.Name, FieldResourceContext = fieldResourceContext, FieldGeneration = FieldGeneration, Progress = Progress, Vm = vm, Process = Host.Capture(), TickContinuation = tickContinuation is null ? null : tickContinuation with { ScriptReturns = tickContinuation.ScriptReturns?.ToArray() }, World = World?.Process, WorldPartyMenuPending = World is null ? null : worldPartyMenuPending, EventCoverage = !includeObservations || EventCoverage is null ? null : new Memoria.AutoPlay.AutoPlayEventCoverageLedger(EventCoverage).Capture(), AutoPlay = includeObservations ? AutoPlayState : null, Battle = Battle?.Capture(), ChocoboRace = ChocoboRace?.Capture(), ChocoboCarry = chocoboCarry, Condor = Condor?.Capture(), Submarine = Submarine?.Capture(), BattleBigShotChargeRotation = Battle?.BigShotChargeRotation ?? battleBigShotChargeRotation, BattleBigShotCounterRotation = Battle?.BigShotCounterRotation ?? battleBigShotCounterRotation, BattleSearchScopeScaleCounter = Battle?.SearchScopeScaleCounter ?? battleSearchScopeScaleCounter, BattleSilkDirection = Battle?.SilkDirection ?? battleSilkDirection, BattleCameraPresentationCounter = Battle?.CameraPresentationCounter ?? battleCameraPresentationCounter, ScannedEnemies = scannedEnemies.Count == 0 ? null : scannedEnemies.Order().ToArray() };
     }
 
     private bool fieldLoadIncomplete;
 
-    private void LoadField(ushort map, FieldVariables? variables, Ff7FieldProcess? process = null, Action<Ff7FieldHost>? prepareHost = null, Ff7Session? resourceSource = null)
+    private void LoadField(ushort map, FieldVariables? variables, Ff7FieldProcess? process = null, Action<Ff7FieldHost>? prepareHost = null, Ff7Session? resourceSource = null, Ff7ResourceContext? restoredContext = null)
     {
         bool enteringField = process is null;
         if (enteringField)
@@ -432,13 +444,17 @@ public sealed partial class Ff7Session : IDisposable
         {
             throw new InvalidDataException("FFVII field transition is outside the original maplist.");
         }
-        bool sameField = resourceSource?.Field.Name == mapList[map];
-        Ff7FieldResources loadedField = sameField ? resourceSource!.Field : Ff7FieldResources.Load(fields, mapList[map], installation.Language == "ja");
+        Ff7ResourceContext? context = installation.HasConditionalReplacements ? restoredContext ?? CreateResourceContext(map, variables!.ReadWord(FieldBank.Persistent0Word, 0), Progress) : null;
+        Ff7Installation selected = context.HasValue ? SelectResources(context.Value) : installation;
+        bool sameField = resourceSource?.Field.Name == mapList[map] && ReferenceEquals(resourceSource.fieldResources, selected);
+        using LgpArchive? overrides = sameField || ReferenceEquals(selected, installation) ? null : selected.OpenArchive(Ff7ResourceRole.FieldArchive);
+        LgpArchive selectedFields = overrides ?? fields;
+        Ff7FieldResources loadedField = sameField ? resourceSource!.Field : Ff7FieldResources.Load(selectedFields, mapList[map], selected.Language == "ja", selected.Localizer);
         if (!sameField)
         {
             loadedField = loadedField with { Models = loadedField.Models with { Models = loadedField.Models.Models.Select(model => model with { NativeRenderScale = executable.NativePresentation.ResolveModelScale(map, model.Scale) }).ToArray() } };
         }
-        Ff7FieldModelResources[] loadedModels = sameField ? resourceSource!.models.ToArray() : loadedField.Models.Models.Select(model => fieldModels.Load(model, executable, fields)).ToArray();
+        Ff7FieldModelResources[] loadedModels = sameField ? resourceSource!.models.ToArray() : LoadModels(selected, selectedFields, loadedField);
         IReadOnlyList<PcFieldEncounterTable> loadedEncounterTables = PcFieldEncounterTable.Read(loadedField.Container.GetSection(PcFieldSectionKind.Encounters).Span);
         Ff7FieldHost loadedHost = new(loadedField, (model, animation) => loadedModels[model].Animations[Path.ChangeExtension(loadedField.Models.Models[model].Animations[animation], ".a")].Frames.Count, process, map)
         {
@@ -446,9 +462,11 @@ public sealed partial class Ff7Session : IDisposable
             NativeSoundLoopAlreadyPlaying = Host?.NativeSoundLoopAlreadyPlaying,
             NativeSoundClockAdvanced = Host?.NativeSoundClockAdvanced,
             NativeMusicTimeline = ReadNativeMusicTimeline,
+            ExternalOpeningMusic = selected.ExternalOpeningMusic,
             NativeBlinkCamera = Host?.NativeBlinkCamera ?? ReadNativeMovieCamera,
             NativeMovieCameraRecordCount = ReadNativeMovieCameraRecordCount,
             NativeBlinkRandomTable = executable.NativeFieldRandomTable,
+            AdvancedBlinking = selected.AdvancedBlinking,
             Movement = new Ff7NativeMovement(loadedField.Walkmesh, executable.NativeSinCos, executable.NativeArcAngles, map),
             NativeFieldEntryFadeAlpha = executable.NativeFieldEntryFadeAlpha,
             CameraProjection = new Ff7NativeCamera(loadedField.Cameras[0], loadedField.Triggers),
@@ -474,6 +492,10 @@ public sealed partial class Ff7Session : IDisposable
         fieldLoadIncomplete = true;
         GatewayDeparture = null;
         Field = loadedField;
+        fieldResourceContext = context;
+        fieldResources = selected;
+        displayedModelResources = null;
+        displayedModels = null;
         MapId = map;
         models = loadedModels;
         encounterTables = loadedEncounterTables;
@@ -483,10 +505,6 @@ public sealed partial class Ff7Session : IDisposable
         Machine.ScriptDispatched = ObserveNativeScriptDispatch;
         Machine.InstructionExecuted = ObserveNativeInstruction;
         Host.NativeOperationExecuted += ObserveNativeHostOperation;
-        if (prepareHost is null)
-        {
-            dialogueTokens.Clear();
-        }
         if (enteringField)
         {
             Progress = Progress with { Encounters = Progress.Encounters with { MovementCounter = 0 } };
@@ -568,6 +586,11 @@ public sealed partial class Ff7Session : IDisposable
             Progress = adjusted.Progress;
             byte flags = Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 122);
             Machine.Variables.WriteByte(FieldBank.Persistent0Byte, 122, (byte)((flags & 127) | (adjusted.Underwater ? 128 : 0)));
+            return new(true);
+        }
+        if (command is FieldMessageSpeedCommand speed)
+        {
+            Progress = Progress with { NativeMessageSpeed = speed.NativeSpeed };
             return new(true);
         }
         if (command is FieldTimerCommand timer)

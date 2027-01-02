@@ -22,6 +22,24 @@ public sealed class NativeBattleBillboardGeometryTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Reused_billboard_rechecks_eye_and_current_bones_on_every_draw()
+    {
+        (NativeBattleGraphicsModel model, NativeBattlePoseSource source) = Fixture();
+        model = NativeBattleBodyBoneMatrices.Publish508C90(model, source);
+        NativeBattleVector eye = new(0, 0, -4096);
+        NativeBattleGraphicsModel drawn = NativeBattlePoseMatrices.ComposeGeometryMatrices502D40(model, source, Identity, eye);
+        NativeBattleActionMatrix first = drawn.CurrentBodyBoneMatrices!.Matrices[0];
+        Assert.Same(first, NativeBattlePoseMatrices.GeometryMatrices(model, source, Identity, eye)[0]);
+        Assert.Throws<NotSupportedException>(() => NativeBattlePoseMatrices.GeometryMatrices(model, source, Identity));
+        NativeBattleActionMatrix twice = NativeBattlePoseMatrices.GeometryMatrices(drawn, source, Identity, eye)[0];
+        Assert.Equal(-4096, twice.Rotation[0]);
+        NativeBattleActionMatrix moved = NativeBattlePoseMatrices.GeometryMatrices(model, source, Identity, new(-4096, 0, 0))[0];
+        Assert.Equal(4096, moved.Rotation[0]);
+        Assert.Equal(-4096, first.Rotation[2]);
+    }
+
+    [Fact]
     public void Signed_model_rotation_is_subtracted_after_angle_and_prior_view_remains_independent()
     {
         (NativeBattleGraphicsModel model, NativeBattlePoseSource source) = Fixture();

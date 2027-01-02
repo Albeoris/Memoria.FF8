@@ -71,6 +71,8 @@ public sealed record Ff7EnemyExtensionDelta
     internal bool ScalesLevel => ScaleLevel ?? Growth is { Count: > 0 };
     public Dictionary<string, int[]>? Growth { get; init; }
     public Dictionary<string, int[]>? RewardGrowth { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? Ff8AbilityPoints { get; init; }
     public Ff7EnemyDrawTier[]? DrawTiers { get; init; }
     public Ff7EnemyItemReplacement[]? ItemReplacements { get; init; }
     public Ff7EnemyCollectibleCard? Card { get; init; }
@@ -82,7 +84,7 @@ public sealed record Ff7EnemyExtensionDocument(int SchemaVersion, string Documen
     public static Ff7EnemyExtensionDocument Parse(string json)
     {
         using JsonDocument syntax = JsonDocument.Parse(json);
-        void RejectDuplicates(JsonElement element)
+        void ValidateSyntax(JsonElement element)
         {
             if (element.ValueKind == JsonValueKind.Object)
             {
@@ -93,18 +95,22 @@ public sealed record Ff7EnemyExtensionDocument(int SchemaVersion, string Documen
                     {
                         throw new InvalidDataException($"Duplicate FFVII extension property {property.Name}.");
                     }
-                    RejectDuplicates(property.Value);
+                    if (property.NameEquals("ff8AbilityPoints") && (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetByte(out _)))
+                    {
+                        throw new InvalidDataException("ff8AbilityPoints must be an integer from 0 to 255.");
+                    }
+                    ValidateSyntax(property.Value);
                 }
             }
             else if (element.ValueKind == JsonValueKind.Array)
             {
                 foreach (JsonElement item in element.EnumerateArray())
                 {
-                    RejectDuplicates(item);
+                    ValidateSyntax(item);
                 }
             }
         }
-        RejectDuplicates(syntax.RootElement);
+        ValidateSyntax(syntax.RootElement);
         JsonSerializerOptions options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
         Ff7EnemyExtensionDocument document = JsonSerializer.Deserialize<Ff7EnemyExtensionDocument>(json, options) ?? throw new InvalidDataException("An FFVII enemy extension document is required.");
         if (document.SchemaVersion != 1 || string.IsNullOrWhiteSpace(document.DocumentId) || document.Enemies is null || document.Enemies.Any(e => e is null) || document.Enemies.Select(e => e.EnemyId).Distinct().Count() != document.Enemies.Length)
@@ -214,7 +220,19 @@ public sealed class Ff7EnemyExtensionCatalog
                 {
                     rewards.Add(row.Key, row.Value);
                 }
-                enemies[delta.EnemyId] = Clone(existing with { ScanDescription = delta.ScanDescription ?? existing.ScanDescription, ScaleLevel = delta.ScaleLevel ?? existing.ScaleLevel, DrawTiers = delta.DrawTiers ?? existing.DrawTiers, ItemReplacements = [.. existing.ItemReplacements ?? [], .. delta.ItemReplacements ?? []], Growth = growth, RewardGrowth = rewards, Card = delta.Card ?? existing.Card, Devour = delta.Devour ?? existing.Devour, Removal = delta.Removal ?? existing.Removal });
+                enemies[delta.EnemyId] = Clone(existing with
+                {
+                    ScanDescription = delta.ScanDescription ?? existing.ScanDescription,
+                    ScaleLevel = delta.ScaleLevel ?? existing.ScaleLevel,
+                    DrawTiers = delta.DrawTiers ?? existing.DrawTiers,
+                    ItemReplacements = [.. existing.ItemReplacements ?? [], .. delta.ItemReplacements ?? []],
+                    Growth = growth,
+                    RewardGrowth = rewards,
+                    Ff8AbilityPoints = existing.Ff8AbilityPoints ?? delta.Ff8AbilityPoints,
+                    Card = delta.Card ?? existing.Card,
+                    Devour = delta.Devour ?? existing.Devour,
+                    Removal = delta.Removal ?? existing.Removal
+                });
                 owners[delta.EnemyId].Add(document.DocumentId);
             }
         }
@@ -231,10 +249,30 @@ public sealed class Ff7EnemyExtensionCatalog
 
     public Ff7EnemyExtensionDelta? Find(short id) => enemies.TryGetValue(id, out Ff7EnemyExtensionDelta? value) ? Clone(value) : null;
 
-    public Ff7EnemyExtensionCatalog MonsterActionsOnly()
+    public Ff7EnemyExtensionCatalog GuestRewardsOnly() => GuestExtensions(includeMonsterActions: false);
+
+    public Ff7EnemyExtensionCatalog MonsterActionsOnly() => GuestExtensions(includeMonsterActions: true);
+
+    private Ff7EnemyExtensionCatalog GuestExtensions(bool includeMonsterActions)
     {
-        Ff7EnemyExtensionDelta[] profiles = enemies.Values.Where(enemy => enemy.Removal is not null).Select(enemy => new Ff7EnemyExtensionDelta { EnemyId = enemy.EnemyId, Removal = enemy.Removal, Card = enemy.Card, Devour = enemy.Devour }).ToArray();
-        return profiles.Length == 0 ? Empty : new([new(1, "retained-monster-actions", profiles)]);
+        List<Ff7EnemyExtensionDelta> profiles = [];
+        foreach (Ff7EnemyExtensionDelta enemy in enemies.Values)
+        {
+            bool actions = includeMonsterActions && enemy.Removal is not null;
+            if (!actions && enemy.Ff8AbilityPoints is null)
+            {
+                continue;
+            }
+            profiles.Add(new()
+            {
+                EnemyId = enemy.EnemyId,
+                Ff8AbilityPoints = enemy.Ff8AbilityPoints,
+                Removal = actions ? enemy.Removal : null,
+                Card = actions ? enemy.Card : null,
+                Devour = actions ? enemy.Devour : null
+            });
+        }
+        return profiles.Count == 0 ? Empty : new([new(1, "retained-guest-extensions", profiles.ToArray())]);
     }
 
     public static int Scale(int baseline, int level, int baseLevel, int[] coefficients, int maximum)
@@ -272,6 +310,8 @@ public sealed record Ff7ResolvedEnemyExtension(int ActorSlot, short EnemyId, ush
     public uint Experience { get; init; }
     public uint Gil { get; init; }
     public ushort AbilityPoints { get; init; }
+    [JsonIgnore]
+    public byte? Ff8AbilityPoints => LevelProfile?.Ff8AbilityPoints;
     public SceneItemSlot[] Items { get; init; } = [];
     public short? MorphItemId { get; init; }
 }

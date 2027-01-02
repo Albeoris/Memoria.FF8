@@ -6,6 +6,7 @@ using System.Threading.Channels;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Memoria.FF8.App.Tests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Memoria.FF8")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Memoria.Launcher")]
 
 namespace Memoria.FF8.Media;
 
@@ -13,8 +14,10 @@ namespace Memoria.FF8.Media;
 public sealed record MovieInformation(int Width, int Height, double FramesPerSecond, double DurationSeconds, int FrameCount)
 {
     public MovieFileVersion? SourceVersion { get; internal init; }
+    internal string? VideoCodec { get; init; }
 }
 public sealed record MovieFrame(long Index, byte[] Rgba);
+internal sealed record MovieAudioOverlay(string Path, double Gain);
 
 /// <summary>Read-only decoding of installed AVI files. FFmpeg is a separate cached tool, not a runtime recompiler dependency.</summary>
 public sealed partial class FfmpegMovieDecoder : IDisposable
@@ -28,6 +31,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     private readonly Channel<byte[]> samples = Channel.CreateBounded<byte[]>(8);
     private readonly Task videoTask;
     private readonly Task audioTask;
+    private readonly double framePhase;
     private int disposed;
     private FileStream? selectedRead;
     private int pendingInputOpens = 2;
@@ -37,7 +41,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     {
     }
 
-    internal FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds, MovieInformation? information, MovieFileRead? selected)
+    internal FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds, MovieInformation? information, MovieFileRead? selected, string? externalAudioPath = null, int? timelineStartFrame = null, MovieAudioOverlay? audioOverlay = null)
     {
         Information = information ?? Probe(toolsDirectory, moviePath);
         using MovieFileRead? temporarySelection = OperatingSystem.IsWindows() && selected is null && Information.SourceVersion?.IsVerified == true ? new(moviePath) : null;
@@ -59,10 +63,32 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         frameBuffers = new(checked(Information.Width * Information.Height * 4), QueuedFrames + 2);
         string offset = startSeconds.ToString(CultureInfo.InvariantCulture);
         string executable = Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffmpeg");
-        video = Start(executable, "-v", "error", "-ss", offset, "-i", moviePath, "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
+        string[] input = InputArguments(moviePath, Information.VideoCodec);
+        TimelineStartFrame = timelineStartFrame;
+        if (timelineStartFrame is int first)
+        {
+            double frame = startSeconds * Information.FramesPerSecond;
+            if (!double.IsFinite(frame) || Information.FramesPerSecond <= 0 || first < 0 || first >= Information.FrameCount || Math.Floor(frame + 1e-9) != first)
+            {
+                throw new InvalidDataException("Movie seek and presentation frame do not agree.");
+            }
+
+            // Ogg input seeks can restart at the beginning. Expand timestamp gaps before
+            // trimming, including a final held image up to the declared end granule.
+            framePhase = frame - first;
+            string filter = FormattableString.Invariant($"fps={Information.FramesPerSecond:R}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=start_frame={first}:end_frame={Information.FrameCount},setpts=PTS-STARTPTS");
+            video = Start(executable, ["-v", "error", .. input, "-an", "-vf", filter, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]);
+        }
+        else
+        {
+            video = Start(executable, ["-v", "error", "-ss", offset, .. input, "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]);
+        }
         try
         {
-            audio = Start(executable, "-v", "error", "-ss", offset, "-i", moviePath, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1");
+            string[] inputs = AudioInputs(toolsDirectory, moviePath, externalAudioPath, audioOverlay, offset);
+            // External sound follows the movie seek and stops at the end of the video, even for a longer track.
+            string[] audioLimit = externalAudioPath is null && audioOverlay is null ? [] : ["-t", Math.Max(0, Information.DurationSeconds - startSeconds).ToString("0.#########", CultureInfo.InvariantCulture)];
+            audio = Start(executable, ["-v", "error", .. inputs, .. audioLimit, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1"]);
         }
         catch
         {
@@ -75,7 +101,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         try
         {
             videoTask = Task.Run(ReadVideo);
-            audioTask = Task.Run(ReadAudio);
+            audioTask = Task.Run(() => ReadAudio(externalAudioPath is not null || audioOverlay is not null));
         }
         catch
         {
@@ -90,8 +116,52 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         }
     }
 
+    internal static string[] InputArguments(string path, string? videoCodec, string? defaultThreads = null)
+    {
+        // Frame-parallel Theora decoding can corrupt reference rows and flash green bands.
+        // The thread limit must precede the input to apply to the decoder.
+        if (videoCodec == "theora")
+        {
+            return ["-threads:v", "1", "-i", path];
+        }
+        return defaultThreads is null ? ["-i", path] : ["-threads", defaultThreads, "-i", path];
+    }
+
+    private static string[] AudioInputs(string toolsDirectory, string moviePath, string? externalAudioPath, MovieAudioOverlay? overlay, string offset)
+    {
+        if (overlay is null)
+        {
+            return ["-ss", offset, "-i", externalAudioPath ?? moviePath];
+        }
+        string gain = overlay.Gain.ToString(CultureInfo.InvariantCulture);
+        // Resample explicitly after the input seek. An implicit rate conversion can
+        // run before trimming, changing the sample phase between layers on resume.
+        const string format = "aresample=44100,aformat=channel_layouts=stereo";
+        if (externalAudioPath is null && !HasEmbeddedAudio(toolsDirectory, moviePath))
+        {
+            return ["-ss", offset, "-i", overlay.Path, "-af", $"{format},volume={gain}"];
+        }
+        // Mix before queueing PCM so both layers share one playback clock and pause together.
+        string mix = $"[0:a:0]{format}[main];[1:a:0]{format}[extra];[main][extra]amix=inputs=2:duration=longest:normalize=0:weights='1 {gain}'";
+        return ["-ss", offset, "-i", externalAudioPath ?? moviePath, "-ss", offset, "-i", overlay.Path, "-filter_complex", mix];
+    }
+
+    private static bool HasEmbeddedAudio(string toolsDirectory, string moviePath)
+    {
+        using Process probe = Start(Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffprobe"), "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", moviePath);
+        Task<string> errors = probe.StandardError.ReadToEndAsync();
+        string index = probe.StandardOutput.ReadToEnd();
+        probe.WaitForExit();
+        if (probe.ExitCode != 0)
+        {
+            throw new InvalidDataException(errors.GetAwaiter().GetResult());
+        }
+        return !string.IsNullOrWhiteSpace(index);
+    }
+
     public MovieInformation Information { get; }
     public double StartSeconds { get; }
+    internal int? TimelineStartFrame { get; }
     public bool VideoFinished => videoTask.IsCompleted && !frames.Reader.TryPeek(out _);
     public bool AudioFinished => audioTask.IsCompleted && !samples.Reader.TryPeek(out _);
     public string? Error { get; private set; }
@@ -132,7 +202,15 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     internal bool TryTakeNextFrame(double seconds, [NotNullWhen(true)] out DecodedMovieFrame? frame)
     {
         frame = null;
-        return Volatile.Read(ref disposed) == 0 && frames.Reader.TryPeek(out DecodedMovieFrame? next) && next.Index / Information.FramesPerSecond <= seconds && frames.Reader.TryRead(out frame);
+        if (Volatile.Read(ref disposed) != 0 || !frames.Reader.TryPeek(out DecodedMovieFrame? next))
+        {
+            return false;
+        }
+        // An exact seek may resume partway through the first displayed image.
+        bool due = TimelineStartFrame.HasValue
+            ? next.Index <= seconds * Information.FramesPerSecond + framePhase + 1e-9
+            : next.Index / Information.FramesPerSecond <= seconds;
+        return due && frames.Reader.TryRead(out frame);
     }
 
     internal int CreatedVideoBuffers => frameBuffers.Created;
@@ -157,19 +235,20 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         string[] rate = stream.GetProperty("avg_frame_rate").GetString()!.Split('/');
         double fps = double.Parse(rate[0], CultureInfo.InvariantCulture) / double.Parse(rate[1], CultureInfo.InvariantCulture);
         double duration = double.Parse(document.RootElement.GetProperty("format").GetProperty("duration").GetString()!, CultureInfo.InvariantCulture);
-        int frameCount = stream.GetProperty("codec_name").GetString() == "vp8" ? CountVp8DisplayFrames(toolsDirectory, moviePath, stream.GetProperty("width").GetInt32(), stream.GetProperty("height").GetInt32()) : CountDecodedFrames(toolsDirectory, moviePath);
+        string? codec = stream.GetProperty("codec_name").GetString();
+        int frameCount = codec == "vp8" ? CountVp8DisplayFrames(toolsDirectory, moviePath, stream.GetProperty("width").GetInt32(), stream.GetProperty("height").GetInt32()) : CountDecodedFrames(toolsDirectory, moviePath);
         if (frameCount <= 0)
         {
             throw new InvalidDataException("FFprobe could not determine the movie's decoded frame count.");
         }
-        return new MovieInformation(stream.GetProperty("width").GetInt32(), stream.GetProperty("height").GetInt32(), fps, duration, frameCount);
+        return new MovieInformation(stream.GetProperty("width").GetInt32(), stream.GetProperty("height").GetInt32(), fps, duration, frameCount) { VideoCodec = codec };
     }
 
     /// <summary>Reads presentation metadata without counting packets or decoding the complete movie.</summary>
     public static MovieInformation ProbePresentation(string toolsDirectory, string moviePath)
     {
         MovieFileVersion? version = MovieFileVersion.Capture(moviePath);
-        using Process probe = Start(Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate,duration:format=duration", "-of", "json", moviePath);
+        using Process probe = Start(Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,avg_frame_rate,duration:format=duration", "-of", "json", moviePath);
         Task<string> errors = probe.StandardError.ReadToEndAsync();
         string json = probe.StandardOutput.ReadToEnd();
         probe.WaitForExit();
@@ -208,7 +287,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         {
             throw new InvalidDataException("Movie presentation requires a finite positive duration.");
         }
-        return new MovieInformation(width, height, fps, duration, 0);
+        return new MovieInformation(width, height, fps, duration, 0) { VideoCodec = stream.TryGetProperty("codec_name", out JsonElement codec) ? codec.GetString() : null };
     }
 
     private static bool TryReadDuration(JsonElement owner, out double duration)
@@ -226,7 +305,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
             while (!cancellation.IsCancellationRequested)
             {
                 byte[] pixels = await frameBuffers.RentAsync(cancellation.Token).ConfigureAwait(false);
-                DecodedMovieFrame? frame = new(index++, pixels, frameBuffers);
+                DecodedMovieFrame? frame = new(index, pixels, frameBuffers);
                 try
                 {
                     if (!await ReadFull(video.StandardOutput.BaseStream, pixels, cancellation.Token).ConfigureAwait(false))
@@ -236,6 +315,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
                     ConfirmInputOpen(ref confirmingInput);
                     await frames.Writer.WriteAsync(frame, cancellation.Token).ConfigureAwait(false);
                     frame = null;
+                    index++;
                 }
                 finally
                 {
@@ -249,6 +329,10 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
                 {
                     Error = await video.StandardError.ReadToEndAsync(cancellation.Token);
                 }
+                else if (TimelineStartFrame is int first && index != Information.FrameCount - first)
+                {
+                    Error = $"Movie decoder returned {index} images for a {Information.FrameCount - first} frame timeline.";
+                }
             }
         }
         catch (OperationCanceledException)
@@ -261,11 +345,12 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         }
     }
 
-    private async Task ReadAudio()
+    private async Task ReadAudio(bool external)
     {
         bool confirmingInput = Volatile.Read(ref selectedRead) is not null;
         try
         {
+            Task<string> errors = audio.StandardError.ReadToEndAsync(cancellation.Token);
             while (!cancellation.IsCancellationRequested)
             {
                 byte[] buffer = new byte[17640];
@@ -289,6 +374,16 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
                     Array.Resize(ref buffer, count - count % 4);
                 }
                 await samples.Writer.WriteAsync(buffer, cancellation.Token);
+            }
+            if (!cancellation.IsCancellationRequested)
+            {
+                await audio.WaitForExitAsync(cancellation.Token);
+                string diagnostic = await errors;
+                // A video-only container is valid. An explicitly selected soundtrack must decode.
+                if (external && audio.ExitCode != 0)
+                {
+                    Error = $"Cannot decode external movie audio: {diagnostic.Trim()}";
+                }
             }
         }
         catch (OperationCanceledException)

@@ -22,7 +22,7 @@ public static partial class Ff7BattlePrimaryEffects
             }).ToArray(),
             PositionedSounds = state.PositionedSounds.ToArray(),
             WaveSparks = state.WaveSparks.ToArray(),
-            TailLaserSecondaries = state.TailLaserSecondaries.ToArray(),
+            SecondaryCallbacks = state.SecondaryCallbacks.ToArray(),
             ActorWrites = state.ActorWrites.ToArray(),
             ActorSounds = state.ActorSounds.ToArray(),
             BossDeathShakes = state.BossDeathShakes.ToArray(),
@@ -30,8 +30,10 @@ public static partial class Ff7BattlePrimaryEffects
             SoundReleases = state.SoundReleases.ToArray(),
             Hitmarks = state.Hitmarks.ToArray(),
             TargetReactions = state.TargetReactions.ToArray(),
-            Bubbles = state.Bubbles with { Particles = state.Bubbles.Particles.ToArray() },
-            SilkLines = state.SilkLines with { Slots = state.SilkLines.Slots.ToArray() }
+            Bubbles = ReferenceEquals(state.Bubbles.Particles, Ff7BattleBubblePool.EmptyParticles) ? state.Bubbles : state.Bubbles with { Particles = state.Bubbles.Particles.ToArray() },
+            SilkLines = ReferenceEquals(state.SilkLines.Slots, Ff7BattleSilkLinePool.EmptySlots) ? state.SilkLines : state.SilkLines with { Slots = state.SilkLines.Slots.ToArray() },
+            Aero = state.Aero is { } aero ? aero with { Segments = aero.Segments.ToArray() } : null,
+            Sandgun = state.Sandgun.Segments.Count == 0 ? state.Sandgun : state.Sandgun with { Segments = state.Sandgun.Segments.ToArray() }
         };
     }
 }

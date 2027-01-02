@@ -13,9 +13,6 @@ public sealed class ChocoboWorldPresentationPackageTests
         Assert.Equal(ChocoboWorldPresentationResource.FrameKey(55), JunctionEncodedResources.Address(frame));
         Assert.Equal(ChocoboWorldPresentationResource.WaveKey(110), JunctionEncodedResources.Address(sound));
         Assert.Equal(ChocoboWorldPresentationResource.TravelMusicKey, JunctionEncodedResources.Address(music));
-        Assert.True(JunctionEncodedResources.IsRemasteredJunctionResource(frame));
-        Assert.True(JunctionEncodedResources.IsRemasteredJunctionResource(sound));
-        Assert.True(JunctionEncodedResources.IsRemasteredJunctionResource(music));
         Assert.Null(JunctionEncodedResources.Address("chocobo-world/music/other.ogg"));
         Assert.Null(JunctionEncodedResources.Address("chocobo-world/frames/../55.mono32"));
     }

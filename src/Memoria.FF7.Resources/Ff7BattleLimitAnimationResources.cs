@@ -2,25 +2,30 @@ using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Resources;
 
-public static class Ff7BattleLimitAnimationResources
+public sealed class Ff7BattleLimitAnimationResources
 {
-    public static BattleLimitAnimation Load(LgpArchive archive, ushort attackId)
+    private readonly IReadOnlyList<string?> members;
+
+    internal Ff7BattleLimitAnimationResources(IReadOnlyList<string?> members)
+    {
+        this.members = members;
+    }
+
+    public string? Member(ushort attackId)
+    {
+        int index = attackId - 0x80;
+        return (uint)index < members.Count ? members[index] : null;
+    }
+
+    public BattleLimitAnimation Load(LgpArchive archive, ushort attackId)
     {
         ArgumentNullException.ThrowIfNull(archive);
-        string name = attackId switch
+        string name = Member(attackId) ?? throw new NotSupportedException($"FFVII Limit {attackId:X2} has no original animation overlay.");
+        IReadOnlyList<LgpEntry> entries = archive.Find(name);
+        if (entries.Count != 1)
         {
-            0x80 => "blaver.a00",
-            0x81 => "kyou.a00",
-            0x87 => "hvshot.a00",
-            0x89 => "limbr2.a00",
-            0x95 => "limfast.a00",
-            _ => throw new NotSupportedException($"FFVII Limit {attackId:X2} requires its original animation overlay.")
-        };
-        IReadOnlyList<LgpEntry> members = archive.Find(name);
-        if (members.Count != 1)
-        {
-            throw new InvalidDataException($"FFVII Limit animation '{name}' resolves to {members.Count} original members.");
+            throw new InvalidDataException($"FFVII Limit animation '{name}' resolves to {entries.Count} original members.");
         }
-        return BattleLimitAnimation.Read(archive.ReadEntry(members[0]));
+        return BattleLimitAnimation.Read(archive.ReadEntry(entries[0]));
     }
 }

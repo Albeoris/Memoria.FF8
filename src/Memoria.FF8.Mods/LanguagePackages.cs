@@ -23,8 +23,11 @@ public sealed record LanguageOfferMetadata(string Locale, string Label, string? 
 
 public static class LanguagePackages
 {
-    private sealed record JunctionProvider(string SourceId, Guid Id, string Version, long? DownloadBytes, IReadOnlyList<LanguageOfferMetadata> Offers);
+    private sealed record JunctionBinding(string Locale, string Label, string? Option, string? Setting, string? Name, int? Value);
+    private sealed record JunctionProvider(string SourceId, Guid Id, string Version, bool AllowNewer, long? DownloadBytes, IReadOnlyList<JunctionBinding> Offers);
+    private sealed record OfficialProvider(string Id, string Version, string Sha256, IReadOnlyList<LanguageOfferMetadata> Offers);
     private static readonly JunctionProvider[] Reviewed = ReadReviewedProviders();
+    private static readonly OfficialProvider[] ReviewedOfficial = ReadOfficialProviders();
     private static readonly IReadOnlyDictionary<string, string> LanguageNames = CultureInfo.GetCultures(CultureTypes.NeutralCultures)
         .Where(culture => culture.Name.Length > 0)
         .GroupBy(culture => culture.EnglishName, StringComparer.OrdinalIgnoreCase)
@@ -37,11 +40,32 @@ public static class LanguagePackages
             && (entry.Tags.Contains("language", StringComparer.Ordinal) || FindReviewed(entry.SourceId, entry.Id, entry.Version) is not null);
     }
 
+    // Older releases in the ordinary catalog have no language fields in their published descriptor.
+    // Keep that descriptor intact for archive verification, installation receipts and ordinary mod actions.
+    internal static RemoteModEntry? LanguageEntry(RemoteModEntry entry)
+    {
+        if (IsLanguage(entry))
+        {
+            return IsDependency(entry) ? null : entry;
+        }
+        if (entry.SourceId != OfficialModCatalog.SourceId || entry.Official is not { Latest: { } release } component || release.Version != entry.Version)
+        {
+            return null;
+        }
+        OfficialProvider? provider = ReviewedOfficial.FirstOrDefault(candidate => candidate.Id == component.Id && candidate.Version == release.Version
+            && candidate.Sha256.Equals(release.Artifact.Sha256, StringComparison.OrdinalIgnoreCase));
+        if (provider is null || component.CatalogId != entry.Id || provider.Offers.SelectMany(offer => offer.NativeVariants).Any(variant => !OfficialModCatalog.SupportsVariant(component, variant)))
+        {
+            return null;
+        }
+        return entry with { ProjectedLanguageOffers = provider.Offers };
+    }
+
     public static bool IsLanguage(ModPackage package)
     {
         return package.LocalizationOnly || package.HasLocalization && package.Descriptor?.Group == "Localization"
             || IsDependency(package) || package.Descriptor?.LanguageOffers.Count > 0 || package.Official?.LanguageOffers?.Count > 0
-            || package.JunctionMetadata is { Id: Guid id, Version: string version }
+            || package.Format == ModFormat.Junction && package.JunctionMetadata is { Id: Guid id, Version: string version }
             && (package.IsLanguageProvider || FindReviewed(RemoteModCatalogAdapter.SourceId, id, version) is not null);
     }
 
@@ -85,8 +109,8 @@ public static class LanguagePackages
 
     public static bool IsLanguage(ModPackage package, IEnumerable<RemoteModEntry> entries)
     {
-        return IsLanguage(package) || package.JunctionMetadata?.Id is Guid id
-            && entries.Any(entry => entry.SourceId == RemoteModCatalogAdapter.SourceId && entry.Id == id && IsLanguage(entry));
+        return IsLanguage(package) || package.Format == ModFormat.Junction && package.JunctionMetadata?.Id is not null
+            && entries.Any(entry => package.MatchesCatalogEntry(entry) && IsLanguage(entry));
     }
 
     public static string? DisplayTag(string? identity)
@@ -127,7 +151,7 @@ public static class LanguagePackages
 
     internal static bool ValidVariants(IReadOnlyList<LanguageNativeVariant>? variants)
     {
-        return variants is { Count: > 0 and <= 16 } && variants.All(variant => variant is not null && variant.Edition is "Classic" or "Remastered"
+        return variants is { Count: > 0 and <= 16 } && variants.All(variant => variant is not null && variant.Edition is "Classic" or "Remastered" or ModLibraryProfile.Ff7Edition
             && DisplayTag(variant.Language) is not null && !variant.Language.Contains(' ')) && variants.Distinct().Count() == variants.Count;
     }
 
@@ -136,22 +160,29 @@ public static class LanguagePackages
         return value is { Length: > 0 and <= 160 } && value == value.Trim() && !value.Any(char.IsControl);
     }
 
-    internal static IReadOnlyList<LanguageOfferMetadata> JunctionOffers(RemoteModEntry? entry, JunctionManifestMetadata? installation)
+    internal static IReadOnlyList<LanguageOfferMetadata> JunctionOffers(RemoteModEntry? entry, JunctionManifestMetadata? installation, IReadOnlyList<GameLanguageProfile> profiles)
     {
         Guid? id = entry?.Id ?? installation?.Id;
         string? version = entry?.Version ?? installation?.Version;
         JunctionProvider? reviewed = id is Guid key && version is not null ? FindReviewed(RemoteModCatalogAdapter.SourceId, key, version) : null;
-        if (entry is null || !entry.Tags.Contains("language", StringComparer.Ordinal))
+        LanguageNativeVariant[] variants = profiles.Where(profile => profile.Edition is "Classic" or "Remastered")
+            .Select(profile => new LanguageNativeVariant(profile.Edition, profile.ResourceLanguage)).Distinct().ToArray();
+        List<LanguageOfferMetadata> offers = [];
+        foreach (JunctionBinding binding in reviewed?.Offers ?? [])
         {
-            return reviewed?.Offers ?? [];
+            offers.Add(new(binding.Locale, binding.Label, binding.Option, variants) { Setting = binding.Setting, Value = binding.Value });
         }
-        LanguageNativeVariant[] variants = JunctionVariants(entry, installation);
-        return entry.Tags.Select(tag => LanguageNames.GetValueOrDefault(tag)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(tag =>
+        if (entry?.Tags.Contains("language", StringComparer.Ordinal) == true)
+        {
+            foreach (string tag in entry.Tags.Select(tag => LanguageNames.GetValueOrDefault(tag)).OfType<string>())
             {
-                LanguageOfferMetadata? binding = reviewed?.Offers.FirstOrDefault(offer => offer.Locale == tag);
-                return binding is null ? new LanguageOfferMetadata(tag, entry.Name, tag, variants) : binding with { NativeVariants = variants };
-            }).ToArray();
+                if (!offers.Any(offer => offer.Locale == tag))
+                {
+                    offers.Add(new(tag, entry.Name, tag, variants));
+                }
+            }
+        }
+        return offers;
     }
 
     internal static bool IsReviewedJunctionOffer(RemoteModEntry entry, LanguageOfferMetadata offer)
@@ -159,28 +190,40 @@ public static class LanguagePackages
         return entry.SourceId == RemoteModCatalogAdapter.SourceId && FindReviewed(entry.SourceId, entry.Id, entry.Version)?.Offers.Any(candidate => candidate.Locale == offer.Locale) == true;
     }
 
+    internal static bool AcceptNewerJunctionLanguage(ModPackageInstallPlan plan, LanguageOfferMetadata selection)
+    {
+        RemoteModEntry entry = plan.Entry;
+        if (entry.SourceId != RemoteModCatalogAdapter.SourceId || entry.CompareVersion(plan.Version) is not < 0
+            || plan.JunctionManifest is not { } manifest || manifest.Id != entry.Id || manifest.Version != plan.Version)
+        {
+            return false;
+        }
+        JunctionProvider? provider = FindReviewed(entry.SourceId, entry.Id, entry.Version);
+        return provider is { AllowNewer: true } && provider == FindReviewed(entry.SourceId, entry.Id, plan.Version)
+            && provider.Offers.Any(binding => binding.Locale == selection.Locale) && JunctionOption(manifest, selection) is not null;
+    }
+
     internal static long? JunctionDownloadBytes(RemoteModEntry entry)
     {
-        return FindReviewed(entry.SourceId, entry.Id, entry.Version)?.DownloadBytes;
+        JunctionProvider? provider = FindReviewed(entry.SourceId, entry.Id, entry.Version);
+        return provider?.Version == entry.Version ? provider.DownloadBytes : null;
     }
 
     internal static JunctionOptionValue? JunctionOption(JunctionManifestMetadata manifest, LanguageOfferMetadata offer)
     {
-        if (offer.Setting is string setting && offer.Value is int value)
+        // A download can replace the manifest after the picker creates the offer. Resolve the
+        // persisted choice against the installed release, whose numeric values can change.
+        JunctionProvider? provider = manifest.Id is Guid id && manifest.Version is string version ? FindReviewed(RemoteModCatalogAdapter.SourceId, id, version) : null;
+        if (provider?.Offers.FirstOrDefault(candidate => candidate.Locale == offer.Locale) is { Setting: string setting } binding)
         {
-            return manifest.OptionValues.SingleOrDefault(option => option.Setting.Equals(setting, StringComparison.OrdinalIgnoreCase) && option.Value == value);
+            JunctionOptionValue[] options = manifest.OptionValues.Where(option => option.Setting.Equals(setting, StringComparison.OrdinalIgnoreCase)
+                && (binding.Name is string name ? option.Name.Equals(name, StringComparison.OrdinalIgnoreCase) : option.Value == binding.Value)).ToArray();
+            return options.Length == 1 ? options[0] : null;
         }
         CultureInfo culture = CultureInfo.GetCultureInfo(offer.Locale);
         JunctionOptionValue[] matches = manifest.OptionValues.Where(option => option.Name.Equals(culture.EnglishName, StringComparison.OrdinalIgnoreCase)
             || option.Name.Equals(culture.NativeName, StringComparison.OrdinalIgnoreCase)).ToArray();
         return matches.Length == 1 ? matches[0] : null;
-    }
-
-    private static LanguageNativeVariant[] JunctionVariants(RemoteModEntry entry, JunctionManifestMetadata? installed)
-    {
-        IReadOnlyList<string> declared = installed?.GameLanguages is { Count: > 0 } local ? local : entry.GameLanguages;
-        bool supportsEnglish = declared.Count == 0 || declared.Contains("ANY", StringComparer.OrdinalIgnoreCase) || declared.Contains("EN", StringComparer.OrdinalIgnoreCase);
-        return supportsEnglish ? [new("Classic", "en")] : declared.Select(DisplayTag).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Select(tag => new LanguageNativeVariant("Classic", tag)).ToArray();
     }
 
     internal static IReadOnlyList<LanguageOfferMetadata> NativeOffers(ModPackage package)
@@ -192,6 +235,10 @@ public static class LanguagePackages
         if (package.Descriptor?.LanguageOffers is { Count: > 0 } declarations)
         {
             return declarations;
+        }
+        if (Ff7LanguageSelection.IsTranslation(package) && DisplayTag(package.Ff7SourceLanguage) is string source && DisplayTag(package.Ff7TargetLanguage) is string translated)
+        {
+            return [new(translated, package.Name, translated, [new(ModLibraryProfile.Ff7Edition, source)])];
         }
         if (!package.HasLocalization)
         {
@@ -256,8 +303,22 @@ public static class LanguagePackages
         return JsonSerializer.Deserialize<JunctionProvider[]>(stream, OfficialModCatalog.Json)!;
     }
 
+    private static OfficialProvider[] ReadOfficialProviders()
+    {
+        using Stream stream = typeof(LanguagePackages).Assembly.GetManifestResourceStream("Memoria.OfficialLanguageProviders")!;
+        OfficialProvider[] providers = JsonSerializer.Deserialize<OfficialProvider[]>(stream, OfficialModCatalog.Json)!;
+        for (int index = 0; index < providers.Length; index++)
+        {
+            OfficialProvider provider = providers[index];
+            ValidateOffers(provider.Offers);
+            providers[index] = provider with { Offers = OfficialModCatalog.FreezeOffers(provider.Offers) };
+        }
+        return providers;
+    }
+
     private static JunctionProvider? FindReviewed(string source, Guid id, string version)
     {
-        return Reviewed.FirstOrDefault(provider => provider.SourceId == source && provider.Id == id && provider.Version == version);
+        return Reviewed.FirstOrDefault(provider => provider.SourceId == source && provider.Id == id && (provider.Version == version
+            || provider.AllowNewer && NuGet.Versioning.NuGetVersion.TryParse(version, out var release) && release >= NuGet.Versioning.NuGetVersion.Parse(provider.Version)));
     }
 }

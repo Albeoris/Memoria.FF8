@@ -61,16 +61,27 @@ public sealed partial class BattleSession
     private (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] PlanNativeHits(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native, Func<BattleCombatant[]>? selectRecipients = null)
     {
         //48E830 resolves every random target/Cover mask before the first48FE20 formula consumes RNG.
-        var plan = new (BattleCombatant[], BattleModelOwner?)[native.HitCount];
+        int contacts = command.Ability switch
+        {
+            BattleAbility.Technique => actor.Technique(command.ActionId).Contacts,
+            BattleAbility.Magic when native.Command == 2 && actor.MagicPoints is { } pool => pool.ContactCount(command.ActionId),
+            _ => native.HitCount
+        };
+        var plan = new (BattleCombatant[], BattleModelOwner?)[contacts];
+        BattleCombatant? interceptor = null;
         for (int hit = 0; hit < plan.Length; hit++)
         {
             BattleCombatant[] targets = selectRecipients is null ? ResolveBattleTargets(command.TargetRequest) : selectRecipients();
-            plan[hit] = ResolveNativeCover(actor, command, native, targets);
+            if (hit == 0)
+            {
+                interceptor = TakeTaunt(actor, command, native, targets);
+            }
+            plan[hit] = interceptor is not null && targets is [{ IsPlayer: true }] ? ([interceptor], null) : ResolveNativeCover(actor, command, native, targets);
         }
         return plan;
     }
 
-    private NativeContactPlanResult ExecuteNativeContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary, NativeBattleActionProductionContext? context = null, Action<NativeMagicReflectionReceipt>? collectReflection = null)
+    private NativeContactPlanResult ExecuteNativeContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary, NativeBattleActionProductionContext? context = null, Action<NativeMagicReflectionReceipt>? collectReflection = null, BattleModelOwner? reflector = null)
     {
         foreach (BattleCombatant recipient in combatants.Where(candidate => candidate.Slot is not null))
         {
@@ -92,6 +103,7 @@ public sealed partial class BattleSession
                 aborted = true;
                 break;
             }
+            BattleActionDefinition hitAction = action.Ability == BattleAbility.Technique && targets.Length > 1 ? action with { RecipientCount = targets.Length } : action;
             BeginEncounterDamageHit();
             try
             {
@@ -104,7 +116,13 @@ public sealed partial class BattleSession
                         break;
                     }
                     bool theft = FindNativeCommandVariant(command.NativeQueuedCommand ?? native.Command, native.ActionId, NativeBattleCommandVariantKind.Theft)?.Matches(native) == true;
-                    if (hit == 0 && ((command.NativeQueuedCommand ?? native.Command) == 12 || theft))
+                    bool linkedTheft = !recipient.IsPlayer && command.Ability switch
+                    {
+                        BattleAbility.Magic => native.Command == 2 && actor.MagicPoints?.Spells.GetValueOrDefault(command.ActionId)?.Steal == true,
+                        BattleAbility.Technique => actor.Technique(command.ActionId).Theft != Memoria.Battle.CombatTheft.None,
+                        _ => false
+                    };
+                    if (hit == 0 && ((command.NativeQueuedCommand ?? native.Command) == 12 || theft || linkedTheft))
                     {
                         ResolveNativeMug(actor, recipient);
                     }
@@ -118,7 +136,7 @@ public sealed partial class BattleSession
                         StoreNativeHealing(recipient, 1);
                         RecordNativeActionMemory(actor, recipient, command);
                         DispatchNativeActionCounter(recipient);
-                        if (definition.Tuning.ConsumeReflectOnBounce)
+                        if (definition.Tuning.ConsumeReflectOnBounce && definition.NativeDamageStages?.BarrierLimits.Reflect is null)
                         {
                             RemoveNativeStatuses(recipient, 0, 0x80, preservePermanent: false);
                         }
@@ -134,7 +152,8 @@ public sealed partial class BattleSession
                     try
                     {
                         SetEncounterContactPosition(contacts.Count);
-                        contacts.Add(ResolveInstalledNativeHitWithContact(actor, recipient, resolved, action, native, coverSource, preliminary));
+                        NativeBattleContactPacket contact = ResolveInstalledNativeHitWithContact(actor, recipient, resolved, hitAction, native, coverSource, preliminary);
+                        contacts.Add(reflector is null ? contact : ResolveBarrierAfterReflection(reflector, contact));
                     }
                     finally
                     {
@@ -186,7 +205,7 @@ public sealed partial class BattleSession
         {
             return (NativeSavedStatusBits(actor) & 1) == 0;
         }
-        uint statuses = EncounterMulticastStatusBits(actor);
+        uint statuses = MagicRepetitionStatuses(actor, command.ActionId, encounter: true);
         if (context.RepeatMode == 1 && (statuses & 0x60000) == 0 || context.RepeatMode == 2 && (statuses & 0x40000) == 0)
         {
             return false;

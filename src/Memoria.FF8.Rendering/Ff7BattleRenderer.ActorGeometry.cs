@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
@@ -40,6 +41,37 @@ public sealed partial class Ff7BattleRenderer
         return CaptureActorPoseGeometry(actor).Materialize();
     }
 
+    internal (Ff7BattleActorVisual[] Frames, int? Contact) ReadActionPoses(Ff7BattleActorVisual actor, int action, Func<BattleActionInstruction, byte?> reactionDelay)
+    {
+        BattleActionBank bank = BattleActionBank.Read(Read(archive, actor.ModelPrefix + "ab"));
+        BattleActionSequence sequence = BattleActionSequence.Read(bank, LoadActor(actor.ModelPrefix).Data, action);
+        BattleActionPoseState pose = new();
+        HashSet<BattleActionPoseState> visited = [];
+        List<Ff7BattleActorVisual> frames = [];
+        int? contact = null;
+        while (!pose.Completed && visited.Add(pose))
+        {
+            BattleActionPoseUpdate update = sequence.Advance(pose, effectReady: true);
+            pose = update.State;
+            foreach (BattleActionInstruction instruction in update.Events)
+            {
+                if (reactionDelay(instruction) is byte delay)
+                {
+                    contact = Math.Min(contact ?? int.MaxValue, frames.Count + delay);
+                }
+            }
+            if (!pose.Completed && pose.ClipIndex >= 0)
+            {
+                frames.Add(actor with { ClipIndex = pose.ClipIndex, ClipFrame = pose.ClipFrame });
+            }
+        }
+        if (frames.Count == 0)
+        {
+            throw new InvalidDataException($"The FFVII action {action} has no body clip.");
+        }
+        return (frames.ToArray(), contact < frames.Count ? contact : null);
+    }
+
     public Ff7BattleActorGeometry CaptureActorPoseGeometry(Ff7BattleActorVisual actor)
     {
         List<ActorPartPose> parts = [];
@@ -52,12 +84,22 @@ public sealed partial class Ff7BattleRenderer
             BoneParents = LoadActor(actor.ModelPrefix).Data.Bones.Select(bone => bone.Parent).ToImmutableArray(),
             BoneTransforms = boneTransforms
         };
-        return pose with { DeferredMesh = new(() => CaptureActorMesh(actor, pose, parts)) };
+        return pose with { DeferredMesh = new(() => CaptureActorMesh(modelTextures, actor.ModelModifiers, pose, parts)) };
     }
 
     private readonly record struct ActorPartPose(PcPolygonModel Model, IReadOnlyList<PcTexture> Textures, Matrix4x4 Transform);
 
-    private Ff7BattleActorGeometry CaptureActorMesh(Ff7BattleActorVisual actor, Ff7BattleActorGeometry pose, List<ActorPartPose> parts)
+    internal static Ff7BattleActorGeometry CaptureFieldGeometry(Ff7FieldModelResources model, Ff7FieldPose pose, Ff7ModelTextureCache textures)
+    {
+        List<ActorPartPose> parts = [];
+        foreach (Ff7BoneGeometry part in model.Geometry)
+        {
+            parts.Add(new(part.Polygon, part.Textures, pose.Bones[part.BoneIndex]));
+        }
+        return CaptureActorMesh(textures, null, new([], []), parts);
+    }
+
+    private static Ff7BattleActorGeometry CaptureActorMesh(Ff7ModelTextureCache modelTextures, Ff7BattleActorModelModifiers? modifiers, Ff7BattleActorGeometry pose, List<ActorPartPose> parts)
     {
         ImmutableArray<Ff7BattleActorFace>.Builder faces = ImmutableArray.CreateBuilder<Ff7BattleActorFace>();
         ImmutableArray<Vector3>.Builder vertices = ImmutableArray.CreateBuilder<Vector3>();
@@ -89,7 +131,7 @@ public sealed partial class Ff7BattleRenderer
                     {
                         throw new InvalidDataException("The posed host polygon references an absent texture.");
                     }
-                    image = BattleModelTexture(textures[group.TextureNumber], group.TextureNumber, actor.ModelModifiers?.TexturePalette);
+                    image = modelTextures.Get(textures[group.TextureNumber], group.TextureNumber, modifiers?.TexturePalette);
                 }
                 NativeBattleForeignRenderMaterial surfaceMaterial = new(new(image, materialState.Blend, materialState.DepthTest ? TriangleDepthComparison.GreaterEqual : TriangleDepthComparison.Always, materialState.DepthWrite, materialState.AlphaReference, materialState.Sampler) { PreserveTargetAlpha = false, TextureSelectsAlpha = false }, materialState.Cull);
                 for (int polygonIndex = group.PolygonStart; polygonIndex < group.PolygonStart + group.PolygonCount; polygonIndex++)
@@ -114,7 +156,7 @@ public sealed partial class Ff7BattleRenderer
                     }
                     return checked(vertexStart + index);
                 }
-                Vector2 Uv(int local) => image is null ? default : ApplyActorUvOffset(model.TextureCoordinates[group.TextureCoordinateStart + local], actor.ModelModifiers?.NativeUvOffset);
+                Vector2 Uv(int local) => image is null ? default : ApplyActorUvOffset(model.TextureCoordinates[group.TextureCoordinateStart + local], modifiers?.NativeUvOffset);
                 Vector4 Color(int local)
                 {
                     int vertex = group.VertexStart + local;
@@ -130,19 +172,23 @@ public sealed partial class Ff7BattleRenderer
     private void VisitActorGeometry(Ff7BattleActorVisual actor, Action<PcPolygonModel, IReadOnlyList<PcTexture>, Matrix4x4> visit, Action<ImmutableArray<Vector3>>? captureSkeleton = null, Action<ImmutableArray<Matrix4x4>>? captureBones = null)
     {
         ActorModel resource = LoadActor(actor.ModelPrefix);
-        Matrix4x4 world = Matrix4x4.CreateScale((actor.ModelModifiers?.NativeScale ?? 4096) / 4096f) * Matrix4x4.CreateRotationY(actor.FacingRadians) * Matrix4x4.CreateTranslation(actor.Position);
+        Matrix4x4 world = BattleRigidPose.WorldTransform(actor.Position, actor.FacingRadians, actor.ModelModifiers?.PoseTransform);
         if (actor.PresentationTransform is { } presentation)
         {
             world *= presentation;
         }
-        BattleClipFrame frame = Frame(resource.GetClip(actor.ClipIndex, false, actor.Limit), actor.ClipFrame);
-        Span<Matrix4x4> transforms = stackalloc Matrix4x4[resource.Data.Bones.Count];
-        BattleRigidPose.WriteTransforms(resource.Data, frame, world, transforms, actor.ModelModifiers?.PoseTransform);
+        IReadOnlyList<BattleClipFrame> clip = resource.GetClip(actor.ClipIndex, false, actor.Limit);
+        BattleClipFrame frame = Frame(clip, actor.ClipFrame);
+        BattleClipFrame? previous = actor.PoseBlend is { } blend ? Frame(clip, blend.PreviousFrame) : null;
+        float fraction = actor.PoseBlend?.Fraction ?? 1;
+        int count = resource.Data.Bones.Count;
+        Span<Matrix4x4> transforms = count <= 64 ? stackalloc Matrix4x4[count] : new Matrix4x4[count];
+        Matrix4x4 root = BattleRigidPose.WriteTransforms(resource.Data, frame, world, transforms, actor.ModelModifiers?.PoseTransform, previous, fraction);
         captureBones?.Invoke(ImmutableArray.Create((ReadOnlySpan<Matrix4x4>)transforms));
         if (captureSkeleton is not null)
         {
             ImmutableArray<Vector3>.Builder points = ImmutableArray.CreateBuilder<Vector3>();
-            points.Add(Vector3.Transform(Vector3.Zero, BattleRigidPose.FrameTransform(frame, actor.ModelModifiers?.PoseTransform) * world));
+            points.Add(root.Translation);
             for (int bone = 0; bone < transforms.Length; bone++)
             {
                 points.Add(Vector3.Transform(Vector3.Zero, transforms[bone]));
@@ -159,12 +205,14 @@ public sealed partial class Ff7BattleRenderer
         }
         if (actor.WeaponIndex is int weaponIndex && resource.HasWeaponClip(actor.ClipIndex, actor.Limit))
         {
-            BattleClipFrame weaponFrame = Frame(resource.GetClip(actor.ClipIndex, true, actor.Limit), actor.ClipFrame);
+            IReadOnlyList<BattleClipFrame> weapon = resource.GetClip(actor.ClipIndex, true, actor.Limit);
+            BattleClipFrame weaponFrame = Frame(weapon, actor.ClipFrame);
+            BattleClipFrame? priorWeapon = actor.PoseBlend is { } weaponBlend ? Frame(weapon, weaponBlend.PreviousFrame) : null;
             if (weaponFrame.Rotations.Count != 1)
             {
                 throw new NotSupportedException($"FFVII battle model '{actor.ModelPrefix}' weapon requires a separate multi-joint skeleton.");
             }
-            visit(resource.GetWeapon(archive, actor.ModelPrefix, weaponIndex), resource.Textures, BattleRigidPose.FrameTransform(weaponFrame, actor.ModelModifiers?.PoseTransform) * world);
+            visit(resource.GetWeapon(archive, actor.ModelPrefix, weaponIndex), resource.Textures, BattleRigidPose.FrameTransform(weaponFrame, actor.ModelModifiers?.PoseTransform, priorWeapon, fraction) * world);
         }
     }
 }

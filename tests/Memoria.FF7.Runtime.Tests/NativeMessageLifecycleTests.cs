@@ -10,6 +10,7 @@ internal static class NativeMessageLifecycleTests
 
     public static void Run()
     {
+        SetMessageSpeed();
         OpeningAndClosing();
         RowScrolling();
         ScrollStateCompatibility();
@@ -19,6 +20,26 @@ internal static class NativeMessageLifecycleTests
         HostPollAndWindowClose();
         SavedPresentationValidation();
         ChoiceClampsOnlyDuringEnabledChoiceInput();
+    }
+
+    private static void SetMessageSpeed()
+    {
+        byte[] code = [0, 0x0F, 0xF8, 0, 255, 0x0F, 0xF8, 0, 0, 0x0F, 0xF8, 0xA5, 33, 0x80, 0x50, 3, 99, 0x5F, 0x12, 0];
+        FieldProgram program = new(code, [new ushort[32]]);
+        Ff7FieldHost host = Host(NativeDialogueTests.Field([0x21, 255]));
+        List<byte> speeds = [];
+        host.ExternalCommand = command =>
+        {
+            speeds.Add(((FieldMessageSpeedCommand)command).NativeSpeed);
+            return new(true);
+        };
+        FieldMachine machine = new(program, host: host);
+        machine.Initialize();
+        machine.Variables.WriteByte(FieldBank.MapByte, 33, 192);
+        machine.AdvanceTick();
+        Equal(true, speeds.SequenceEqual(new byte[] { 0, 255, 63 }));
+        Equal((byte)99, machine.Variables.ReadByte(FieldBank.MapByte, 3));
+        Equal(1L, machine.Tick);
     }
 
     private static void ChoiceClampsOnlyDuringEnabledChoiceInput()

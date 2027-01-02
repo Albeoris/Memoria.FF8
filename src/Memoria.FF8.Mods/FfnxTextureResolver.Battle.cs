@@ -61,7 +61,7 @@ public sealed partial class FfnxTextureResolver
         {
             return result;
         }
-        string[] roots = context.Source.Language is null or "en" ? ["mods/textures/eng/", "mods/textures/"] : ["mods/textures/"];
+        string[] roots = LanguageRoots(context.Source.Language);
         Dictionary<string, Albeoris.Games.FF8.Imaging.PixelImage> variants = [];
         foreach (int available in catalog.Files.Where(file => file.Format == ModFormat.Junction).Select(file => ExternalPalette(file.RelativePath, roots, name)).Where(value => value >= 0).Distinct().Order())
         {

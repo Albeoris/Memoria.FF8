@@ -10,7 +10,7 @@ internal static partial class ModDownloadTransport
 
     public static (Uri Uri, bool Drive) DecodeLink(string link)
     {
-        string value = link.StartsWith("iroj://", StringComparison.Ordinal) ? link[7..] : link;
+        string value = link.StartsWith("iroj://", StringComparison.OrdinalIgnoreCase) || link.StartsWith("iros://", StringComparison.OrdinalIgnoreCase) ? link[7..] : link;
         int separator = value.IndexOf('/');
         if (separator < 0)
         {
@@ -18,20 +18,44 @@ internal static partial class ModDownloadTransport
         }
         string kind = value[..separator];
         value = value[(separator + 1)..];
-        int dollar = value.IndexOf('$');
-        if (dollar >= 0)
+        if (value.StartsWith("https$", StringComparison.OrdinalIgnoreCase) || value.StartsWith("http$", StringComparison.OrdinalIgnoreCase))
         {
+            int dollar = value.IndexOf('$');
             value = value[..dollar] + "://" + value[(dollar + 1)..];
         }
-        if (kind == "GDrive")
+        if (kind == "GDrive" && value.Length > 0)
         {
             return (new Uri("https://drive.google.com/uc?export=download&id=" + Uri.EscapeDataString(value)), true);
         }
         if (kind == "Url" && Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) && uri.Scheme is "https" or "http" && string.IsNullOrEmpty(uri.UserInfo))
         {
-            return (uri, false);
+            // Older 7th Heaven subscriptions still publish HTTP links to their HTTPS file hosts.
+            if (uri.Scheme == "http" && uri.IsDefaultPort && uri.Host.EndsWith(".7thheaven.rocks", StringComparison.OrdinalIgnoreCase))
+            {
+                uri = new UriBuilder(uri) { Scheme = "https", Port = -1 }.Uri;
+            }
+            return (uri, IsDriveDownload(uri));
         }
         throw new NotSupportedException("The download provider is unsupported.");
+    }
+
+    private static bool IsDriveDownload(Uri uri)
+    {
+        return uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
+            (uri.IdnHost, uri.AbsolutePath) is ("drive.google.com", "/uc") or ("drive.usercontent.google.com", "/download");
+    }
+
+    internal static bool MatchesPayload(RemoteModEntry entry, ReadOnlySpan<byte> prefix)
+    {
+        if (entry.SourceId == Ff9ModCatalog.SourceId && !string.IsNullOrWhiteSpace(entry.SingleFileDestination))
+        {
+            // A single resource can arrive without a wrapper. Reject HTML error pages even if served as binary data.
+            ReadOnlySpan<char> start = System.Text.Encoding.UTF8.GetString(prefix).AsSpan().TrimStart('\uFEFF').TrimStart();
+            return !start.IsEmpty && !start.StartsWith("<html", StringComparison.OrdinalIgnoreCase) && !start.StartsWith("<!doctype html", StringComparison.OrdinalIgnoreCase);
+        }
+        ReadOnlySpan<byte> sevenZip = [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c];
+        return prefix.StartsWith("IROS"u8) || prefix.StartsWith("PK\x03\x04"u8) || prefix.StartsWith("PK\x05\x06"u8) ||
+            prefix.StartsWith("Rar!"u8) || prefix.StartsWith(sevenZip);
     }
 
     public static async Task<HttpResponseMessage> OpenAsync(HttpClient client, Uri uri, long? offset, string? validator, bool drive, CancellationToken token, string? ifNoneMatch = null, DateTimeOffset? ifModifiedSince = null)
@@ -77,7 +101,7 @@ internal static partial class ModDownloadTransport
             {
                 using (response)
                 {
-                    if (!drive)
+                    if (!drive || !IsDriveDownload(uri))
                     {
                         throw new InvalidDataException("The source returned a web page instead of the mod package.");
                     }
@@ -113,8 +137,8 @@ internal static partial class ModDownloadTransport
                     {
                         throw new ModDownloadActionException();
                     }
-                    Uri next = new(uri, WebUtility.HtmlDecode(action));
-                    if (next.Scheme != "https" || !(next.Host.EndsWith(".google.com", StringComparison.OrdinalIgnoreCase) || next.Host.EndsWith(".googleusercontent.com", StringComparison.OrdinalIgnoreCase)))
+                    Uri next = new(uri, action);
+                    if (!IsDriveDownload(next))
                     {
                         throw new ModDownloadActionException();
                     }

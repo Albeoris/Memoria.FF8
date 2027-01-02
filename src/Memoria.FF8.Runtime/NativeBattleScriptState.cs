@@ -1,5 +1,16 @@
 namespace Memoria.FF8.Runtime;
 
+public sealed record NativeBlueMagicLearning([property: System.Text.Json.Serialization.JsonRequired] ushort Before, [property: System.Text.Json.Serialization.JsonRequired] ushort After)
+{
+    internal void Validate(ushort? original)
+    {
+        if (original != Before || Before == After || (After & Before) != Before)
+        {
+            throw new InvalidDataException("Blue Magic learning must add spells to the saved battle-entry flags.");
+        }
+    }
+}
+
 /// <summary>Allocation-independent battle script owners from487DF0, retained without replaying callbacks.</summary>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record NativeBattleScriptState
@@ -13,6 +24,7 @@ public sealed record NativeBattleScriptState
     public byte? SavedBattleFlagsAfter { get; init; }
     public byte SavedBattleFlagsSetMask { get; init; }
     public byte SavedBattleFlagsClearMask { get; init; }
+    public NativeBlueMagicLearning? BlueMagicLearning { get; init; }
     public byte? LimitSpecialFlagsBefore { get; init; }
     public byte? LimitSpecialFlagsAfter { get; init; }
     public byte LimitSpecialSetMask { get; init; }
@@ -22,13 +34,31 @@ public sealed record NativeBattleScriptState
     [System.Text.Json.Serialization.JsonRequired]
     public NativeBattleScriptTasks Tasks { get; init; } = NativeBattleScriptTasks.Clear();
     [System.Text.Json.Serialization.JsonIgnore]
-    public ushort[] WaitCounters => Enumerable.Range(0, 16).Where(slot => Tasks.Allocated(slot) && Tasks.Slots[slot].ReadDword(0) == 0x48ACD0).Select(slot => Tasks.Slots[slot].ReadWord(8)).ToArray();
+    public ushort[] WaitCounters => Enumerable.Range(0, 16).Where(IsWaitCounter).Select(slot => Tasks.Slots[slot].ReadWord(8)).ToArray();
+
+    private bool IsWaitCounter(int slot) => Tasks.Allocated(slot) && Tasks.Slots[slot].ReadDword(0) == 0x48ACD0;
+
+    internal bool HasWaitCounter()
+    {
+        bool waiting = false;
+        for (int slot = 0; slot < 16; slot++)
+        {
+            if (IsWaitCounter(slot))
+            {
+                _ = Tasks.Slots[slot].ReadWord(8);
+                waiting = true;
+            }
+        }
+        return waiting;
+    }
+
     public byte[] AcquiredGuardianForces { get; init; } = [];
     public byte[] Cards { get; init; } = [];
     public int[] UnlockedTutorials { get; init; } = [];
 
     public void Validate()
     {
+        BlueMagicLearning?.Validate(BlueMagicLearning.Before);
         ValidateLimitSpecialEffect();
         if (Tasks is null)
         {

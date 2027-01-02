@@ -1,5 +1,9 @@
+using System.Collections.Immutable;
 using System.Text.Json;
+using Albeoris.Games.FF8.KernelBin;
+using Albeoris.Games.FF8.TextEncoding;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -7,6 +11,43 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeWeaponShopTests
 {
     private static string GameDirectory => TestResources.GameDirectory;
+
+    [Fact]
+    public void ExtendedMaterialSurvivesShopRestoreAndIsDebitedOnRemodel()
+    {
+        using IResourceSource source = GameDataSourceFactory.Open(GameDirectory);
+        ResourceService resources = new(source);
+        FF8Encoding encoding = FF8Encoding.CreateEuropean(FF8TextLanguage.EN);
+        KernelData kernel = KernelData.ReadFromArray(resources.Read(new ResourceKey("main/kernel.bin")), encoding);
+        kernel.FieldItems.AddRange(Enumerable.Repeat(kernel.FieldItems[0], 3));
+        byte[] items = resources.Read(new ResourceKey("menu/mitem.bin"));
+        Array.Resize(ref items, 256 * 4);
+        byte[] recipes = resources.Read(new ResourceKey("menu/mwepon.bin"));
+        recipes[12 + 6] = 201;
+        recipes[12 + 7] = 1;
+        ResourceService selectedResources = new(source);
+        selectedResources.Prepare(null, encodedResources:
+        [
+            new EncodedResource(new ResourceKey("main/kernel.bin"), "bin", 1, "fixture", kernel.WriteToArray(encoding)),
+            new EncodedResource(new ResourceKey("menu/mitem.bin"), "bin", 1, "fixture", items),
+            new EncodedResource(new ResourceKey("menu/mwepon.bin"), "bin", 1, "fixture", recipes)
+        ]).Commit();
+        using GameAssets assets = new(GameDirectory, resources: selectedResources);
+        NativeWeaponShopDefinitions definitions = assets.ReadNativeWeaponShopDefinitions();
+        Assert.Equal(202, definitions.ItemRecordCount);
+        Assert.Equal(new NativeItemStock(201, 1), definitions.Recipes[1].Materials[1]);
+        NativeEconomy economy = EconomyWithMaterials(assets, definitions, 1);
+        var opened = NativeWeaponShopTransaction.Begin(34, definitions, economy, assets.ReadNewGameCharacterVitals(), assets.ReadNewGameWeaponRecipes());
+        NativeWeaponShopTransaction restored = JsonSerializer.Deserialize<NativeWeaponShopTransaction>(JsonSerializer.Serialize(opened.Shop))!;
+        Assert.Contains((byte)0xC1, restored.AvailableRecipes);
+        Assert.Equal(100, restored.Counts[201]);
+        Assert.Throws<InvalidDataException>(() => (restored with { Counts = restored.Counts.Take(200).ToImmutableArray() }).Validate());
+        Assert.Throws<InvalidDataException>(() => (restored.Definitions with { ItemRecordCount = 201 }).Validate());
+        var remodeled = restored.Remodel(1, opened.Vitals, opened.Recipes, out bool accepted);
+        Assert.True(accepted);
+        Assert.Equal(99, remodeled.Shop.Counts[201]);
+        Assert.Contains(new NativeItemStock(201, 99), remodeled.Shop.Commit(opened.Economy).Items);
+    }
 
     [Fact]
     public void Workshop_charges_and_upgrades_the_selected_foreign_weapon_instance()
@@ -53,6 +94,11 @@ public sealed class NativeWeaponShopTests
         Assert.Equal(new NativeItemStock(118, 2), definitions.Recipes[0].Materials[1]);
         Assert.Equal(0x01088881u, assets.ReadNewGameWeaponRecipes().Bits);
         Assert.Equal(21, definitions.ArgumentMap[34]);
+        var saved = JsonSerializer.SerializeToNode(definitions)!.AsObject();
+        saved.Remove(nameof(NativeWeaponShopDefinitions.ItemRecordCount));
+        NativeWeaponShopDefinitions restored = saved.Deserialize<NativeWeaponShopDefinitions>()!;
+        restored.Validate();
+        Assert.Equal(199, restored.ItemRecordCount);
     }
 
     [Fact]

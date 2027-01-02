@@ -8,7 +8,63 @@ internal enum EditorChoiceEnding
     FinishConversation, ContinueOriginal, Transfer
 }
 
-internal sealed record EditorChoiceExtension(string Label, string Reply, int Index, string Actions = "", EditorChoiceEnding Ending = EditorChoiceEnding.FinishConversation);
+internal sealed record EditorChoiceExtension(string Label, string Reply, int Index, string Actions = "", EditorChoiceEnding Ending = EditorChoiceEnding.FinishConversation)
+{
+    // The exported low-level form has five pushes followed by MAPJUMP3. Keep the operands together.
+    public static EditorSceneCommand[] TerminalTransfer(string source)
+    {
+        EditorSceneCommand[] commands = EditorSceneSyntax.Read(source).Commands;
+        string[]? last = commands.LastOrDefault()?.Words;
+        if (last is ["transfer", ..])
+        {
+            return [commands[^1]];
+        }
+        if (last is not ["native", var opcode, ..] || !opcode.Equals("MAPJUMP3", StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+        if (commands.Length < 6 || commands[^6..^1].Any(command => command.Words is not ["push", _]))
+        {
+            throw new InvalidDataException("This transfer computes its destination. Edit the commands to change it.");
+        }
+        return commands[^6..];
+    }
+
+    public static string SetDestination(string source, string destination)
+    {
+        EditorSceneCommand[] transfer = TerminalTransfer(source);
+        if (transfer.Length > 0)
+        {
+            EditorSceneCommand last = transfer[^1];
+            string updated = source[..last.Start] + destination + source[last.End..];
+            for (int index = transfer.Length - 2; index >= 0; index--)
+            {
+                EditorSceneCommand push = transfer[index];
+                updated = updated.Remove(push.LineStart, push.NextLine - push.LineStart);
+            }
+            return updated;
+        }
+        string newline = source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : source.Contains('\n') ? "\n" : Environment.NewLine;
+        string separator = source.Length == 0 || source.EndsWith('\n') ? "" : newline;
+        return source + separator + destination + newline;
+    }
+
+    public static void ValidateActions(string source) => ValidateActions(EditorSceneSyntax.Read(source));
+
+    public static void ValidateActions(EditorSceneSyntax syntax)
+    {
+        EditorSceneCommand[] commands = syntax.Commands;
+        EditorChoicePath path = EditorChoicePath.Trace(syntax, -1, null);
+        for (int index = 0; index < commands.Length; index++)
+        {
+            // Generated answer blocks include a jump to the common end even when that branch transfers.
+            if (!path.Visible.Contains(index) && commands[index].Words[0] is not ("label" or "jump"))
+            {
+                throw new InvalidDataException($"Line {commands[index].Line + 1} ({commands[index].Words[0]}) is unreachable. Move the action before the exit or remove it.");
+            }
+        }
+    }
+}
 
 internal sealed partial class EditorDocument
 {
@@ -49,15 +105,17 @@ internal sealed partial class EditorDocument
         {
             throw new InvalidDataException("This question has a different or already edited control flow. Open its code to change the branches.");
         }
-        string key = ChoiceKey(step);
-        FieldScriptEdit? previous = ReadExtension(step, shape).Edit;
+        var (previous, existing, layout) = ReadExtension(step, shape);
         Dictionary<string, Dictionary<string, string>> dialogue = CopyDialogue();
-        if (previous is null && (dialogue.ContainsKey(key) || dialogue.ContainsKey(key + "_reply")))
+        string stem = ChoiceKey(step);
+        string key = previous?.Actions[0].Text ?? stem;
+        for (int suffix = 2; previous is null && (dialogue.ContainsKey(key) || dialogue.ContainsKey(key + "_reply")); suffix++)
         {
-            throw new InvalidDataException("This question's generated dialogue keys are already used.");
+            key = FormattableString.Invariant($"{stem}_{suffix}");
         }
-        IReadOnlyList<FieldScriptAction> body = EditorSceneActions.Parse(actions);
-        bool transfers = body.LastOrDefault()?.Opcode == "MAPJUMP3";
+        EditorSceneSyntax body = EditorSceneSyntax.Read(actions);
+        EditorChoiceExtension.ValidateActions(body);
+        bool transfers = body.Actions.LastOrDefault()?.Opcode == "MAPJUMP3";
         if (ending == EditorChoiceEnding.Transfer && !transfers)
         {
             throw new InvalidDataException("Add a field transfer as the last action or choose another ending.");
@@ -71,7 +129,9 @@ internal sealed partial class EditorDocument
         {
             SetText(dialogue, key + "_reply", Field.Language, End(reply.ReplaceLineEndings("{Line}")));
         }
-        string source = ChoiceHeader(shape, key, reply.Length > 0) + actions + "\n" + ChoiceFooter(shape, key, ending);
+        string header = ChoiceHeader(shape, key, reply.Length > 0);
+        string footer = ChoiceFooter(shape, key, ending);
+        string source = layout is null || existing is null ? header + actions + "\n" + footer : layout.Replace(header, actions, footer, existing.Ending != ending);
         FieldScriptEdit extension = Field.Replace(step.Owner.Pointer.Index, shape.Start, step.Operation - shape.Start + 1, EditorSceneActions.Parse(source)) with { Title = "Add response", AuthoringSource = source };
         FieldScriptPatch candidate = WithEdits(ActiveEdits.Where(edit => edit != previous).Append(extension).OrderBy(edit => edit.Operation).ToArray()) with { Dialogue = dialogue };
         _ = Compile(candidate);
@@ -120,49 +180,117 @@ internal sealed partial class EditorDocument
         return continuation + "label " + key + "_original";
     }
 
-    private (FieldScriptEdit? Edit, EditorChoiceExtension? Extension) ReadExtension(EditorSceneStep step, ChoiceShape shape)
+    private sealed record ChoiceLayout(EditorSceneSyntax Syntax, int ReplyStart, int BodyStart, int FooterStart)
     {
-        string key = ChoiceKey(step);
+        public string Body => BodyStart == FooterStart ? "" : Syntax.Source[Syntax.Commands[BodyStart].Start..Syntax.Commands[FooterStart - 1].End];
+
+        public string Replace(string header, string actions, string footer, bool changeEnding)
+        {
+            EditorSceneCommand[] commands = Syntax.Commands;
+            string source = Syntax.Source;
+            string newline = source[commands[0].LineEnd..commands[0].NextLine];
+            if (changeEnding)
+            {
+                EditorSceneSyntax continuation = EditorSceneSyntax.Read(footer);
+                ReplaceRange(FooterStart, commands.Length - 1, footer[..continuation.Commands[^1].LineStart].TrimEnd());
+            }
+            if (actions.ReplaceLineEndings("\n") != Body.ReplaceLineEndings("\n"))
+            {
+                ReplaceRange(BodyStart, FooterStart, actions);
+            }
+            EditorSceneSyntax opening = EditorSceneSyntax.Read(header);
+            if (opening.Commands.Length != BodyStart)
+            {
+                string reply = opening.Commands.Length == ReplyStart ? "" : header[opening.Commands[ReplyStart].LineStart..].TrimEnd();
+                ReplaceRange(ReplyStart, BodyStart, reply);
+            }
+            return source;
+
+            void ReplaceRange(int start, int end, string replacement)
+            {
+                replacement = replacement.ReplaceLineEndings(newline);
+                if (start == end)
+                {
+                    if (replacement.Length > 0)
+                    {
+                        source = source.Insert(commands[start].LineStart, replacement + newline);
+                    }
+                }
+                else if (replacement.Length == 0)
+                {
+                    for (int index = end - 1; index >= start; index--)
+                    {
+                        source = source.Remove(commands[index].LineStart, commands[index].NextLine - commands[index].LineStart);
+                    }
+                }
+                else
+                {
+                    source = source[..commands[start].Start] + replacement + source[commands[end - 1].End..];
+                }
+            }
+        }
+    }
+
+    private (FieldScriptEdit? Edit, EditorChoiceExtension? Extension, ChoiceLayout? Layout) ReadExtension(EditorSceneStep step, ChoiceShape shape)
+    {
+        string stem = ChoiceKey(step);
         FieldScriptEdit? edit = ActiveEdits.FirstOrDefault(edit => edit.Operation == shape.Start && edit.ScriptPointer == step.Owner.Pointer.Index && edit.Expect.Count == step.Operation - shape.Start + 1);
-        if (edit is null || Patch.Dialogue.GetValueOrDefault(key)?.GetValueOrDefault(Field.Language) is not { } options)
+        if (edit?.Actions.FirstOrDefault()?.Text is not { } key || key != stem && !key.StartsWith(stem + "_", StringComparison.Ordinal)
+            || Patch.Dialogue.GetValueOrDefault(key)?.GetValueOrDefault(Field.Language) is not { } options)
         {
             return default;
         }
-        string source = EditorSceneActions.Format(edit.Actions, edit.AuthoringSource).ReplaceLineEndings("\n");
-        string header = ChoiceHeader(shape, key, true);
+        EditorSceneSyntax syntax = EditorSceneSyntax.ForActions(edit.Actions, edit.AuthoringSource);
+        EditorSceneCommand[] header = EditorSceneSyntax.Read(ChoiceHeader(shape, key, false)).Commands;
+        if (!Matches(0, header))
+        {
+            return default;
+        }
+        EditorSceneCommand[] withReply = EditorSceneSyntax.Read(ChoiceHeader(shape, key, true)).Commands;
+        int body = header.Length;
         string reply = "";
-        if (source.StartsWith(header, StringComparison.Ordinal))
+        if (Matches(0, withReply))
         {
             if (Patch.Dialogue.GetValueOrDefault(key + "_reply")?.GetValueOrDefault(Field.Language) is not { } text)
             {
                 return default;
             }
+            body = withReply.Length;
             reply = WithoutEnd(text).Replace("{Line}", "\n", StringComparison.Ordinal);
         }
-        else
+        string label = WithoutEnd(options).Split("{Line}", StringSplitOptions.None)[^1];
+        foreach (EditorChoiceEnding ending in Enum.GetValues<EditorChoiceEnding>())
         {
-            header = ChoiceHeader(shape, key, false);
-            if (!source.StartsWith(header, StringComparison.Ordinal))
+            EditorSceneCommand[] footer = EditorSceneSyntax.Read(ChoiceFooter(shape, key, ending)).Commands;
+            int first = syntax.Commands.Length - footer.Length;
+            if (first < body || !Matches(first, footer))
+            {
+                continue;
+            }
+            ChoiceLayout layout = new(syntax, header.Length, body, first);
+            if (ending == EditorChoiceEnding.Transfer && (first == body || syntax.Actions[syntax.Commands[first].FirstAction - 1].Opcode != "MAPJUMP3"))
             {
                 return default;
             }
-        }
-        string label = WithoutEnd(options).Split("{Line}", StringSplitOptions.None)[^1];
-        string tail = source[header.Length..];
-        foreach (EditorChoiceEnding ending in Enum.GetValues<EditorChoiceEnding>())
-        {
-            string footer = ChoiceFooter(shape, key, ending);
-            if (tail == footer || tail.EndsWith("\n" + footer, StringComparison.Ordinal))
-            {
-                string actions = tail[..^footer.Length].Trim();
-                if (ending == EditorChoiceEnding.Transfer && EditorSceneActions.Parse(actions).LastOrDefault()?.Opcode != "MAPJUMP3")
-                {
-                    return default;
-                }
-                return (edit, new(label, reply, shape.Last + 1, actions, ending));
-            }
+            return (edit, new(label, reply, shape.Last + 1, layout.Body, ending), layout);
         }
         return default;
+
+        bool Matches(int start, EditorSceneCommand[] expected)
+        {
+            if (start + expected.Length > syntax.Commands.Length)
+            {
+                return false;
+            }
+            for (int index = 0; index < expected.Length; index++)
+            {
+                if (!syntax.Commands[start + index].Words.SequenceEqual(expected[index].Words))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     private ChoiceShape? ChoiceAt(EditorSceneStep step)

@@ -35,7 +35,7 @@ public sealed partial class Ff7BattleSession
             return ~Enemy(slot).NativeStatusMask | actor.StatusProtection;
         }
         Ff7EquipmentEffects equipment = ResidentEquipment(slot);
-        return equipment.ImmuneStatuses | equipment.PermanentStatuses | actor.StatusProtection;
+        return equipment.ImmuneStatuses | equipment.PermanentStatuses | actor.StatusProtection | (actor.VincentForm.HasValue ? Ff7VincentBattleForm.ProtectedStatuses : 0);
     }
 
     private Ff7BattleDamageAffinity ResolveBattleAffinity(int slot, ushort elements, Ff7BattleDamageAffinity fallback)
@@ -51,14 +51,25 @@ public sealed partial class Ff7BattleSession
         return fallback | ReadActorElementAffinity(Actor(slot).Actor, elements);
     }
 
+    private static uint WeaponStatuses(Ff7BattleCommand command, Ff7EquipmentEffects equipment)
+    {
+        return command == Ff7BattleCommand.Flash ? equipment.AttackStatuses | Ff7NativeBattleActionResolver.Death : equipment.AttackStatuses;
+    }
+
     private Ff7BattleAttack? ReadWeaponStatusAttack(Ff7BattleQueuedCommand command, Ff7BattleDamageAction action, ushort flags, ushort elements)
     {
-        uint statuses = UsesWeaponDamage(command.CommandId) ? ResidentEquipment(command.ActorSlot).AttackStatuses : 0;
+        if (!UsesWeaponDamage(command.CommandId) || Actor(command.ActorSlot).Actor.HitPoints == Ff7NativeBattleDamage.LuckySevensHitPoints)
+        {
+            return null;
+        }
+        uint statuses = WeaponStatuses((Ff7BattleCommand)command.CommandId, ResidentEquipment(command.ActorSlot));
         if (statuses == 0)
         {
             return null;
         }
-        // The native weapon descriptor stages its status mask with a 5-step add chance.
-        return new(action.Accuracy, 0, 0, 0, 0, 0, 0, 0, 0, action.Formula, action.Power, 0, 5, byte.MaxValue, 0, statuses, elements, (ushort)(flags | 0x10));
+        byte chance = command.CommandId == (byte)Ff7BattleCommand.Flash ? (byte)63
+            : visitors.TryGetValue(command.ActorSlot, out Ff7BattleVisitor? visitor) ? visitor.WeaponStatusThreshold
+            : Ff7BattleProfile.AddedEffectChance;
+        return new(action.Accuracy, 0, 0, 0, 0, 0, 0, 0, 0, action.Formula, action.Power, 0, chance, byte.MaxValue, 0, statuses, elements, (ushort)(flags | 0x10));
     }
 }

@@ -8,7 +8,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed record CrossoverGuestFireHostState(Ff7BattleGuestInvocation Invocation, long HostTick, long Subticks, bool HalfSubtick, CrossoverGunbladeHostPlacement Placement, int TargetRadius, Ff7BattleGuestPhysicalHit Prepared, CrossoverBattleAction? StockAction, CrossoverNativeMagicPresentationState Presentation, bool ContactPublished)
+internal sealed record CrossoverGuestFireHostState(Ff7BattleGuestInvocation Invocation, long HostTick, long Subticks, bool HalfSubtick, CrossoverGunbladeHostPlacement Placement, int TargetRadius, Ff7BattleGuestPhysicalHit Prepared, CrossoverBattleAction? StockAction, [property: System.Text.Json.Serialization.JsonConverter(typeof(CrossoverNativeMagicSnapshotConverter))] CrossoverNativeMagicPresentationState Presentation, bool ContactPublished)
 {
     public ImmutableArray<Ff7BattleGuestPhysicalHit> GroupPrepared { get; init; } = [];
     public ImmutableArray<Ff7BattleGuestCompositeContact> CompositePrepared { get; init; } = [];
@@ -82,6 +82,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     private readonly CrossoverBattleRoster roster;
     private CrossoverFf8BattleKit kit;
     private readonly BattleAssets assets;
+    private readonly NativeGuardianBoostProfile? guardianBoostProfile;
     private readonly Ff7BattleSession host;
     private readonly CrossoverGunbladeHostAttack attack;
     private readonly CrossoverNativeMagicPresentation fireProgram;
@@ -103,9 +104,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         this.kit = kit;
         angelWing = saved?.AngelWingActive ?? (kit.Statuses.Battle & 0x2000000) != 0;
         this.assets = assets;
+        guardianBoostProfile = NativeGuardianBoostResources.Read(game.Resources);
         supportNames = new(() => Memoria.FF8.GameUi.LiveMenuCatalog.ReadInstalled(game));
         this.encounter = encounter;
-        abilityCatalog = new((working, currentKit, limits, crisis) => CrossoverGuestAbilityCatalog.Read(assets, working, currentKit, limits, crisis, encounter.DrawPolicy.Rules, encounter.GuardianDamageLimits));
+        abilityCatalog = new((working, currentKit, limits, crisis) => CrossoverGuestAbilityCatalog.Read(assets, working, currentKit, limits, crisis, encounter.DrawPolicy.Rules, encounter.GuardianDamageLimits, encounter.PocketStation));
         graphicsRules = game.ReadNativeBattleGraphicsRules();
         this.attack = attack;
         attack.RequestTriggerVibration = encounter.QueueTriggerVibration;
@@ -148,7 +150,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             {
                 throw new InvalidDataException("A mixed monster action has an invalid retained invocation result.");
             }
-            fire = fire with { Presentation = CrossoverNativeMagicPresentation.Restore(fire.Presentation) };
+            fire = fire with { Presentation = CrossoverNativeMagicPresentation.Restore(fire.Presentation, ReadPresentationOwner) };
             if (IsDrawStock(fire.Invocation.GuestAbility))
             {
                 completedDrawStock = fire.Invocation.GuestAbility;
@@ -168,6 +170,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             Dexterity = savedProjection.Dexterity ?? currentProjection.Dexterity,
             Evasion = savedProjection.Evasion ?? currentProjection.Evasion,
             OriginElementDefenses = savedProjection.OriginElementDefenses ?? currentProjection.OriginElementDefenses,
+            OriginElementRule = savedProjection.OriginElementRule ?? currentProjection.OriginElementRule,
             OriginStatusResistances = savedProjection.OriginStatusResistances ?? currentProjection.OriginStatusResistances
         };
         if (restoredProjection != currentProjection)
@@ -235,7 +238,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             return stockAction is null && itemCost is null && (action.Command != 38 || encounter.CurrentGil is not null && encounter.CurrentGil != encounter.OriginalGil);
         }
-        if (angelWingCast && processAction is { } wing && ProcessKey(wing) == invocation.GuestAbility)
+        if (angelWingCast && processAction is { } wing && ProcessKey(wing) == invocation.GuestAbility || UsesBloodMagic(invocation.GuestAbility))
         {
             return stockAction is null && itemCost is null && drawCast is null;
         }
@@ -449,13 +452,12 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         CrossoverGuestAbility choice = ReadAngeloSupportAbility(ability) ?? ReadOriginAbilities().Single(choice => choice.Key == ability && choice.NativeAction is not null);
         BattleNativeAction sourceAction = NativeAbility(ability);
         BattleNativeAction mechanics = ProcessActive ? sourceAction with { Statuses1 = sourceAction.Statuses1 & ~0x2000000u } : sourceAction;
-        bool lethalGuardian = mechanics is { Command: 245, Statuses1: 0x10000 };
         bool search = mechanics is { Command: 240, ActionId: 14, AttackType: 23 };
-        BattleNativeAction projected = lethalGuardian ? mechanics with { Statuses1 = 0 } : search ? mechanics with { AttackType = 35, Power = 0 } : mechanics;
+        BattleNativeAction projected = search ? mechanics with { AttackType = 35, Power = 0 } : mechanics;
         Ff7BattleGuestPhysicalHit description = DescribeOriginAction(projected, choice.AbilityLevel, choice.DamagePercent, choice.GuardianForceDamageLimit);
-        if (lethalGuardian || search)
+        if (search)
         {
-            description = description with { Attack = description.Attack with { GuestSupportEject = lethalGuardian, GuestSupportSearch = search } };
+            description = description with { Attack = description.Attack with { GuestSupportSearch = true } };
         }
         if (IsDrawCast(ability))
         {
@@ -469,7 +471,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             description = description with { Attack = description.Attack with { HasStatusOperation = true, AlwaysHits = sourceAction.StatusAttack == 255, GuestProcessBattleStatuses = sourceAction.Statuses1 & 0x2000000 }, ProcessOperation = new(sourceAction.Statuses1 & 0x2000000, sourceAction.StatusAttack) };
         }
-        return angelWingCast && sourceAction.Command == 2 ? AmplifyAngelWingMagic(description, angelWingCurrent is not null) : description;
+        return angelWingCast && sourceAction.Command == 2 ? AmplifyAngelWingMagic(sourceAction, description, angelWingCurrent is not null) : description;
     }
 
     private Ff7BattleGuestPhysicalHit DescribeOriginAction(BattleNativeAction action, int? level = null, int damagePercent = 0, int? guardianForceDamageLimit = null)
@@ -527,7 +529,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             CrossoverBattleAbilityId ability = new(SessionGame.Ff8, CrossoverBattleAbilityKind.Spell, original.ActionId);
             CrossoverBattleActorId targetId = roster.Participants.Single(participant => participant.HostSlot == target.Slot).Combat;
             CrossoverBattleAdmission admission = CrossoverBattleBridge.Prepare(roster, kit, encounter.Working, encounter.NextOrdinal, ability, targetId, encounter.DrawPolicy.Rules, StockedSpellResistance(original.ActionId));
-            stockAction = admission.Action ?? throw new InvalidOperationException(admission.Reason);
+            CrossoverBattleAction action = admission.Action ?? throw new InvalidOperationException(admission.Reason);
+            stockAction = action.StockReservation is null ? null : action;
             reserved = admission.Vitals;
         }
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
@@ -596,7 +599,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         else
         {
-            if (original.Command == 254)
+            if (original.Command == 254 && GuardianEffectRules.UsesBoost(original))
             {
                 program = program with { GuardianBoost = ReadGuardianBoost(original) };
             }
@@ -633,7 +636,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             Ff7BattleGuestAttackUpdate update = attack.Advance(hostTick);
             if (update.Hit is { } weaponHit)
             {
-                Ff7BattleGuestPhysicalHit resolved = UsesWeaponAttack(ability) ? CrossoverGunbladeHostAttack.ProjectDarkside(weaponHit) : weaponHit;
+                Ff7BattleGuestPhysicalHit resolved = UsesWeaponAttack(ability) ? CrossoverGunbladeHostAttack.ProjectWeaponCommand(weaponHit, (byte)(ability >> 8)) : weaponHit;
                 update = update with { Hit = ApplyOriginDamageLimit(resolved, kit.Attack) };
             }
             encounter.GlobalRandom = attack.GlobalRandom;
@@ -672,6 +675,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         ImmutableArray<Ff7BattleGuestPhysicalHit> groupHits = [];
         ImmutableArray<int> compositeContacts = [];
         Func<Func<byte>, string>? operationContact = null;
+        bool replaceGuardianContacts = false;
         if (clock.Callbacks != 0)
         {
             if (clock.Callbacks != 1)
@@ -734,6 +738,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 CrossoverGuestFireHostState pending = current;
                 operationContact = random => ExecuteMonsterOperation(pending.Invocation.GuestAbility, pending.Invocation.TargetSlot, random, pending.PreparedMonsterCard);
             }
+            replaceGuardianContacts = next.State.Action?.SplitOnDefeat == true && current.Presentation.GuardianBoost?.CommittedPercent is null &&
+                next.State.GuardianBoost?.CommittedPercent is byte and not 100 && !current.ContactPublished && !next.Contact;
             current = current with { Presentation = next.State, ContactPublished = current.ContactPublished || next.Contact || operationContact is not null, RenderCameraBanks = renderCameraBanks, RenderCameraTrack = renderCameraTrack };
             if (next.Contact && current.Search is { } search)
             {
@@ -807,7 +813,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             activeScan = null;
             selectedContinuation = null;
         }
-        return new(hit, fire is null) { GroupHits = groupHits, CompositeContacts = compositeContacts, CompletionMessage = fire is null ? current.CompletionMessage : null, GuardianBoostPercent = current.Presentation.GuardianBoost?.CommittedPercent, OperationContact = operationContact };
+        return new(hit, fire is null) { GroupHits = groupHits, CompositeContacts = compositeContacts, CompletionMessage = fire is null ? current.CompletionMessage : null, GuardianBoostPercent = current.Presentation.GuardianBoost?.CommittedPercent, ReplaceGuardianContacts = replaceGuardianContacts ? ReplaceBoostedGuardianContacts : null, OperationContact = operationContact };
     }
 
     public void AdvanceIdle(long hostTick, uint statuses, long? reactionTick)
@@ -877,6 +883,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         Dexterity = ProjectSpeed(kit.Stats.Speed),
         Evasion = checked((byte)kit.Stats.Evasion),
         OriginElementDefenses = kit.Stats.ElementDefenses.ToImmutableArray(),
+        OriginElementRule = kit.ElementRule,
         OriginStatusResistances = kit.Statuses.Resistances
     };
 

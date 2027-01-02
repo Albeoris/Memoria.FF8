@@ -14,22 +14,8 @@ public sealed partial class Ff7AutoplayDriver
 
     internal Ff7AutoplayInput TalkToContact(int entity, Vector3 point, int triangle, bool run, string context, Func<Ff7Actor, bool> acceptsContact, bool requireSearch = false)
     {
-        bool previousRequiresSearch = navigationTalkContactRequiresSearch;
-        navigationTalkContactRequiresSearch = requireSearch;
-        string? previous = navigationTalkContactContext;
-        Func<Ff7Actor, bool>? previousGoal = navigationTalkContactGoal;
-        navigationTalkContactContext = context;
-        navigationTalkContactGoal = actor => session.PreviewTalkTarget(actor)?.Entity == entity && acceptsContact(actor);
-        try
-        {
-            return ChooseBoundaryInput(() => ChooseNativeTalkContactInput(session.Host.GetActor(entity), run, acceptsContact) ?? Approach(point, triangle, run));
-        }
-        finally
-        {
-            navigationTalkContactRequiresSearch = previousRequiresSearch;
-            navigationTalkContactContext = previous;
-            navigationTalkContactGoal = previousGoal;
-        }
+        bool Reached(Ff7Actor actor) => session.PreviewTalkTarget(actor)?.Entity == entity && acceptsContact(actor);
+        return ChooseBoundaryInput(() => ChooseNativeTalkContactInput(session.Host.GetActor(entity), run, acceptsContact) ?? ApproachContact(point, triangle, run, context, Reached, requireSearch));
     }
 
     internal Ff7AutoplayInput ChooseNativeTalkGuideInput(int entity, Vector3 contact, bool run)
@@ -168,7 +154,8 @@ public sealed partial class Ff7AutoplayDriver
         Vector3 current = new(player.X4096 / 4096f, player.Y4096 / 4096f, player.Z4096 / 4096f);
         var goal = retainedTalkRegionGoal ?? candidates.OrderBy(candidate => Vector3.DistanceSquared(current, candidate.Point)).ThenBy(candidate => candidate.Triangle).First();
         retainedTalkRegionGoal = goal;
-        return Approach(goal.Point, goal.Triangle, run);
+        string context = $"native-talk:{session.FieldGeneration}:{target.Entity}:{goal.Point}:{goal.Triangle}";
+        return ApproachContact(goal.Point, goal.Triangle, run, context, actor => session.PreviewTalkTarget(actor)?.Entity == target.Entity, requiresSearch: false);
     }
 
     private string? talkRegionCacheKey;

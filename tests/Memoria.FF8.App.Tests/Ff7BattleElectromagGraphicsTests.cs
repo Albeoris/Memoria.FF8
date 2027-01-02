@@ -105,7 +105,7 @@ public sealed class Ff7BattleElectromagGraphicsTests
         for (int frame = 0; frame < 55; frame++)
         {
             primary = Ff7BattlePrimaryEffects.Advance(primary, Context(NextRandom));
-            foreach (Ff7BattleSecondaryCallback child in primary.TailLaserSecondaries)
+            foreach (Ff7BattleSecondaryCallback child in primary.SecondaryCallbacks)
             {
                 secondary = Ff7BattleSecondaryEffects.ScheduleCallback(secondary, child);
             }

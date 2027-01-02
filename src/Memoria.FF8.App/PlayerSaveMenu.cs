@@ -35,6 +35,7 @@ internal sealed partial class PlayerSaveMenu
         rememberedBanks.Clear();
     }
 
+    internal bool IsFf9 => store.Game == Memoria.FF7.Runtime.SessionGame.Ff9;
     internal bool IsFf7 => store.Game == Memoria.FF7.Runtime.SessionGame.Ff7;
     internal int BankSize(int bank) => store.BankSize(bank);
     private readonly Dictionary<(PlayerSaveMenuMode Mode, int Bank), int> rememberedSlots = [];
@@ -108,7 +109,7 @@ internal sealed partial class PlayerSaveMenu
         {
             return SystemText("save.slot.quick", "Quick Save");
         }
-        if (IsFf7)
+        if (IsFf7 || IsFf9)
         {
             return store.SlotLabel(slot);
         }
@@ -116,7 +117,13 @@ internal sealed partial class PlayerSaveMenu
         return bank == 0 ? FormatSystemText("save.slot.memoria", "Memoria, Slot {0:00}", slot) : FormatSystemText("save.slot.original", "ORIGINAL FF8 {0}, Slot {1:00}", bank == 1 ? "I" : "II", slot - store.FirstSlot(bank) + 1);
     }
 
-    internal string BankLabel(int bank) => IsFf7 ? bank switch
+    internal string BankLabel(int bank) => IsFf9 ? bank switch
+    {
+        0 => "FFIX Memoria",
+        1 => "FFIX 01–05",
+        2 => "FFIX 06–10",
+        _ => throw new ArgumentOutOfRangeException(nameof(bank))
+    } : IsFf7 ? bank switch
     {
         0 => "FFVII Memoria",
         1 => "FFVII 00–04",
@@ -425,7 +432,7 @@ internal sealed partial class PlayerSaveMenu
         }
         try
         {
-            if ((IsTransferring || IsSaving && !IsQuick) && File.Exists(store.GetPath(entry.Slot)) && !ConfirmOverwrite)
+            if ((IsTransferring || IsSaving && !IsQuick) && (IsFf9 && Bank > 0 ? entry.CanLoad : File.Exists(store.GetPath(entry.Slot))) && !ConfirmOverwrite)
             {
                 ConfirmOverwrite = true;
                 ClassicOverwriteYes = false;
@@ -621,8 +628,16 @@ internal sealed partial class PlayerSaveMenu
     private void ReportFailure(Func<string> readAction, Exception exception, MenuSound cue = MenuSound.Cancel)
     {
         ConfirmOverwrite = false;
-        SetSystemMessage(() => FormatSystemText("save.reportfailure.failed", "{0} failed: {1}", readAction(), exception.Message));
-        Console.Error.WriteLine(exception);
+        if (exception is GameSetupException setup)
+        {
+            Message = setup.MenuMessage;
+            Console.Error.WriteLine(setup.Message);
+        }
+        else
+        {
+            SetSystemMessage(() => FormatSystemText("save.reportfailure.failed", "{0} failed: {1}", readAction(), exception.Message));
+            Console.Error.WriteLine(exception);
+        }
         SoundRequested?.Invoke(cue);
     }
 

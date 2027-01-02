@@ -11,25 +11,19 @@ internal sealed class Ff7WorldApproachBubbleAdapter
     private const int TextureX = 0x30;
     private const int TextureWidth = 8;
     private const int TextureHeight = 16;
-    private readonly PixelImage image = new(TextureWidth, TextureHeight);
+    private readonly PixelImage image;
+    private readonly Vector2 topLeft;
+    private readonly Vector2 bottomRight;
 
     public Ff7WorldApproachBubbleAdapter(PcTexture texture)
     {
-        if (texture.BytesPerPixel != 1 || texture.Width < TextureX + TextureWidth || texture.Height < TextureHeight || texture.Palettes.Count < 2)
+        if (texture.Width < TextureX + TextureWidth || texture.Height < TextureHeight)
         {
             throw new InvalidDataException("FFVII world approach bubble requires its original indexed texture.");
         }
-        IReadOnlyList<uint> palette = texture.Palettes[1];
-        ReadOnlySpan<byte> pixels = texture.Pixels.Span;
-        for (int y = 0; y < TextureHeight; y++)
-        {
-            for (int x = 0; x < TextureWidth; x++)
-            {
-                int index = pixels[y * texture.Width + TextureX + x];
-                uint color = index == 0 ? 0 : palette[index];
-                image.Pixels[y * TextureWidth + x] = new Rgba32((byte)(color >> 16), (byte)(color >> 8), (byte)color, (byte)(color >> 24));
-            }
-        }
+        image = Ff7WorldEffectsAdapter.DecodeSpritePalette(texture, 1);
+        topLeft = new(TextureX / (float)texture.Width, 0);
+        bottomRight = new((TextureX + TextureWidth) / (float)texture.Width, TextureHeight / (float)texture.Height);
     }
 
     public void Draw(ITriangleRenderer renderer, Ff7WorldView view, Vector3 focus, Ff7WorldBubbleVisual bubble)
@@ -54,10 +48,10 @@ internal sealed class Ff7WorldApproachBubbleAdapter
             DepthMapping = TriangleDepthMapping.Positive,
             DepthScale = 1
         };
-        TriangleVertex a = new(center + new Vector2(-halfSize, -halfSize), depth, 1, Vector2.Zero, color);
-        TriangleVertex b = new(center + new Vector2(halfSize, -halfSize), depth, 1, Vector2.UnitX, color);
-        TriangleVertex c = new(center + new Vector2(-halfSize, halfSize), depth, 1, Vector2.UnitY, color);
-        TriangleVertex d = new(center + new Vector2(halfSize, halfSize), depth, 1, Vector2.One, color);
+        TriangleVertex a = new(center + new Vector2(-halfSize, -halfSize), depth, 1, topLeft, color);
+        TriangleVertex b = new(center + new Vector2(halfSize, -halfSize), depth, 1, new(bottomRight.X, topLeft.Y), color);
+        TriangleVertex c = new(center + new Vector2(-halfSize, halfSize), depth, 1, new(topLeft.X, bottomRight.Y), color);
+        TriangleVertex d = new(center + new Vector2(halfSize, halfSize), depth, 1, bottomRight, color);
         renderer.Draw(a, b, c, material);
         renderer.Draw(b, d, c, material);
     }

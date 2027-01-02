@@ -2,7 +2,10 @@ using System.Collections.Immutable;
 
 namespace Memoria.FF8.Runtime;
 
-public sealed record NativeBattleGilgameshZantetsukenContactRow(BattleModelOwner Actor, byte HitFlags);
+public sealed record NativeBattleGilgameshZantetsukenContactRow(BattleModelOwner Actor, byte HitFlags)
+{
+    public bool SkipSplit { get; init; }
+}
 public sealed record NativeBattleGilgameshZantetsukenAnchor(uint Address, BattleModelOwner Actor) : NativeBattleGilgameshOperation;
 public sealed record NativeBattleGilgameshZantetsukenContact(BattleContactOccurrence Occurrence) : NativeBattleGilgameshOperation;
 public sealed record NativeBattleGilgameshZantetsukenActorFlags(BattleModelOwner Actor, byte OrMask) : NativeBattleGilgameshOperation;
@@ -41,7 +44,7 @@ public static class NativeBattleGilgameshZantetsukenAttack
             for (int ordinal = 0; ordinal < inputs.Contacts.Length; ordinal++)
             {
                 NativeBattleGilgameshZantetsukenContactRow contact = inputs.Contacts[ordinal];
-                if ((contact.HitFlags & 4) != 0)
+                if (contact.SkipSplit || (contact.HitFlags & 4) != 0)
                 {
                     current = inputs.Execute(current, new NativeBattleGilgameshZantetsukenContact(inputs.ResolveContact(ordinal)));
                     continue;

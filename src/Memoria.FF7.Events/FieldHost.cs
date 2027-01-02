@@ -29,6 +29,7 @@ public sealed record FieldActorPosition(short X, short Y, short Z, short Triangl
 [JsonDerivedType(typeof(FieldMovementAnimationCommand), "movement-animation")]
 [JsonDerivedType(typeof(FieldActorProperty), "actor-property")]
 [JsonDerivedType(typeof(FieldWindowCommand), "window")]
+[JsonDerivedType(typeof(FieldMessageSpeedCommand), "message-speed")]
 [JsonDerivedType(typeof(FieldTimerCommand), "timer")]
 [JsonDerivedType(typeof(FieldDialogueCommand), "dialogue")]
 [JsonDerivedType(typeof(FieldTransitionCommand), "transition")]
@@ -87,6 +88,7 @@ public sealed record FieldActorMove(short X, short Y, bool Turn = true, bool Ani
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? TargetPartySlot { get; init; }
 }
+public sealed record FieldMessageSpeedCommand(byte NativeSpeed) : FieldCommand;
 public sealed record FieldTimerCommand(uint Seconds) : FieldCommand;
 public sealed record FieldDiscChangeCommand(byte Disc) : FieldCommand;
 public sealed record FieldPartyRecovery(bool AllCharacters = false) : FieldCommand;

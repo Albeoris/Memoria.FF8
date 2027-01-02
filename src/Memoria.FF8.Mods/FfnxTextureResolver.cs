@@ -107,7 +107,7 @@ public sealed partial class FfnxTextureResolver(ModCatalogSnapshot catalog) : IT
                 {
                     diagnostics.Add(new("ffnx-unused-native-target", $"Texture '{file.RelativePath}' has no corresponding menu atlas in the selected original source and remains unused.", file.PackageId, file.RelativePath));
                 }
-                else if (source.Layouts.Contains("classic-ffnx", StringComparer.Ordinal) && source.Language is null or "en")
+                else if (source.Layouts.Contains("classic-ffnx", StringComparer.Ordinal))
                 {
                     usable.Add(file.PackageId);
                 }
@@ -118,6 +118,11 @@ public sealed partial class FfnxTextureResolver(ModCatalogSnapshot catalog) : IT
                 continue;
             }
             string target = nativeMenu ? "data/eng/" + file.RelativePath[..^extension.Length] : file.RelativePath[14..^extension.Length];
+            string[] roots = LanguageRoots(source.Language);
+            if (roots.Length == 3 && file.RelativePath.StartsWith(roots[0], StringComparison.OrdinalIgnoreCase))
+            {
+                target = file.RelativePath[roots[0].Length..^extension.Length];
+            }
             if (nativeSource is not null && UnusedMenuTarget(nativeSource, target, menuPalettes) is string unusedMenu)
             {
                 diagnostics.Add(new("ffnx-unused-native-target", $"Texture '{file.RelativePath}' remains unused. {unusedMenu}", file.PackageId, file.RelativePath));

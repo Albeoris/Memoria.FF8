@@ -25,13 +25,13 @@ public static class NativeBattleGilgameshModelResourcesReader
             staticModels.Add(ReadModel(selected, memory.Read(selected, lengths[index]).ToImmutableArray()));
         }
         ImmutableArray<byte> stream749 = files.Files.Single(file => file.FileId == 749).Bytes;
-        bool remastered = memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash;
+        NativeBattleGilgameshWorkspaceLayout workspace = files.Workspace;
         int[] offsets = [0, 6044, 12284, 18524, 24764];
         ImmutableArray<NativeBattleEffectOwnedModelResource>.Builder submodels = ImmutableArray.CreateBuilder<NativeBattleEffectOwnedModelResource>(offsets.Length);
         for (int index = 0; index < offsets.Length; index++)
         {
-            uint address = checked(0x2101AB8u + (uint)offsets[index]);
-            if (index == 0 && remastered)
+            uint address = checked(workspace.Stream749Address + (uint)offsets[index]);
+            if (index == 0 && workspace.Remastered)
             {
                 // This body's updated geometry follows the four other models in the enclosing file.
                 int geometryOffset = BinaryPrimitives.ReadInt32LittleEndian(stream749.AsSpan()[8..]);
@@ -44,7 +44,7 @@ public static class NativeBattleGilgameshModelResourcesReader
                 submodels.Add(ReadModel(address, stream749.Slice(offsets[index], index == 0 ? 6044 : 6240)));
             }
         }
-        NativeBattleGilgameshModelResources result = new(initializerTim, ReadModel(0x20DFAB8, files.Files.Single(file => file.FileId == 746).Bytes), ReadModel(0x20DFAB8, files.Files.Single(file => file.FileId == 751).Bytes), submodels.MoveToImmutable(), staticModels.MoveToImmutable());
+        NativeBattleGilgameshModelResources result = new(initializerTim, ReadModel(0x20DFAB8, files.Files.Single(file => file.FileId == 746).Bytes), ReadModel(workspace.Stream751Address, files.Files.Single(file => file.FileId == 751).Bytes), submodels.MoveToImmutable(), staticModels.MoveToImmutable());
         result.Validate();
         return result;
     }

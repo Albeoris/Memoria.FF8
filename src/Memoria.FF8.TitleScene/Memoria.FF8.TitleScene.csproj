@@ -10,6 +10,9 @@
     <EmbeddedResource Include="Shaders/TitleScene.vulkan.mgfxo" LogicalName="Memoria.FF8.TitleScene.TitleScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
     <EmbeddedResource Include="Shaders/MeteorScene.dx12.mgfxo" LogicalName="Memoria.FF8.TitleScene.MeteorScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D12'" />
     <EmbeddedResource Include="Shaders/MeteorScene.vulkan.mgfxo" LogicalName="Memoria.FF8.TitleScene.MeteorScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
+    <EmbeddedResource Include="Shaders/MistScene.dx12.mgfxo" LogicalName="Memoria.FF8.TitleScene.MistScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D12'" />
+    <EmbeddedResource Include="Shaders/MistScene.vulkan.mgfxo" LogicalName="Memoria.FF8.TitleScene.MistScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
+    <EmbeddedResource Include="Artwork/Crystal.png;Artwork/PrimaVista.png;Artwork/Alexandria.png" LogicalName="Memoria.FF8.TitleScene.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Artwork/SilverCrest.contours.json" LogicalName="Memoria.FF8.TitleScene.SilverCrest.contours.json" />
   </ItemGroup>
   <Target Name="ValidateGraphicsBackend" BeforeTargets="PrepareForBuild">

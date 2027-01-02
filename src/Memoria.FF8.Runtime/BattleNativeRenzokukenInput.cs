@@ -24,13 +24,17 @@ public sealed record BattleNativeRenzokukenInputStep(BattleNativeRenzokukenInput
 
 public static partial class NativeBattleRenzokukenRules
 {
-    internal static short ManualTriggerTiming(int distance)
+    internal static short ManualTriggerTiming(int distance, NativeGunbladeWindow? window = null)
     {
-        return checked((short)(distance + 5));
+        if (window is null)
+        {
+            return checked((short)(distance + 5));
+        }
+        return window.Contains(distance) ? checked((short)Math.Max(20, distance - window.Shift + 5)) : (short)1;
     }
 
     /// <summary>One4BA6C0 input callback; poseAdvanced is the original widgetBYTE33 clock edge.</summary>
-    public static BattleNativeRenzokukenInputStep AdvanceInput(BattleNativeRenzokukenTimeline timeline, BattleNativeRenzokukenInputState state, bool poseAdvanced, bool triggerPressed, bool automatic, NativeBattleUiRandomState? random)
+    public static BattleNativeRenzokukenInputStep AdvanceInput(BattleNativeRenzokukenTimeline timeline, BattleNativeRenzokukenInputState state, bool poseAdvanced, bool triggerPressed, bool automatic, NativeBattleUiRandomState? random, NativeGunbladeWindow? window = null)
     {
         if (timeline.InputThresholds.IsDefaultOrEmpty || state.ContactIndex > timeline.InputThresholds.Length || state.SubframeClock is < 0 or > 3 || state.Phase is not (0 or 1 or 2 or 3 or 4 or 6 or 8))
         {
@@ -64,7 +68,8 @@ public static partial class NativeBattleRenzokukenRules
         BattleNativeRenzokukenContact? contact = null;
         bool playTriggerSound = false;
         byte? vibrationPattern = null;
-        int threshold = timeline.InputThresholds[state.ContactIndex];
+        int originalThreshold = timeline.InputThresholds[state.ContactIndex];
+        int threshold = originalThreshold + (window?.Shift ?? 0);
         bool before = state.Phase == 4 && clock <= threshold;
         if (before)
         {
@@ -89,7 +94,7 @@ public static partial class NativeBattleRenzokukenRules
             {
                 if (!automatic && triggerPressed && state.TriggerTiming == 0)
                 {
-                    short timing = ManualTriggerTiming(distance);
+                    short timing = ManualTriggerTiming(clock - originalThreshold, window);
                     bool accepted = NativeGunbladeAttack.TriggerSucceeded(timing);
                     state = state with { TriggerTiming = accepted ? timing : (short)1 };
                     playTriggerSound = accepted;

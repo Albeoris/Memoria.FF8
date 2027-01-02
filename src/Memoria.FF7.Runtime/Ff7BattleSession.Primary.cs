@@ -20,9 +20,56 @@ public sealed partial class Ff7BattleSession
         return action with { ElectromagStarted = true, PrimaryCallbacksRunning = true };
     }
 
+    private Ff7BattlePrimaryContext? primaryContext;
+
     private Ff7BattlePrimaryContext PrimaryContext()
     {
-        return new(SecondaryActorPoint, slot => new(0, (short)VisualPlacement(slot).Yaw, 0), CollisionRadius, random.NextCrt, slot => animations!.BoneCount(ActorModel(slot)), JointPoint, (slot, selector) => animations!.JointSelector(ActorModel(slot), selector), PrimaryWeaponPoint, LiveActorModelOutput, slot => (short)VisualPlacement(slot).Position.Z, slot => (short)HomePlacement(slot).Position.Z) { ActorDeathResources = animations?.ActorResources?.Death };
+        if (primaryContext is not null)
+        {
+            return primaryContext;
+        }
+        ushort modelMask = 0;
+        foreach (Ff7BattleActorModelState model in state.ActorModels)
+        {
+            modelMask |= (ushort)(1 << model.Slot);
+        }
+        return primaryContext = new(SecondaryActorPoint, slot => new(0, (short)VisualPlacement(slot).Yaw, 0), CollisionRadius, random.NextCrt, slot => animations!.BoneCount(ActorModel(slot)), JointPoint, (slot, selector) => animations!.JointSelector(ActorModel(slot), selector), PrimaryWeaponPoint, LiveActorModelOutput, slot => (short)VisualPlacement(slot).Position.Z, slot => (short)HomePlacement(slot).Position.Z)
+        {
+            ModelMask = modelMask,
+            QuakeEmissionTables = animations?.ActorResources?.QuakeEmissions is { } emissions ? () => emissions.Value : null,
+            ShadowFlareTables = animations?.ActorResources?.ShadowFlareTables is { } shadowflare ? () => shadowflare.Value : null,
+            BetaField = animations?.ActorResources?.BetaField is { } beta ? () => beta.Value : null,
+            Ice3Tables = animations?.ActorResources?.Ice3Tables is { } ice ? () => ice.Value : null,
+            ActorDeathResources = animations?.ActorResources?.Death,
+            Hitmarks = animations?.Hitmarks,
+            TargetMaskCenter = TargetMaskCenter,
+            BaseCollisionRadius = slot => animations!.CollisionRadius(ActorModel(slot)),
+            ActorScale = slot => GetActorScale(slot),
+            ShadowScale = slot => animations!.ShadowScale(ActorModel(slot)),
+            ShadowParameters = slot => animations!.ShadowParameters(ActorModel(slot)),
+            EffectPose = ReadEffectPose,
+            TentacleGround = animations?.ActorResources?.TentacleGround is { } ground ? () => ground.Value : null,
+            IfritFlight = animations?.ActorResources?.IfritFlight is { } flight ? () => flight.Value : null,
+            RamuhRock = animations?.ActorResources?.RamuhRock is { } rock ? () => rock.Value : null,
+            HadesField = animations?.ActorResources?.HadesField is { } hades ? () => hades.Value : null,
+            TypoonLayout = animations?.ActorResources?.TypoonLayout is { } typoon ? () => typoon.Value : null,
+            NeoBahamutRim = animations?.ActorResources?.NeoBahamutRim is { } rim ? () => rim.Value : null,
+            FinalDissolveFlashes = animations?.ActorResources?.FinalDissolveFlashes is { } flashes ? () => flashes.Value : null,
+            ActorRoot = slot => VisualPlacement(slot).Position,
+            ActorHomeYaw = slot => (short)HomePlacement(slot).Yaw,
+            BonePosition = BonePosition,
+            JointRotation = CurrentJointRotation,
+            WeaponRotation = CurrentLimitWeaponRotation,
+            SummonPoint = ActiveSummonPoint,
+            SummonJoint = ActiveSummonJoint,
+            KnightPoint = ActiveKnightPoint,
+            KnightPose = ActiveKnightPose,
+            SummonRoot = () => state.Action?.Summon?.Model?.Position.ToVector() ?? throw new InvalidOperationException("FFVII summon root requires a live model."),
+            CurrentCamera = () => RenderCameraOutput,
+            SuperNovaProjection = ReadSuperNovaProjection,
+            PointPan = SoundPointPan,
+            ScriptCamera = () => CameraOutput
+        };
     }
 
     private System.Numerics.Vector3 PrimaryWeaponPoint(int slot, System.Numerics.Vector3 point)
@@ -113,8 +160,20 @@ public sealed partial class Ff7BattleSession
             return;
         }
         AdvanceActorFades();
+        if (state.Action is { Applied: true, Command.GuestAttack: false, Summon: { Completed: false, Camera: null, Age: >= 15 } summon } summoning)
+        {
+            if (summon.NativeModel is null)
+            {
+                PrepareChocoMog(summoning, summon);
+            }
+            else
+            {
+                PrepareModelSummon(summoning, summon);
+            }
+        }
         Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.Advance(EnsurePrimaryEffects(), PrimaryContext());
-        state = state with { PrimaryEffects = primary, StageFade = primary.StageFade, SearchScopeScaleCounter = primary.SearchScopeCounter, SilkDirection = primary.SilkLines.Direction };
+        jointModel = null;
+        state = state with { PrimaryEffects = primary, StageFade = primary.ResolveStageFade(state.StageFade), SearchScopeScaleCounter = primary.SearchScopeCounter, SilkDirection = primary.SilkLines.Direction };
         foreach (Ff7BattleActorModelWrite write in primary.ActorWrites)
         {
             ApplyActorModelWrite(write);
@@ -129,7 +188,7 @@ public sealed partial class Ff7BattleSession
         }
         foreach (Ff7BattlePrimaryHitmark hitmark in primary.Hitmarks)
         {
-            StartHitmark(hitmark.Target, hitmark.Style);
+            StartHitmark(hitmark.Target, hitmark.Style, hitmark.Scale);
         }
         foreach (ushort sound in primary.SoundIds)
         {
@@ -141,6 +200,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Ff7BattleActionState before = action;
+        action = ApplyLimitMovement(action, primary);
         if (action.Fire is { Completed: false } fire)
         {
             action = action with { Fire = Ff7BattlePrimaryEffects.ProjectFire(primary, fire) };
@@ -196,7 +256,11 @@ public sealed partial class Ff7BattleSession
             action = AdvanceSummonPresentation(action);
         }
         EffectCallbackSounds(before, action);
-        action = PublishTargetReactions(action, primary.TargetReactions.Select(reaction => reaction.Target));
+        for (int index = 0; index < primary.TargetReactions.Count; index++)
+        {
+            Ff7BattlePrimaryReactionReceipt reaction = primary.TargetReactions[index];
+            action = PublishTargetReaction(action, reaction.Target, reaction.Row, reaction.AttackId);
+        }
         state = state with { Action = action };
         action = action with { PrimaryCallbacksRunning = primary.HasOwner(0) };
         FinishActionPresentation(action);
@@ -205,25 +269,25 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleActionState StartPrimaryCure(Ff7BattleActionState action, Ff7BattleCureKind kind)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleCure(EnsurePrimaryEffects(), action.Command.TargetMask, kind) };
-        return action with { Cure = Ff7BattleCureEffect.Start(action.Command.TargetMask, kind) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Cure = Ff7BattleCureEffect.CreateState(action.Command.TargetMask, kind), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryFire(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleFire(EnsurePrimaryEffects(), action.Command.TargetMask) };
-        return action with { Fire = Ff7BattleFireEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Fire = Ff7BattleFireEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryIce(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleIce(EnsurePrimaryEffects(), action.Command.TargetMask) };
-        return action with { Ice = Ff7BattleIceEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Ice = new(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryBolt(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleBolt(EnsurePrimaryEffects(), action.Command.TargetMask) };
-        return action with { Bolt = Ff7BattleBoltEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Bolt = new(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryCrossSlash(Ff7BattleActionState action)
@@ -235,13 +299,13 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleActionState StartPrimaryBraver(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleBraver(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { Braver = Ff7BattleBraverEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Braver = Ff7BattleBraverEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryBeatRush(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleBeatRush(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { BeatRushEffect = Ff7BattleBeatRushEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { BeatRushEffect = Ff7BattleBeatRushEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryMindblow(Ff7BattleActionState action)
@@ -253,31 +317,31 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleActionState StartPrimaryBigShot(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleBigShot(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask, state.BigShotChargeRotation, state.BigShotCounterRotation) };
-        return action with { BigShot = Ff7BattleBigShotEffect.Start(action.Command.TargetMask, state.BigShotChargeRotation, state.BigShotCounterRotation) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { BigShot = Ff7BattleBigShotEffect.CreateState(action.Command.TargetMask, state.BigShotChargeRotation, state.BigShotCounterRotation), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimarySmokeShot(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleSmokeShot(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { SmokeShot = Ff7BattleSmokeShotEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { SmokeShot = Ff7BattleSmokeShotEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimarySmog(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleSmog(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { Smog = Ff7BattleSmogEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Smog = Ff7BattleSmogEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryRocket(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleRocket(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { Rockets = Ff7BattleRocketEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Rockets = Ff7BattleRocketEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryDestroyed(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleDestroyed(EnsurePrimaryEffects(), action.Command.TargetMask) };
-        return action with { Destroyed = Ff7BattleDestroyedEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Destroyed = new(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimarySilk(Ff7BattleActionState action)
@@ -318,7 +382,40 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (primary.Slots is not { Count: Ff7BattlePrimaryEffects.Capacity } || primary.Draws is null || primary.SoundIds is null || primary.SoundReleases is null || primary.SoundReleases.Any(release => release is null || release.QueueBank is < 0 or > 15) || primary.Hitmarks is null || primary.TargetReactions is null || primary.Bubbles?.Particles is not { Count: 200 } || primary.Bubbles.Particles.Any(particle => particle is { Age: < 0 or > 24 }) || primary.WaveGlobals is null || primary.EnergyBallGlobals is null || primary.WaveSparks is null || primary.PositionedSounds is null || primary.WaveSparks.Count > Ff7BattleSecondaryEffects.Capacity || primary.PositionedSounds.Any(cue => cue is null || cue.Actor != -1 && snapshot.Actors.All(actor => actor.Actor.Slot != cue.Actor) || (!cue.RawPan && cue.FallbackPan > 127 || cue.RawPan && cue.Actor != -1) || cue.Channel is < 1 or > 5) || primary.Tick < -1 || primary.Slots.Any(callback => callback is { Age: < 0 } || callback is { Owner: < -1 }) || primary.Draws.Any(draw => draw is null || draw.Slot is < 0 or >= Ff7BattlePrimaryEffects.Capacity) || primary.SilkLines?.Slots is not { Count: 200 } || primary.SilkLines.Direction is not (-1 or 1) || primary.SilkLines.Slots.Any(line => line is { Age: < 0 or > 9 }))
+        if (primary.Slots is not { Count: Ff7BattlePrimaryEffects.Capacity } || primary.Tick < -1 ||
+            primary.Slots.Any(callback => callback is { Age: < 0 } or { Owner: < -1 }) ||
+            primary.Draws is null || primary.Draws.Any(draw => draw is null || draw.Slot is < 0 or >= Ff7BattlePrimaryEffects.Capacity))
+        {
+            throw new InvalidDataException("FFVII primary presentation has invalid native slots or draw receipts.");
+        }
+        if (primary.Aero is { } aero && (aero.Controllers is < 1 or > 9 || aero.Segments is not { Count: <= 200 } || aero.Segments.Any(row => row.Remaining is < 0 or > 8 || row.Phase > 1)))
+        {
+            throw new InvalidDataException("FFVII Aero3 has invalid ribbon slots or controller count.");
+        }
+        if (primary.StoneStare is { } stone && (stone.Velocities.IsDefault || stone.Velocities.Length != 128 || stone.ShatterAge is < 0 or > 150) ||
+            primary.BadMouth is { } mouth && (mouth.Parts.IsDefault || mouth.Parts.Length != 128))
+        {
+            throw new InvalidDataException("FFVII battle fracture lost its shared trajectory.");
+        }
+        foreach (Ff7BattlePrimaryDraw draw in primary.Draws)
+        {
+            if (draw is Ff7BattlePrimaryStoneStareFractureDraw shards && (shards.Step is < 0 or >= 150 || shards.Velocities.IsDefault || shards.Velocities.Length != 128) ||
+                draw is Ff7BattlePrimaryBadMouthDraw { Resource: 8 } debris && (debris.Parts.IsDefault || debris.Parts.Length != 128))
+            {
+                throw new InvalidDataException("FFVII battle fracture has an incomplete draw packet.");
+            }
+        }
+        if (primary.SoundIds is null || primary.SoundReleases is null || primary.SoundReleases.Any(release => release is null || release.QueueBank is < 0 or > 15) ||
+            primary.PositionedSounds is null || primary.PositionedSounds.Any(cue => cue is null || cue.Channel is < 1 or > 5 ||
+                (cue.RawPan ? cue.Actor != -1 : cue.FallbackPan > 127) || cue.Actor != -1 && snapshot.Actors.All(actor => actor.Actor.Slot != cue.Actor)))
+        {
+            throw new InvalidDataException("FFVII primary presentation has an invalid sound owner, pan or channel.");
+        }
+        if (primary.Hitmarks is null || primary.Hitmarks.Any(hit => hit is null || hit.Scale is <= 0 or > short.MaxValue) || primary.TargetReactions is null ||
+            primary.WaveGlobals is null || primary.EnergyBallGlobals is null || primary.WaveSparks is not { Count: <= Ff7BattleSecondaryEffects.Capacity } ||
+            primary.Bubbles?.Particles is not { Count: 200 } || primary.Bubbles.Particles.Any(particle => particle is { Age: < 0 or > 24 }) ||
+            primary.SilkLines is not { Slots.Count: 200, Direction: -1 or 1 } || primary.SilkLines.Slots.Any(line => line is { Age: < 0 or > 9 }) ||
+            primary.Sandgun is not { Segments.Count: <= 500, Direction: -1 or 1 } || primary.Sandgun.Segments.Any(segment => segment.Remaining is < 0 or > 8))
         {
             throw new InvalidDataException("FFVII primary presentation has invalid native slots or callback state.");
         }
@@ -329,10 +426,16 @@ public sealed partial class Ff7BattleSession
                 throw new InvalidDataException("FFVII Electromag has invalid native source, target or age state.");
             }
         }
-        if (primary.Slots.OfType<Ff7BattlePrimaryResourceProjectile>().Any(projectile => projectile.Owner != 0 || projectile.Age > Ff7BattlePrimaryEffects.ResourceProjectileMaximumAge + 1 || projectile.Source is null || projectile.Target is null))
+        ValidateProjectilePresentation(primary);
+        foreach (Ff7BattlePrimaryIndexedReaction series in primary.Slots.OfType<Ff7BattlePrimaryIndexedReaction>())
         {
-            throw new InvalidDataException("A saved FFVII resource projectile requires its action owner, anchors and presentation age.");
+            series.Validate();
+            if (snapshot.Action is not { Applied: true } action || series.Targets.Any(target => (action.Command.TargetMask & 1 << target) == 0))
+            {
+                throw new InvalidDataException("An indexed impact requires an active attack on its targets.");
+            }
         }
+        ValidateSecondaryReceipts(primary);
         ValidateTailLaserPrimary(primary, snapshot);
     }
 }

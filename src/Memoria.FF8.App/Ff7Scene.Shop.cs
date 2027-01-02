@@ -28,18 +28,7 @@ internal sealed partial class Ff7Scene
         DisposeShopMenu();
         shopRequest = state.RequestId;
         shopMenu = new(() => Ff7ShopMenuProjection.Create(Session!, PlayerMenuLocation(Session!, shopMenu!)), ApplyShopAction);
-        shopMenu.Register(new()
-        {
-            Id = "shop",
-            Title = "Shop",
-            Help = "Select a command.",
-            Entries = _ =>
-            [
-                new("buy", "Buy", "Choose an item to purchase.", "shop-buy"),
-                new("sell", "Sell", "Choose an item to sell.", "shop-sell"),
-                new("exit", "Exit", "Return to the game.", Action: new("ff7-shop-exit"))
-            ]
-        });
+        shopMenu.RegisterFf7Shop();
         shopMenu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
         shopMenu.ConnectPreferences(() => PresentationPreferences);
         ConnectMenuLanguage(shopMenu);
@@ -68,7 +57,8 @@ internal sealed partial class Ff7Scene
         Ff7ShopTransactionReceipt receipt = session.ApplyShopTransaction(Ff7ShopMenuProjection.Transaction(state, action));
         if (!receipt.Applied)
         {
-            shopMenu!.PresentActionRejection(receipt.Refusal ?? shopMenu!.SystemText("shop.purchase.refused", "The shop cannot accept this transaction."));
+            MenuController menu = shopMenu!;
+            menu.PresentActionRejection(menu.SystemText("ff7.shop.unavailable", "Check the quantity, available stock and gil."));
         }
     }
 
@@ -81,7 +71,7 @@ internal sealed partial class Ff7Scene
         }
         int nativeSound = sound switch
         {
-            MenuSound.Confirm => 1,
+            MenuSound.Move or MenuSound.Confirm => 1,
             MenuSound.Cancel when shopMenu!.ScreenId != "shop" => 4,
             MenuSound.Error => 3,
             _ => 0
@@ -147,7 +137,7 @@ internal sealed partial class Ff7Scene
         shopMenu.PrepareViewport(bounds.Width, bounds.Height);
         UiView view = shopMenu.BuildView();
         view.Resize(bounds.Width, bounds.Height);
-        view.Draw(dialogueCanvas!, SharedTheme());
+        view.Draw(dialogueCanvas!, Ff7MenuTheme());
         if (state.DisplayedAlpha != 0)
         {
             batch.Draw(pixel, bounds, Color.Black * (state.DisplayedAlpha / 255f));

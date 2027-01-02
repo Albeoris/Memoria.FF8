@@ -70,7 +70,8 @@ public enum NativeGameplaySetting
     UsePreMitigationReturnDamage,
     UsePoisonElementalAffinity,
     ConsumeReflectOnBounce,
-    UseSummonItemPowerForGuardianRecovery
+    UseSummonItemPowerForGuardianRecovery,
+    DuelChordWindowPolls
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -361,6 +362,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.GuaranteedMugCharacter => tuning with { GuaranteedMugCharacter = Integer(value) },
             NativeGameplaySetting.DuelTimerWeapon => tuning with { DuelTimerWeapon = Integer(value) },
             NativeGameplaySetting.DuelTimerRawBonus => tuning with { DuelTimerRawBonus = Integer(value) },
+            NativeGameplaySetting.DuelChordWindowPolls => tuning with { DuelChordWindowPolls = Integer(value) },
             NativeGameplaySetting.DuelManualLearnedMask => tuning with { DuelManualLearnedMask = checked((ushort)Integer(value)) },
             NativeGameplaySetting.HonorDuelFinisherFlag => tuning with { HonorDuelFinisherFlag = Boolean(value) },
             NativeGameplaySetting.DisablePauseDuringDuel => tuning with { DisablePauseDuringDuel = Boolean(value) },

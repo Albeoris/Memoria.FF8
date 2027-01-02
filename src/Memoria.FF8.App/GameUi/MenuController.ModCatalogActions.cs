@@ -156,7 +156,7 @@ public sealed partial class MenuController
             }
             if (AssociatedMod(entry) is { } local)
             {
-                if (local.CanToggle && modService?.GetPackageLockReason(local.Package.Id) is null)
+                if (CanToggleInstalled(local))
                 {
                     string label = local.Package.RequestedEnabled ? CatalogWorkspaceText("disable", "Disable") : CatalogWorkspaceText("enable", "Enable");
                     return Mutation("library-toggle", label, () => ExecuteModAction(new("mod-toggle", local.Package.Id)));
@@ -452,6 +452,11 @@ public sealed partial class MenuController
             {
                 SetSystemMessage(() => index.Exception?.GetBaseException().Message ?? CatalogWorkspaceText("nothing-to-compare", "No previewable changes in this package."));
             }
+        }
+        else if (job is { CanInstall: true })
+        {
+            CancelPendingCatalogComparison();
+            SetSystemMessage(() => CatalogWorkspaceText("nothing-to-compare", "No previewable changes in this package."));
         }
         else if (job is { Error: not null } or { CanOpenDownloadPage: true } or { IsHistory: true })
         {

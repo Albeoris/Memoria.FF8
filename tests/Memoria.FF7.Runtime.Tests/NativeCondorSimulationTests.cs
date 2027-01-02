@@ -20,15 +20,18 @@ internal static class NativeCondorSimulationTests
             runtime.Advance(0x40, 0x40);
         }
         Check(runtime.Phase == Ff7CondorPhase.Deployment && runtime.Capture().Tick == 126, "Introduction timing or a prepaid start press skipped the native deployment boundary.");
-        Check(Ff7CondorAutoPlay.ChooseInput(runtime) == 0x40, "Autoplay did not select the native deployment input.");
+        Check(Ff7CondorAutoPlay.ChooseInput(runtime) == 0, "Autoplay did not release a held deployment key.");
         runtime.Advance(0x40, 0);
         Check(runtime.Phase == Ff7CondorPhase.Deployment, "Held input was incorrectly converted into a new native press.");
+        runtime.Advance(0, 0);
+        Check(Ff7CondorAutoPlay.ChooseInput(runtime) == 0x40, "Autoplay did not select the native deployment input after release.");
         runtime.Advance(0x40, 0x40);
         Check(runtime.Phase == Ff7CondorPhase.StartConfirmation && runtime.Frame.MenuSelection == 16, "The native start-menu input did not preserve its default selection.");
         Check(Ff7CondorAutoPlay.ChooseInput(runtime) == 0x1000, "Autoplay did not move to the native confirmation row.");
-        Ff7CondorRuntime unsupportedCancel = new(resources, request, 6, 12345, 7, runtime.Capture());
-        Expect<NotSupportedException>(() => unsupportedCancel.Advance(0x20, 0x20));
-        Check(runtime.Phase == Ff7CondorPhase.StartConfirmation, "Checking an unsupported cancel branch changed the original native start selection.");
+        Ff7CondorRuntime cancel = new(resources, request, 6, 12345, 7, runtime.Capture());
+        cancel.Advance(0x20, 0x20);
+        Check(cancel.Phase == Ff7CondorPhase.Deployment, "The default negative answer did not resume deployment.");
+        Check(runtime.Phase == Ff7CondorPhase.StartConfirmation, "Checking a cancel branch changed the original native start selection.");
         runtime.Advance(0x1000, 0x1000);
         Check(Ff7CondorAutoPlay.ChooseInput(runtime) == 0x20, "Autoplay did not confirm the native start selection.");
         runtime.Advance(0x20, 0x20);
@@ -54,7 +57,8 @@ internal static class NativeCondorSimulationTests
         CheckOutcome(resources, request, checkpoint);
         CheckPreviousFrame(resources, request, checkpoint);
         CheckGeometryAndUnit(resources);
-        Expect<NotSupportedException>(() => new Ff7CondorRuntime(resources, request, 5, 0, 1));
+        CheckFieldOrders(resources, request, checkpoint);
+        Expect<NotSupportedException>(() => new Ff7CondorRuntime(resources, request, 7, 0, 1));
         Expect<NotSupportedException>(() => new Ff7CondorRuntime(resources, request with { Command = new FieldMinigameCommand(new(356, 0, 0, 0, 0), 2) }, 6, 0, 1));
         Expect<InvalidDataException>(() => new Ff7CondorRuntime(resources, request, 6, 0, 1, checkpoint with { Request = request with { Id = 2 } }));
         Expect<InvalidDataException>(() => new Ff7CondorRuntime(resources, request, 6, 0, 1, checkpoint with { Tick = -1 }));
@@ -63,6 +67,29 @@ internal static class NativeCondorSimulationTests
         Expect<InvalidDataException>(() => new Ff7CondorRuntime(resources, request, 6, 0, 1, checkpoint with { Phase = Ff7CondorPhase.Overrun }));
         Expect<InvalidDataException>(() => new Ff7CondorRuntime(resources, request, 6, 0, 1, checkpoint with { ClockFrames = 3600 }));
         Console.WriteLine("Condor native input phases, cold state, fixed-point unit timing and delayed outcome acknowledgement remain explicit.");
+    }
+
+    private static void CheckFieldOrders(Ff7CondorResources resources, FieldHostRequest request, Ff7CondorSnapshot checkpoint)
+    {
+        for (int attack = 0; attack < Ff7CondorResources.AttackCount; attack++)
+        {
+            Ff7CondorRuntime game = new(resources, request, attack, 500, 7, checkpoint with { Attack = attack });
+            game.Advance(0x800, 0x800);
+            uint beforePause = game.Capture().SpawnClock;
+            game.Advance(0x4000, 0x4000);
+            Check(game.Frame.Menu == Ff7CondorMenu.Pause && game.Capture().SpawnClock == beforePause, "Panning during pause released the spawn clock.");
+            game.Advance(0x800, 0x800);
+            game.Advance(2, 2);
+            Check(game.Frame.Speed == 3 && game.Frame.Attack == attack && game.Capture().SpawnClock == beforePause + 5, "Combat input paused or skipped the active wave.");
+        }
+        Ff7CondorRuntime broke = new(resources, request, 6, 399, 7, checkpoint with { Funds = 399 });
+        broke.Advance(0, 0);
+        Check(broke.Phase == Ff7CondorPhase.Overrun && broke.Frame.Enemies.Count == 0, "The empty garrison did not trigger the shortage outcome below 400 gil.");
+        Ff7CondorUnitState old = new(20, 18, 288, 400, 0, 0, 0, 0, 0, 0, 0, 0, 56, 56, -1, 0, 0);
+        Ff7CondorRuntime resumed = new(resources, request, 6, 0, 1, checkpoint with { Enemies = [old], NextEnemy = 1 });
+        Check(resumed.Frame.Enemies[0].Hp == 230 && resumed.Frame.Enemies[0].WaveIndex == 0, "An old enemy-only snapshot did not recover its unit metadata.");
+        Expect<InvalidDataException>(() => new Ff7CondorRuntime(resources, request, 6, 0, 1, checkpoint with { Menu = Ff7CondorMenu.Commands, SelectedSlot = 3 }));
+        Expect<InvalidDataException>(() => new Ff7CondorRuntime(resources, request, 6, 0, 1, checkpoint with { Enemies = [old with { Hp = 231, MaxHp = 230 }], NextEnemy = 1 }));
     }
 
     private static void CheckOutcome(Ff7CondorResources resources, FieldHostRequest request, Ff7CondorSnapshot checkpoint)
@@ -113,7 +140,10 @@ internal static class NativeCondorSimulationTests
         var terrain = resources.TerrainCells.Select(cell => Ff7CondorGeometry.ReadCell(cell.Span)).ToArray();
         Ff7CondorUnitState unit = Ff7CondorUnit.Spawn(resources, terrain, new(18, 18, 2, 0, 0, 0), 20, 7);
         Check(unit.Timer == 77 && unit.Interval == 56, "Native slot-dependent initial unit timer changed.");
-        Ff7CondorUnitState next = Ff7CondorUnit.Advance(resources, terrain, unit);
+        Ff7CondorSnapshot source = new(new(1, 11, 5, 0x1291, new FieldMinigameCommand(new(356, 9, 114, 17, 128), 3)), 6, 1000, 7, 0, Ff7CondorPhase.Combat, [unit], 1, 0, 0, 0, 2, 128, 24, 432, 328, 0, 0, 0, 0);
+        Ff7CondorRuntime game = new(resources, source.Request, 6, 1000, 7, source);
+        game.Advance(0, 0);
+        Ff7CondorUnitState next = game.Frame.Enemies.Single();
         Check(next.Timer == 75 && next.X == unit.X && next.Y == unit.Y && unit.Timer == 77, "Native timer decrement moved early or mutated retained unit state.");
         Expect<InvalidDataException>(() => Ff7CondorGeometry.Contains(new byte[1], 0, 0));
     }
@@ -132,6 +162,7 @@ internal static class NativeCondorSimulationTests
         data[35] = 2;
         data[36] = 0xFF;
         new byte[] { 18, 18, 2, 0, 0xFF, 0xFF, 0, 0, 0xFF }.CopyTo(data, 56);
+        data[80 + 18 * 32 + 2] = 230;
         data[80 + 18 * 32 + 6] = 7;
         data[80 + 18 * 32 + 0x0C] = 56;
         return data;

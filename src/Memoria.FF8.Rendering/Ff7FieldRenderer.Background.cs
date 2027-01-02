@@ -14,6 +14,7 @@ public sealed partial class Ff7FieldRenderer
     private readonly List<(PcFieldTile Tile, BackgroundAtlasRegion Region)> visibleOpaque = [];
     private readonly List<(PcFieldTile Tile, BackgroundAtlasRegion Region)> visibleBlended = [];
     private FieldBackgroundAtlas? backgroundAtlas;
+    private ExternalFieldPages? externalPages;
     private bool backgroundVisibilityValid;
     private long paletteVersion;
     private IReadOnlyList<ushort[]>? paletteRows;
@@ -25,6 +26,10 @@ public sealed partial class Ff7FieldRenderer
             // Stable partition of file order. Atlas placement and submissions share this order.
             backgroundTiles = field.Background.Layers.SelectMany(layer => layer).OrderBy(tile => tile.UsesFxPage).ToArray();
             backgroundAtlas = new(field.Background, field.Palettes, backgroundTiles);
+            if (field.ExternalTextures is { } textures)
+            {
+                externalPages = new(field.Background, field.Palettes, textures);
+            }
             foreach (PcFieldTile tile in backgroundTiles)
             {
                 if (tile.Layer != 0 && tile.State != 0)
@@ -64,6 +69,7 @@ public sealed partial class Ff7FieldRenderer
         if (!samePalette)
         {
             backgroundAtlas!.UpdatePalettes(liveRows);
+            visibilityChanged |= externalPages?.InvalidatePalettes(liveRows) == true;
         }
 
         if (visibilityChanged)
@@ -72,7 +78,8 @@ public sealed partial class Ff7FieldRenderer
             visibleBlended.Clear();
             foreach (PcFieldTile tile in visibleTiles)
             {
-                (tile.UsesFxPage ? visibleBlended : visibleOpaque).Add((tile, backgroundAtlas!.Admit(tile, liveRows)));
+                BackgroundAtlasRegion region = externalPages?.Select(tile, liveRows) ?? backgroundAtlas!.Admit(tile, liveRows);
+                (tile.UsesFxPage ? visibleBlended : visibleOpaque).Add((tile, region));
             }
         }
         backgroundAtlas!.Publish();

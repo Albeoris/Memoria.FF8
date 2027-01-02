@@ -39,6 +39,28 @@ public sealed class BattleDrawModsTests : IDisposable
         Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.Code == "Memoria.InvalidBattleDrawRules" && diagnostic.PackageId == PackageId && diagnostic.RelativePath == BattleDrawMods.PayloadPath);
     }
 
+    [Fact]
+    public void ZeroMaskCanOptOutOfRandomConsumptionAndInvalidRefreshKeepsTheSelectedRule()
+    {
+        string package = Path.Combine(root, "Mods", "Memoria", "Draw Example");
+        string path = Path.Combine(package, BattleDrawMods.PayloadPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"draw-example","name":"Draw Example","package":"Memoria","description":{"en":"Modify Draw Cast."}}""");
+        File.WriteAllText(path, """{"schemaVersion":1,"cast":{"randomMask":0,"randomBias":127,"divisor":160,"consumeRandom":false}}""");
+        using ModRuntime runtime = new(root, watch: false);
+        Assert.True(runtime.PreparePending(force: true), string.Join(Environment.NewLine, runtime.Diagnostics));
+        Assert.True(runtime.CommitPending());
+        ModCatalogSnapshot committed = runtime.Catalog;
+        Assert.True(BattleDrawMods.TryPrepare(committed, out BattleDrawMods enabled, out _));
+        Assert.Equal(new BattleDrawCastRule(0, 127, 160) { ConsumeRandom = false }, enabled.Policy!.Cast);
+
+        File.WriteAllText(path, """{"schemaVersion":1,"cast":{"randomMask":1,"randomBias":127,"divisor":160,"consumeRandom":false}}""");
+        runtime.RequestRefresh();
+        Assert.False(runtime.PreparePending(force: true));
+        Assert.Same(committed, runtime.Catalog);
+        Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.Code == "Memoria.InvalidBattleDrawRules" && diagnostic.PackageId == PackageId && diagnostic.RelativePath == BattleDrawMods.PayloadPath);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(root))

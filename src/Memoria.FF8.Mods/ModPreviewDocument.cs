@@ -17,6 +17,7 @@ public sealed record ModPreviewEntry(string Id, string Category, string Group, s
     public string? Folder { get; init; }
     public string? SourcePath { get; init; }
     internal string? TextureMember { get; init; }
+    internal string? VariantTarget { get; init; }
     public bool IsMedia => Category == "Audio" || Category == "Video" && Group != "Camera tracks";
 }
 public sealed record ModPreviewSide(string Text, PixelImage? Image = null)
@@ -48,11 +49,13 @@ public sealed record ModPreviewResourcesProfile(string GameDirectory, string? Mo
     public Func<FieldAssets, FieldAssets, IReadOnlyList<FieldScenePatch>, Func<int, FieldAssets>, CancellationToken, ModPreviewComparison>? CompareFieldScene { get; init; }
     public string? Ff7GameDirectory { get; init; }
     public string? Ff7ResourceLanguage { get; init; }
+    public string? Ff9ResourceLanguage { get; init; }
     public Func<FieldAssets, int, int?>? ResolveFieldActorModel { get; init; }
 }
 
 public sealed record ModPreviewMediaInput(string Name, string? Path, Func<byte[]>? Read = null)
 {
+    public ModPreviewMediaInput? ExternalAudio { get; init; }
     public Action<Stream>? CopyTo { get; init; }
     public ModFileSegment? Segment { get; init; }
     public string? InstrumentBank { get; init; }
@@ -66,7 +69,7 @@ public sealed class ModPreviewMediaSources : IDisposable
 {
     private IResourceSource? source;
 
-    internal ModPreviewMediaSources(IResourceSource source, ModPreviewMediaInput? before, ModPreviewMediaInput after, bool video)
+    internal ModPreviewMediaSources(IResourceSource? source, ModPreviewMediaInput? before, ModPreviewMediaInput after, bool video)
     {
         this.source = source;
         Before = before;
@@ -85,7 +88,7 @@ public sealed class ModPreviewMediaSources : IDisposable
 }
 
 /// <summary>Browse a single checked package. The selected installation supplies the unmodified resources.</summary>
-public sealed class ModPreviewDocument : IDisposable
+public sealed partial class ModPreviewDocument : IDisposable
 {
     private const long MaximumSampleBytes = 64 * 1024 * 1024;
     private readonly ModCatalogSnapshot catalog;
@@ -97,7 +100,7 @@ public sealed class ModPreviewDocument : IDisposable
     private const string FieldScenePrefix = "scene:field/";
     private const string BattleStagePrefix = "scene:battle/";
 
-    private ModPreviewDocument(ModPackage package, List<ModFile> files, JunctionManifestMetadata? junction, ModCatalogSnapshot? preferences)
+    private ModPreviewDocument(ModPackage package, List<ModFile> files, JunctionManifestMetadata? junction, ModCatalogSnapshot? preferences, IReadOnlyList<JunctionReplacement>? ff7Replacements)
     {
         Name = package.Name;
         package = package with
@@ -110,13 +113,39 @@ public sealed class ModPreviewDocument : IDisposable
             StatusPreferences = preferences?.StatusPreferences ?? System.Collections.Immutable.ImmutableDictionary<string, int>.Empty,
             Hardcore = preferences?.Hardcore == true
         };
-        this.files = files.ToDictionary(file => file.RelativePath, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, ModFile> previewFiles = new(StringComparer.OrdinalIgnoreCase);
+        this.files = previewFiles;
         this.junction = junction;
         localization = new(() => LocalizationProjectIO.ReadForAuthoring(package.ResourceRoot));
         List<ModPreviewEntry> entries = [];
         HashSet<int> battleStages = [];
-        foreach (ModFile file in files)
+        for (int index = 0; index < files.Count; index++)
         {
+            ModFile file = files[index];
+            if (ff7Replacements is not null)
+            {
+                ModPreviewEntry entry = DescribeFf7Replacement(ff7Replacements[index], previewFiles);
+                previewFiles.Add(entry.Id, file);
+                entries.Add(entry);
+                continue;
+            }
+            previewFiles.Add(file.RelativePath, file);
+            if (file.Format == ModFormat.MemoriaIX)
+            {
+                if (IsFf9Voice(file))
+                {
+                    entries.Add(new(file.RelativePath, "Audio", "Voices", file.RelativePath[Ff9VoiceRoot.Length..]));
+                }
+                else if (Ff9ModMount.IsMovie(file.RelativePath))
+                {
+                    entries.Add(new(file.RelativePath, "Video", "Movies", Path.GetFileName(file.RelativePath)));
+                }
+                else if (!file.RelativePath.EndsWith(".tpsheet", StringComparison.OrdinalIgnoreCase))
+                {
+                    entries.Add(new(file.RelativePath, "FFIX", Path.GetDirectoryName(file.RelativePath)?.Replace('\\', '/') ?? "Settings", Path.GetFileName(file.RelativePath)));
+                }
+                continue;
+            }
             if (FfnxTextureResolver.DescribeStagePreview(file) is { } stage)
             {
                 if (stage.IsReplacement && battleStages.Add(stage.Id))
@@ -149,7 +178,11 @@ public sealed class ModPreviewDocument : IDisposable
             entries.AddRange(junction.Behaviors.Select(behavior => new ModPreviewEntry("behavior:" + behavior, "Gameplay", "Reviewed patches", Behavior(behavior).Name)));
             entries.AddRange(junction.GameplayOverrides.Select(change => new ModPreviewEntry("rule:" + change.Setting, "Gameplay", "Reviewed patches", Gameplay(change).Name)));
         }
-        Entries = Array.AsReadOnly(entries.OrderBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Group, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Id, StringComparer.Ordinal).ToArray());
+        // Keep variants together in importer priority order, regardless of their source folder names.
+        Entries = Array.AsReadOnly(entries.OrderBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Group, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.VariantTarget is { } path ? Path.GetFileName(path) : entry.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.VariantTarget ?? entry.Id, StringComparer.Ordinal).ToArray());
         Tree = ModPreviewTree.Create(Entries, this.files.Keys);
     }
 
@@ -179,7 +212,7 @@ public sealed class ModPreviewDocument : IDisposable
                 return true; // Synthetic entries have dedicated scene or gameplay presenters.
             }
             string path = file.RelativePath;
-            if (entry.IsMedia || TextureModPaths.IsImage(path) || ItemOverrideMods.IsItemDocument(file) || ModPreviewResources.DescribeGameplayPath(file) is not null)
+            if (file.Format is ModFormat.SeventhHeaven or ModFormat.MemoriaIX || entry.IsMedia || TextureModPaths.IsImage(path) || ItemOverrideMods.IsItemDocument(file) || ModPreviewResources.DescribeGameplayPath(file) is not null)
             {
                 return true;
             }
@@ -211,29 +244,40 @@ public sealed class ModPreviewDocument : IDisposable
         Backing = null;
     }
 
-    public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.Junction or ModFormat.Demaster, IsSettingsGroup: false };
+    public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.MemoriaIX or ModFormat.Junction or ModFormat.SeventhHeaven or ModFormat.Demaster, IsSettingsGroup: false };
 
-    internal static ModPreviewDocument Open(ModPackage package, CancellationToken cancellationToken, bool useInstalledOptions = true, ModCatalogSnapshot? preferences = null)
+    internal static ModPreviewDocument Open(ModPackage package, CancellationToken cancellationToken, bool useInstalledOptions = true, ModCatalogSnapshot? preferences = null, JunctionModPackage? catalogDownload = null, IReadOnlyList<JunctionReplacement>? nativeDownload = null, string resourceLanguage = "en")
     {
         List<ModFile> files = [];
         JunctionManifestMetadata? junction = null;
-        if (package.Format == ModFormat.Junction)
+        IReadOnlyList<JunctionReplacement>? ff7Replacements = null;
+        if (nativeDownload is not null)
+        {
+            foreach (JunctionReplacement file in nativeDownload)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsPackageMetadata(file.RelativePath))
+                {
+                    files.Add(PreviewReplacement(package, file, files.Count, null));
+                }
+            }
+        }
+        else if (package.Format.IsCatalogPackage())
         {
             string ini = Directory.Exists(package.RootDirectory) ? Path.Combine(package.RootDirectory, "mod.ini") : package.RootDirectory + ".ini";
-            JunctionModPackage imported = JunctionModImporter.OpenForDiscovery(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
+            JunctionModPackage imported = catalogDownload ?? package.Format.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null, resourceLanguage);
             junction = imported.Manifest;
+            if (package.Format == ModFormat.SeventhHeaven)
+            {
+                ff7Replacements = imported.Files;
+            }
             package = package with { JunctionMetadata = junction };
             bool folder = Directory.Exists(package.ResourceRoot);
             foreach (JunctionReplacement file in imported.Files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                byte[] Read()
-                {
-                    using Stream stream = file.OpenRead();
-                    return ReadSample(stream, file.Length);
-                }
                 string? absolute = folder ? Path.Combine(package.ResourceRoot, file.SourcePath) : null;
-                files.Add(new(package.Id, package.Format, file.RelativePath, files.Count, Read, false, file.CopyTo, () => file.FileSegment) { AbsolutePath = absolute });
+                files.Add(PreviewReplacement(package, file, files.Count, absolute));
             }
         }
         else if (package.Format == ModFormat.Memoria)
@@ -268,7 +312,22 @@ public sealed class ModPreviewDocument : IDisposable
         {
             throw new NotSupportedException("This package format does not support comparison.");
         }
-        return new(package, files, junction, preferences);
+        return new(package, files, junction, preferences, ff7Replacements);
+    }
+
+    private static ModFile PreviewReplacement(ModPackage package, JunctionReplacement file, int revision, string? absolute)
+    {
+        byte[] Read()
+        {
+            using Stream stream = file.OpenRead();
+            return ReadSample(stream, file.Length);
+        }
+        return new(package.Id, package.Format, file.RelativePath, revision, Read, false, file.CopyTo, () => file.FileSegment)
+        {
+            AbsolutePath = absolute,
+            ContentStamp = absolute is null && file.Length is long length ? (length, 0) : null,
+            Ff7Condition = file.Ff7Condition
+        };
     }
 
     private static ModFile CreatePreviewFile(ModPackage package, string path, string relative, long revision, TextureLayoutMetadata? textureLayout = null)
@@ -330,6 +389,14 @@ public sealed class ModPreviewDocument : IDisposable
             return new(new(detail.Before), new(detail.After));
         }
         files.TryGetValue(entry.SourcePath ?? entry.Id, out ModFile? file);
+        if (file?.Format == ModFormat.MemoriaIX)
+        {
+            return CompareFf9(file, profile, cancellationToken);
+        }
+        if (file?.Format == ModFormat.SeventhHeaven)
+        {
+            return CompareFf7(file, profile, cancellationToken);
+        }
         if (ModPreviewResources.CompareGameplay(catalog, entry, file, profile, cancellationToken) is { } gameplay)
         {
             return gameplay;
@@ -461,6 +528,17 @@ public sealed class ModPreviewDocument : IDisposable
     {
         token.ThrowIfCancellationRequested();
         string name = Path.GetFileName(file.RelativePath);
+        if (file.Format == ModFormat.MemoriaIX)
+        {
+            return video ? ResolveFf9Movie(file, profile) : ResolveFf9Voice(file);
+        }
+        if (file.Format == ModFormat.SeventhHeaven)
+        {
+            using Stream? original = OpenFf7Original(profile, file);
+            ModPreviewMediaInput? before = original is FileStream media ? new(Path.GetFileName(media.Name), media.Name) : null;
+            ModPreviewMediaInput after = new(name, file.AbsolutePath, file.ReadBytes) { CopyTo = file.CopyTo, Segment = file.ResolveFileSegment(), ExternalMusic = SelectFf7PreviewMusic(file) };
+            return new(null, before, after, video);
+        }
         string stem = Path.GetFileNameWithoutExtension(name);
         IResourceSource source = GameDataSourceFactory.Open(profile.GameDirectory, profile.ModelSourceDirectory, profile.Language);
         try

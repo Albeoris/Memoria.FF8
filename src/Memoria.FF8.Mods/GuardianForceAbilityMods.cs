@@ -136,6 +136,12 @@ public static class GuardianForceAbilityPackageStore
     public static GuardianForceAbilityPackageDocument Save(string primaryModsDirectory, string packageDirectory, GuardianForceAbilityPatchDocument document, string? expectedRevision = null, IReadOnlyList<ModPackage>? installedPackages = null)
     {
         byte[] bytes = GuardianForceAbilityMods.Serialize(document);
+        string destination = WritePayload(primaryModsDirectory, packageDirectory, GuardianForceAbilityMods.PayloadPath, bytes, expectedRevision, installedPackages, existing => GuardianForceAbilityMods.Parse(existing).DocumentId.Equals(document.DocumentId, StringComparison.Ordinal));
+        return new(destination, document, Revision(bytes));
+    }
+
+    internal static string WritePayload(string primaryModsDirectory, string packageDirectory, string payload, byte[] bytes, string? expectedRevision, IReadOnlyList<ModPackage>? installedPackages, Func<byte[], bool>? sameIdentity = null)
+    {
         string destination = ValidateDestination(primaryModsDirectory, packageDirectory);
         string primaryPackageRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(primaryModsDirectory, "Memoria")));
         string packageId = "Memoria/" + Path.GetFileName(destination);
@@ -146,9 +152,9 @@ public static class GuardianForceAbilityPackageStore
         {
             throw new InvalidDataException("A package in another mod root owns this identity; use a new package name.");
         }
-        string path = Path.Combine(destination, GuardianForceAbilityMods.PayloadPath);
+        string path = Path.Combine(destination, payload);
         RejectLinks(Path.GetPathRoot(destination)!, path);
-        VerifyRevision(path, expectedRevision, document.DocumentId);
+        VerifyRevision(path, expectedRevision, sameIdentity);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = Path.Combine(Path.GetDirectoryName(path)!, ".gf-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
@@ -160,7 +166,7 @@ public static class GuardianForceAbilityPackageStore
             }
             ValidateDestination(primaryModsDirectory, destination);
             RejectLinks(Path.GetPathRoot(destination)!, path);
-            VerifyRevision(path, expectedRevision, document.DocumentId);
+            VerifyRevision(path, expectedRevision, sameIdentity);
             if (File.Exists(path))
             {
                 File.Replace(temporary, path, null);
@@ -177,10 +183,10 @@ public static class GuardianForceAbilityPackageStore
                 File.Delete(temporary);
             }
         }
-        return new(destination, document, Revision(bytes));
+        return destination;
     }
 
-    private static void VerifyRevision(string path, string? expected, string documentId)
+    private static void VerifyRevision(string path, string? expected, Func<byte[], bool>? sameIdentity)
     {
         if (File.Exists(path))
         {
@@ -189,7 +195,7 @@ public static class GuardianForceAbilityPackageStore
             {
                 throw new InvalidDataException("The GF document changed externally or already exists. Reload it or use Save As.");
             }
-            if (!GuardianForceAbilityMods.Parse(existing).DocumentId.Equals(documentId, StringComparison.Ordinal))
+            if (sameIdentity?.Invoke(existing) == false)
             {
                 throw new InvalidDataException("In-place edits must retain the existing document identity. Save an independent copy into a new package.");
             }
@@ -200,7 +206,7 @@ public static class GuardianForceAbilityPackageStore
         }
     }
 
-    private static string Revision(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    internal static string Revision(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     private static void RejectLinks(string root, string path)
     {

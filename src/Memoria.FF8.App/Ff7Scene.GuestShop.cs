@@ -124,7 +124,7 @@ internal sealed partial class Ff7Scene
             throw new InvalidOperationException("The FFVIII Junk Shop ability is unavailable.");
         }
         ushort boundCharacters = 0;
-        foreach (CharacterAppearanceMapping mapping in envelope.Mappings)
+        foreach (CharacterAppearanceMapping mapping in envelope.Ff8GuestsInFf7)
         {
             int row = CrossoverGuestRecord.FindOriginalRow(vitals, mapping.AppearanceCharacter);
             if (row >= 0)

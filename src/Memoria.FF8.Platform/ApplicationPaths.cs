@@ -5,6 +5,7 @@ public sealed record ApplicationPaths(string Configuration, string Saves, string
 {
     public string? RecompLauncherData { get; private init; }
     public string LauncherSettings => Path.Combine(Configuration, "launcher.json");
+    public string Ff9QuickSave => Path.Combine(Saves, "ff9", "quick.ffsave");
     public string DefaultCheckpoint => Path.Combine(LegacyState, "checkpoint.json");
     public string Reports => Path.Combine(LegacyState, "reports");
     public string PerformanceReports => Path.Combine(LegacyState, "performance-reports");

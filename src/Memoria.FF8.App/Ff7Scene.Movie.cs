@@ -115,10 +115,16 @@ internal sealed partial class Ff7Scene
         {
             movieMetadata ??= new(mediaToolsDirectory);
             MovieInformation information = movieMetadata.Read(session.NativeMovieDisc, id, selected);
-            int nativeFrameCount = Ff7MovieSource.ReadNativeFrameCount(information);
             IReadOnlyList<PcMovieCamera>? cameras = resource.Cameras;
+            (int nativeFrameCount, double logicalRate) = Ff7MovieSource.ReadTimeline(information, resource.IsVideoReplacement, cameras?.Count ?? 0);
             Ff7MovieCameraTrack cameraTrack = new(cameras ?? []);
-            Ff7MovieSource source = new(resource.Path, information, nativeFrameCount, 15, frame => cameraTrack.CameraAt(frame), (frame, words) => cameraTrack.Publish(frame, words)) { CameraRecordCount = cameras?.Count ?? 0, SnapshotCameraFrame = (frame, words) => cameraTrack.SnapshotAt(frame, words) };
+            Ff7MovieSource source = new(resource.Path, information, nativeFrameCount, logicalRate, frame => cameraTrack.CameraAt(frame), (frame, words) => cameraTrack.Publish(frame, words))
+            {
+                CameraRecordCount = cameras?.Count ?? 0,
+                SnapshotCameraFrame = (frame, words) => cameraTrack.SnapshotAt(frame, words),
+                ExternalAudioPath = resource.ExternalAudioPath,
+                Voice = Ff7MovieSource.VoiceLayer(resource)
+            };
             selectedFile = selected;
             return source;
         }
@@ -174,15 +180,15 @@ internal sealed partial class Ff7Scene
             StopMovie();
             Ff7MovieSource source = PreparedMovieSource(state, out MovieFileRead? selected);
             using MovieFileRead? selectedFile = selected;
-            if (source.NativeFrameCount < 1 || source.LogicalFramesPerSecond != 15 || source.Information.FrameCount < 1)
+            if (source.NativeFrameCount < 1 || !double.IsFinite(source.LogicalFramesPerSecond) || source.LogicalFramesPerSecond <= 0 || source.Information.FrameCount < 1)
             {
-                throw new NotSupportedException("FFVII movie presentation requires an admitted original frame count and 15 Hz movie timeline.");
+                throw new NotSupportedException("FFVII movie presentation requires an exact frame count and a valid movie timeline.");
             }
             movieSource = source;
             movieSourceIdentity = MovieIdentity(state);
             PublishMovieCameraFrame(Session!.Host, source, state.Frame);
             double startSeconds = state.Frame / source.LogicalFramesPerSecond;
-            movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, startSeconds, source.Information, audioEnabled: audioEnabled, nativeInformation: source.NativeInformation, selectedFile: selectedFile);
+            movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, startSeconds, source.Information, audioEnabled: audioEnabled, nativeInformation: source.NativeInformation, selectedFile: selectedFile, externalAudioPath: source.ExternalAudioPath, audioOverlay: source.Voice);
         }
         if (movieCompletionPending)
         {

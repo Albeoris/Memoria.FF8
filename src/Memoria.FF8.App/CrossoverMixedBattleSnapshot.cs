@@ -22,6 +22,8 @@ internal sealed record CrossoverGuardianDamageLimits(int? Default, ImmutableDict
 
 internal record CrossoverMixedBattleProfile
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<NativeCharacterStatPolicy> StatPolicies { get; init; }
     public ImmutableArray<StatusStatModifier>? StatusStatModifiers { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
@@ -29,6 +31,10 @@ internal record CrossoverMixedBattleProfile
     public GameplayTuning? RewardTuning { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverMixedBattleGuardianGrowth? RewardGrowth { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7GuestExperienceCurve? ExperienceCurve { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7GuardianExperienceCurve? GuardianExperienceCurve { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverAngelWingRules? AngelWingRules { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -57,7 +63,7 @@ internal record CrossoverMixedBattleProfile
         EquipmentStatBonuses?.Validate();
         GuardianDamageLimits?.Validate();
         NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
-        return installed with { Definitions = installed.Definitions with { EquipmentStatBonuses = EquipmentStatBonuses } };
+        return installed with { Definitions = installed.Definitions with { EquipmentStatBonuses = EquipmentStatBonuses, StatPolicies = StatPolicies } };
     }
 }
 

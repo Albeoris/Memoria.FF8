@@ -14,7 +14,7 @@ public sealed partial class LiveMenuCatalog
         return FindAbilityDescriptionOverride?.Invoke(ability, InterfaceLanguage?.Invoke() ?? resources?.ResourceLanguage);
     }
 
-    public string? ReadBonusAbilityDescription(int ability, bool levelBasedStatBonuses, int? characterLevel)
+    public string? ReadBonusAbilityDescription(int ability, bool levelBasedStatBonuses, int? characterLevel, NativeCharacterStatPolicy? policy = null)
     {
         if (AbilityDescriptionOverride(ability) is string authored)
         {
@@ -22,15 +22,15 @@ public sealed partial class LiveMenuCatalog
         }
         if (levelBasedStatBonuses && SystemTextCatalog.LevelBasedBonusAbilityDescription(ability, InterfaceLanguage?.Invoke() ?? resources?.ResourceLanguage, characterLevel.HasValue) is string description)
         {
-            int perLevel = BattleNativeCharacterGrowth.LevelBonusPerLevel(ability);
+            decimal perLevel = BattleNativeCharacterGrowth.LevelBonusPerLevel(ability, policy);
             return characterLevel is int level
-                ? FormatSystemText($"mods.level-based-stat-bonuses.ability.{ability}.current", description, BattleNativeCharacterGrowth.LevelBonus(ability, level), perLevel)
+                ? FormatSystemText($"mods.level-based-stat-bonuses.ability.{ability}.current", description, BattleNativeCharacterGrowth.LevelBonus(ability, level, policy), perLevel)
                 : FormatSystemText($"mods.level-based-stat-bonuses.ability.{ability}.per-level", description, perLevel);
         }
         return NativeAbilityDescription(ability);
     }
 
-    internal string SystemText(string id, string original) => resources is null ? original : SystemTextCatalog.Translate(resources.Localize, id, original);
+    internal string SystemText(string id, string original) => resources is null ? original : SystemTextCatalog.Translate(resources.Localize, id, original, InterfaceLanguage?.Invoke() ?? resources.ResourceLanguage);
 
     internal string FormatSystemText(string id, string original, params object?[] arguments) => SystemTextCatalog.Format(SystemText(id, original), original, arguments);
 

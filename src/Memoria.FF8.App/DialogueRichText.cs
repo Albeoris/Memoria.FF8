@@ -12,6 +12,7 @@ internal enum DialoguePageBoundary
 
 internal sealed record DialogueRun(string Text, Color Color, bool Blink = false, bool IsButton = false, int? Icon = null)
 {
+    public string? ButtonSprite { get; init; }
     public bool IsInlineObject => IsButton || Icon.HasValue;
 }
 

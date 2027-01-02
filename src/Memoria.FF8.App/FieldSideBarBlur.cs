@@ -25,6 +25,22 @@ internal sealed class FieldSideBarBlur : IDisposable
         device.DeviceReset += ResetTarget;
     }
 
+    public static (Rectangle Left, Rectangle Right)? PrepareForField(ref FieldSideBarBlur? blur, SpriteBatch batch, Texture2D surface, PixelBounds content, Rectangle target, bool linearSampling)
+    {
+        if (content.Width <= 0 || content.Height <= 0 || content.Width == surface.Width)
+        {
+            return null;
+        }
+        var (left, right) = GetDestinations(content, surface.Width, surface.Height, target, linearSampling);
+        if (left.Height == 0 || left.Width == 0 && right.Width == 0)
+        {
+            return null;
+        }
+        blur ??= new FieldSideBarBlur(surface.GraphicsDevice);
+        blur.Prepare(batch, surface, content, left.Width > 0, right.Width > 0);
+        return (left, right);
+    }
+
     public void Prepare(SpriteBatch batch, Texture2D field, PixelBounds content, bool left, bool right)
     {
         target ??= new RenderTarget2D(device, StripWidth * 2, StripHeight);

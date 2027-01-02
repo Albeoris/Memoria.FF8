@@ -6,7 +6,8 @@ public enum GameplaySaveResumeKind
 {
     Field,
     World,
-    Completed
+    Completed,
+    NewGame
 }
 
 public sealed record GameplaySaveFieldPosition([property: JsonRequired] float X, [property: JsonRequired] float Y, [property: JsonRequired] int Triangle, [property: JsonRequired] byte Direction);
@@ -27,11 +28,11 @@ public sealed record GameplaySaveResumeDescriptor([property: JsonRequired] int V
         {
             throw new InvalidDataException("Gameplay resume descriptor has an unsupported version, kind or field identity.");
         }
-        if (Kind == GameplaySaveResumeKind.Completed)
+        if (Kind is GameplaySaveResumeKind.Completed or GameplaySaveResumeKind.NewGame)
         {
             if (Field is not null || World is not null || PreviousFieldId is not null)
             {
-                throw new InvalidDataException("Completed games cannot carry a resumable position.");
+                throw new InvalidDataException("This type of save cannot carry a resumable position.");
             }
             return;
         }

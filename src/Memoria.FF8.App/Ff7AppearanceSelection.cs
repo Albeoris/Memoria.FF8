@@ -3,6 +3,7 @@ using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
@@ -10,6 +11,7 @@ internal static class Ff7AppearanceSelection
 {
     internal static IFf7ActorAppearance? Create(CharacterAppearanceMapping[] mappings, Ff7Installation installation, GameAssets? assets)
     {
+        mappings = Array.FindAll(mappings, mapping => mapping.StoryGame == SessionGame.Ff7 && mapping.AppearanceGame == SessionGame.Ff8);
         if (mappings.Length == 0)
         {
             return null;
@@ -17,11 +19,21 @@ internal static class Ff7AppearanceSelection
         return new Selection(CharacterMappingAssociations.Normalize(mappings), installation, assets ?? throw new InvalidOperationException("A mapped character requires the primary game resources."));
     }
 
-    internal sealed class Selection(CharacterAppearanceMapping[] mappings, Ff7Installation installation, GameAssets assets) : IFf7ActorAppearance
+    internal sealed class Selection(CharacterAppearanceMapping[] mappings, Ff7Installation installation, GameAssets assets) : IFf7ActorAppearance, IFf7SnowboardAppearance
     {
         private readonly Dictionary<(int Story, int Appearance, string Hrc, string NeutralClip, Ff7ActorPoseDomain Domain), Ff7ModelAppearance> profiles = [];
 
         private static readonly HashSet<int> SpringCharacters = Ff8FieldAnatomy.Profiles.Where(profile => profile.RequiredSpringPackage is not null).Select(profile => (int)profile.Character).ToHashSet();
+        private GameplaySaveFieldActors? fieldActors;
+
+        internal void SetFieldCostumes(GameplaySaveFieldActors? actors)
+        {
+            if (!ReferenceEquals(actors, fieldActors))
+            {
+                profiles.Clear();
+                fieldActors = actors;
+            }
+        }
 
         internal void AdvanceFieldSprings(Ff7Session session, Ff7FieldProcess state)
         {
@@ -64,6 +76,16 @@ internal static class Ff7AppearanceSelection
         public bool SupportsPartVisibility => true;
         public bool SupportsVertexColorBindings => true;
 
+        public Ff7SnowboardRig? BindSnowboardRider(int story)
+        {
+            if (mappings.SingleOrDefault(mapping => mapping.StoryCharacter == story) is not { } mapping)
+            {
+                return null;
+            }
+            var (anatomy, entry, model) = Ff7ModelAppearance.LoadFieldCharacter(assets, mapping.AppearanceCharacter, fieldActors);
+            return Ff7SnowboardRig.Eighth(anatomy, model with { Animations = assets.ResolveNativeFieldClips(entry, model) });
+        }
+
         public bool TryCreate(Ff7ActorVisual actor, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, out IReadOnlyList<Ff7AppearanceTriangle> triangles)
         {
             triangles = [];
@@ -104,7 +126,7 @@ internal static class Ff7AppearanceSelection
             var key = (mapping.StoryCharacter, mapping.AppearanceCharacter, hrc, neutralClip, actor.PoseDomain);
             if (!profiles.TryGetValue(key, out Ff7ModelAppearance? profile))
             {
-                profile = legacy ? Ff7ModelAppearance.CreateStandardFieldSquall(installation, assets) : Ff7ModelAppearance.CreateFieldCharacter(assets, mapping.AppearanceCharacter, descriptor, original, actor.PoseDomain == Ff7ActorPoseDomain.World);
+                profile = legacy ? Ff7ModelAppearance.CreateStandardFieldSquall(installation, assets) : Ff7ModelAppearance.CreateFieldCharacter(assets, mapping.AppearanceCharacter, descriptor, original, actor.PoseDomain == Ff7ActorPoseDomain.World, fieldActors);
                 profiles.Add(key, profile);
             }
             return profile;

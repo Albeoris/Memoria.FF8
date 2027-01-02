@@ -10,8 +10,11 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Mods;
 
+public sealed record FieldEditLocation(FieldScriptEdit Edit, int Start, int End, IReadOnlyList<int> ActionStarts);
+
 public sealed record FieldScriptCompilation(byte[] Program, byte[] Messages, FieldScriptBindingTable? Bindings)
 {
+    public IReadOnlyList<FieldEditLocation> EditLocations { get; init; } = [];
     public IReadOnlyDictionary<int, string> TextOverlays { get; init; } = new Dictionary<int, string>();
     public IReadOnlyList<FieldScriptActorBinding> Actors { get; init; } = [];
     internal IReadOnlyDictionary<(string Package, string Text), int> MessageIds { get; init; } = new Dictionary<(string, string), int>();
@@ -65,13 +68,14 @@ public static partial class FieldScriptCompiler
         }
         string hash = Convert.ToHexString(SHA256.HashData(program));
         PreparedPlan plan = PreparePlan(file, msd, fieldId, fieldName, baseLanguage, textLanguage, hash, patches, resolveActorModel);
-        byte[] effective = Link(file, plan);
+        List<FieldEditLocation> locations = [];
+        byte[] effective = Link(file, plan, locations);
         if (effective.AsSpan().SequenceEqual(file.Write()))
         {
             effective = program;
         }
         FieldScriptBindingTable? bindings = plan.Bindings.Length > 0 ? new(1, Convert.ToHexString(SHA256.HashData(effective)), plan.Bindings) : null;
-        return new(effective, plan.Messages, bindings) { TextOverlays = plan.TextOverlays, MessageIds = plan.MessageIds, Actors = plan.Actors.Bindings };
+        return new(effective, plan.Messages, bindings) { EditLocations = locations, TextOverlays = plan.TextOverlays, MessageIds = plan.MessageIds, Actors = plan.Actors.Bindings };
     }
 
     private static PreparedPlan PreparePlan(JsmFile file, byte[] msd, int fieldId, string fieldName, string baseLanguage, string textLanguage, string hash, IReadOnlyList<OwnedFieldScriptPatch> patches, Func<FieldScriptActorModel, int>? resolveActorModel)
@@ -198,7 +202,7 @@ public static partial class FieldScriptCompiler
         }
     }
 
-    private static byte[] Link(JsmFile file, PreparedPlan plan)
+    private static byte[] Link(JsmFile file, PreparedPlan plan, List<FieldEditLocation>? locations = null)
     {
         List<Word> words = [];
         List<BranchFixup> branches = [];
@@ -225,14 +229,17 @@ public static partial class FieldScriptCompiler
                     labels = new(StringComparer.Ordinal);
                     packageLabels.Add(selected.Package, labels);
                 }
+                List<int>? starts = locations is null ? null : new(selected.Edit.Actions.Count);
                 foreach (FieldScriptAction action in selected.Edit.Actions)
                 {
                     if (action.Label is string label && (!ValidLabel(label) || !labels.TryAdd(label, words.Count)))
                     {
                         throw Problem(selected.Owner, $"Invalid or duplicate label '{label}' at original operation {position}.");
                     }
+                    starts?.Add(words.Count);
                     AddAction(words, branches, labels, selected.Owner, selected.Package, action, bindingOperands, plan, file.Scripts.Length);
                 }
+                locations?.Add(new(selected.Edit, positions[position], words.Count, starts!));
                 if (selected.Edit.Expect.Count > 0)
                 {
                     position += selected.Edit.Expect.Count;

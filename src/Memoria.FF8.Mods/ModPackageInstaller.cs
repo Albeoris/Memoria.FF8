@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Hashing;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,12 +25,18 @@ public sealed class ModPackageInstallPlan
     }
 
     internal ModPackageInstaller Installer { get; }
+    internal string? DownloadPath { get; init; }
+    internal bool CanPreview { get; init; } = true;
     internal Guid Token { get; }
+    internal bool RequiresProfileAdmission => JunctionManifest?.RequiresProfileAdmission == true;
+    internal JunctionManifestMetadata? JunctionManifest { get; init; }
     public RemoteModEntry Entry { get; }
     public string TargetProfile { get; }
     public string PackageId { get; }
     public string Version { get; }
     public string? VersionWarning { get; internal init; }
+    public bool RequiresConfiguration { get; internal init; }
+    public IReadOnlyList<Guid> RequiredMods { get; internal init; } = [];
     public string Destination { get; }
     public long RequiredBytes { get; }
     public bool RestartRequired => true;
@@ -55,6 +62,14 @@ public sealed partial class ModPackageInstaller
 {
     public string ModsRoot => modsRoot;
     internal string TargetProfile => targetProfile;
+    internal IReadOnlySet<string>? JunctionReceiptProfiles { get; init; }
+
+    private bool MatchesReceiptTarget(string sourceId, string profile)
+    {
+        return profile == targetProfile || sourceId == RemoteModCatalogAdapter.SourceId && JunctionReceiptProfiles?.Contains(profile) == true;
+    }
+
+    internal string ResourceLanguage => language;
 
     internal bool IsProfile(GameLanguageProfile profile)
     {
@@ -99,12 +114,17 @@ public sealed partial class ModPackageInstaller
 
     public Task<ModPackageInstallPlan> InspectAsync(string archivePath, RemoteModEntry entry, CancellationToken cancellationToken = default)
     {
+        return InspectAsync(archivePath, entry, cancellationToken, null);
+    }
+
+    internal Task<ModPackageInstallPlan> InspectAsync(string archivePath, RemoteModEntry entry, CancellationToken cancellationToken, Action<ModPackageInspectionProgress>? reportProgress)
+    {
         return Task.Run(async () =>
         {
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                return Inspect(archivePath, entry, cancellationToken);
+                return Inspect(archivePath, entry, cancellationToken, reportProgress is null ? null : new InspectionProgress(reportProgress));
             }
             finally
             {
@@ -113,8 +133,33 @@ public sealed partial class ModPackageInstaller
         }, cancellationToken);
     }
 
+    private sealed class InspectionProgress(Action<ModPackageInspectionProgress> report)
+    {
+        private ModPackageInspectionStage stage;
+        private long? total;
+        private long processed;
+
+        public void Start(ModPackageInspectionStage next, long? bytes = null)
+        {
+            stage = next;
+            total = bytes;
+            processed = 0;
+            report(new(stage, processed, total));
+        }
+
+        public void Advance(int bytes)
+        {
+            processed += bytes;
+            report(new(stage, processed, total));
+        }
+    }
+
     internal Task<ModPreviewDocument> OpenPreviewAsync(ModPackageInstallPlan plan, CancellationToken cancellationToken)
     {
+        if (plan.DownloadPath is { } download)
+        {
+            return Task.Run(() => OpenDownloadPreview(download, plan, cancellationToken), cancellationToken);
+        }
         return Task.Run(async () =>
         {
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -125,8 +170,8 @@ public sealed partial class ModPackageInstaller
                     throw new InvalidOperationException("The checked download is no longer available. Select the installed package or check the download again.");
                 }
                 EnsureNoLinks(item.Root);
-                ModFormat format = item.NativeFiles is null ? ModFormat.Junction : ModFormat.Memoria;
-                return ModPreviewDocument.Open(new(plan.PackageId, plan.Entry.Name, format, null, true, ModEffectiveStatus.Active, item.Payload), cancellationToken, useInstalledOptions: false);
+                ModFormat format = item.NativeFiles is null ? CatalogPackageFormat.FormatFor(plan.Entry.SourceId) : ModFormat.Memoria;
+                return ModPreviewDocument.Open(new(plan.PackageId, plan.Entry.Name, format, null, true, ModEffectiveStatus.Active, item.Payload), cancellationToken, useInstalledOptions: false, resourceLanguage: language);
             }
             finally
             {
@@ -138,6 +183,10 @@ public sealed partial class ModPackageInstaller
     /// <summary>Removes only an uncommitted inspection owned by this installer; never touches transactions or backups.</summary>
     public Task DiscardAsync(ModPackageInstallPlan plan, CancellationToken cancellationToken = default)
     {
+        if (plan.DownloadPath is not null)
+        {
+            return Task.CompletedTask;
+        }
         return Task.Run(async () =>
         {
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -169,83 +218,122 @@ public sealed partial class ModPackageInstaller
         }, cancellationToken);
     }
 
-    private ModPackageInstallPlan Inspect(string archivePath, RemoteModEntry entry, CancellationToken cancellationToken)
+    private string? CatalogSourceError(RemoteModEntry entry)
+    {
+        return junctionSupported || entry.SourceId is SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId ? null : "Junction downloads are unavailable for this game or mod directory.";
+    }
+
+    private ModFormat ValidateCatalogEntry(RemoteModEntry entry)
     {
         if (entry.SourceId == OfficialModCatalog.SourceId)
         {
-            return InspectNative(archivePath, entry, cancellationToken);
+            ValidateNativeEntry(entry);
+            return ModFormat.Memoria;
         }
-        if (!junctionSupported)
+        if (CatalogSourceError(entry) is { } error)
         {
-            throw new NotSupportedException("Junction packages are unsupported for this target edition.");
+            throw new NotSupportedException(error);
         }
         if (!string.IsNullOrWhiteSpace(entry.UnsupportedMetadata) || !string.IsNullOrWhiteSpace(entry.Requirements))
         {
             throw new NotSupportedException("This release requires unsupported catalog directives or dependency planning.");
         }
+        return CatalogPackageFormat.FormatFor(entry.SourceId);
+    }
+
+    private ModPackageInstallPlan Inspect(string archivePath, RemoteModEntry entry, CancellationToken cancellationToken, InspectionProgress? progress)
+    {
+        ModFormat format = ValidateCatalogEntry(entry);
+        if (format == ModFormat.Memoria)
+        {
+            return InspectNative(archivePath, entry, cancellationToken, progress);
+        }
+        string extension = format.ArchiveExtension();
         Guid token = Guid.NewGuid();
         string root = StatePath("prepared", token.ToString("N"));
         FileStream owner = BeginInspection(token, root);
         try
         {
             string payload;
-            using (FileStream input = File.OpenRead(archivePath))
+            if (format == ModFormat.MemoriaIX)
             {
+                payload = Path.Combine(root, "content");
+                Directory.CreateDirectory(payload);
+                if (entry.SingleFileDestination is { } relative)
+                {
+                    string target = Path.Combine(payload, SafeRelative(relative).Replace('/', Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    if (IsPackageArchive(archivePath))
+                    {
+                        string wrapper = Path.Combine(root, "single");
+                        Directory.CreateDirectory(wrapper);
+                        ExtractWrapper(archivePath, wrapper, cancellationToken, allowRar: true, progress: progress);
+                        string[] contents = SafeFiles(wrapper).Take(2).ToArray();
+                        if (contents.Length != 1 || !Path.GetFileName(contents[0]).Equals(Path.GetFileName(target), StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidDataException("A single-file package must contain only the declared asset.");
+                        }
+                        File.Move(contents[0], target);
+                    }
+                    else
+                    {
+                        using FileStream source = File.OpenRead(archivePath);
+                        progress?.Start(ModPackageInspectionStage.Extracting, source.Length);
+                        CopyBounded(source, target, cancellationToken, progress);
+                    }
+                }
+                else
+                {
+                    ExtractWrapper(archivePath, payload, cancellationToken, allowRar: true, progress: progress);
+                }
+                Ff9PackageImporter.RecordIdentity(payload, entry);
+            }
+            else
+            {
+                using FileStream input = File.OpenRead(archivePath);
                 Span<byte> header = stackalloc byte[4];
                 input.ReadExactly(header);
                 if (header.SequenceEqual("IROS"u8))
                 {
-                    payload = Path.Combine(root, "package.iroj");
-                    CopyBounded(input, payload, cancellationToken, rewind: true);
+                    payload = Path.Combine(root, "package" + extension);
+                    input.Position = 0;
+                    progress?.Start(ModPackageInspectionStage.Extracting, input.Length);
+                    CopyBounded(input, payload, cancellationToken, progress);
                 }
                 else
                 {
                     string extracted = Path.Combine(root, "outer");
                     Directory.CreateDirectory(extracted);
-                    ExtractWrapper(archivePath, extracted, cancellationToken);
-                    string[] archives = Directory.GetFiles(extracted, "*", SearchOption.AllDirectories).Where(path => path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase)).ToArray();
-                    string[] manifests = Directory.GetFiles(extracted, "*", SearchOption.AllDirectories).Where(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)).ToArray();
-                    if (archives.Length + manifests.Length != 1)
-                    {
-                        throw new NotSupportedException("The wrapper must contain exactly one Junction archive or unpacked mod.xml root. Multiple components require explicit mapping.");
-                    }
-                    payload = archives.Length == 1 ? archives[0] : Path.GetDirectoryName(manifests[0])!;
-                    foreach (string extra in SafeFiles(extracted))
-                    {
-                        if (extra.Equals(payload, StringComparison.OrdinalIgnoreCase) || Directory.Exists(payload) && IsWithin(extra, payload))
-                        {
-                            continue;
-                        }
-                        string extension = Path.GetExtension(extra).ToLowerInvariant();
-                        if (extension is not (".txt" or ".md" or ".png" or ".jpg" or ".jpeg" or ".gif"))
-                        {
-                            throw new NotSupportedException("The wrapper contains additional payloads outside its Junction package; explicit component mapping is required.");
-                        }
-                    }
+                    ExtractWrapper(archivePath, extracted, cancellationToken, progress: progress);
+                    string[] files = SafeFiles(extracted).Select(file => Path.GetRelativePath(extracted, file).Replace('\\', '/')).ToArray();
+                    var component = ResolveWrappedPayload(files, extension);
+                    payload = Path.Combine(extracted, component.Path.TrimEnd('/').Replace('/', Path.DirectorySeparatorChar));
                 }
             }
-            string stable = Path.Combine(root, Directory.Exists(payload) ? "content" : "content.iroj");
+            string stable = Path.Combine(root, Directory.Exists(payload) ? "content" : "content" + extension);
             if (Directory.Exists(payload))
             {
-                Directory.Move(payload, stable);
+                if (!string.Equals(payload, stable, StringComparison.Ordinal))
+                {
+                    Directory.Move(payload, stable);
+                }
             }
             else
             {
                 File.Move(payload, stable);
             }
+            progress?.Start(ModPackageInspectionStage.Validating);
             JunctionModPackage package = ValidatePackage(stable, entry, allowVersionMismatch: true);
-            string version = package.Manifest.Version!;
-            ValidateInnerPayload(stable, cancellationToken);
-            long bytes = PayloadBytes(stable);
+            if (File.Exists(stable))
+            {
+                ValidateInnerArchive(stable, cancellationToken);
+            }
+            string hash = InventoryStamp(stable, out long bytes, cancellationToken);
             CheckSpace(bytes);
-            string hash = Fingerprint(stable, false, cancellationToken);
             prepared.Add(token, new(root, stable, hash, bytes, entry, owner));
             string name = ManagedName(entry);
-            string destination = Path.Combine(modsRoot, "Junction", name + (Directory.Exists(stable) ? "" : ".iroj"));
-            return new(this, token, entry, targetProfile, "Junction/" + Path.GetFileName(destination), version, destination, bytes)
-            {
-                VersionWarning = entry.CompareVersion(version) == 0 ? null : $"The catalog lists version {entry.Version}, but the downloaded package contains version {version}."
-            };
+            string destination = Destination(entry.SourceId, name + (Directory.Exists(stable) ? "" : extension));
+            return CreatePlan(token, entry, format, destination, bytes, package);
         }
         catch
         {
@@ -263,14 +351,34 @@ public sealed partial class ModPackageInstaller
 
     private JunctionModPackage ValidatePackage(string path, RemoteModEntry entry, IReadOnlyDictionary<string, int>? options = null, bool allowVersionMismatch = false)
     {
-        if (!junctionSupported)
+        if (CatalogSourceError(entry) is { } error)
         {
-            throw new NotSupportedException("Junction packages are unsupported for this target edition.");
+            throw new NotSupportedException(error);
         }
-        JunctionModPackage package = JunctionModImporter.OpenForDiscovery(path, options);
+        JunctionModPackage package = entry.SourceId == SeventhHeavenCatalog.SourceId
+            ? SeventhHeavenModImporter.Open(path, options, requireReplacements: true)
+            : CatalogPackageFormat.FormatFor(entry.SourceId).Open(path, options, language);
+        return ValidateManifest(package, entry, allowVersionMismatch);
+    }
+
+    private JunctionModPackage ValidateManifest(JunctionModPackage package, RemoteModEntry entry, bool allowVersionMismatch)
+    {
+        if (entry.SourceId == SeventhHeavenCatalog.SourceId)
+        {
+            // Older IROs may leave their identity to the subscription. Never replace a declared ID or version.
+            package = package with { Manifest = WithCatalogDefaults(package.Manifest, entry.Id, entry.Version) };
+        }
         if (package.Manifest.Id != entry.Id)
         {
             throw new InvalidDataException($"Package GUID {package.Manifest.Id?.ToString() ?? "(missing)"} does not match catalog GUID {entry.Id}.");
+        }
+        if (entry.SourceId == Ff9ModCatalog.SourceId)
+        {
+            if (!targetProfile.StartsWith(ModLibraryProfile.Ff9Edition + "/", StringComparison.Ordinal) || entry.Version != package.Manifest.Version)
+            {
+                throw new InvalidDataException("Mismatched FFIX package target or release.");
+            }
+            return package;
         }
         if (!DecimalVersion(package.Manifest.Version, out decimal actual))
         {
@@ -307,22 +415,52 @@ public sealed partial class ModPackageInstaller
         return decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out version);
     }
 
-    private void ExtractWrapper(string path, string destination, CancellationToken cancellationToken, long? expectedExpanded = null)
+    private static bool IsPackageArchive(string path)
     {
-        using IArchive archive = ArchiveFactory.OpenArchive(path);
-        if (archive.Type is not (SharpCompress.Common.ArchiveType.Zip or SharpCompress.Common.ArchiveType.SevenZip))
+        using FileStream stream = File.OpenRead(path);
+        Span<byte> header = stackalloc byte[6];
+        int length = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+        return header[..length].StartsWith("PK\x03\x04"u8) || header[..length].StartsWith("Rar!"u8) || header[..length].SequenceEqual(new byte[] { 0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c });
+    }
+
+    private static (string Path, bool IsArchive) ResolveWrappedPayload(string[] names, string extension)
+    {
+        string[] roots = names.Where(name => name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(name).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (roots.Length != 1)
         {
-            throw new NotSupportedException("Only ZIP and 7z outer wrappers are supported.");
+            throw new NotSupportedException("The wrapper must contain exactly one matching archive or unpacked mod.xml root. Multiple components require explicit mapping.");
         }
-        HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
+        bool archive = roots[0].EndsWith(extension, StringComparison.OrdinalIgnoreCase);
+        string path = archive ? roots[0] : roots[0][..(roots[0].LastIndexOf('/') + 1)];
+        foreach (string name in names)
+        {
+            if (archive ? name == path : name.StartsWith(path, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (Path.GetExtension(name).ToLowerInvariant() is not (".txt" or ".md" or ".png" or ".jpg" or ".jpeg" or ".gif"))
+            {
+                throw new NotSupportedException("The wrapper contains additional payloads outside its mod package; explicit component mapping is required.");
+            }
+        }
+        return (path, archive);
+    }
+
+    private Dictionary<string, IArchiveEntry> IndexWrapper(IArchive archive, string path, CancellationToken cancellationToken, bool allowRar, long? expectedExpanded = null)
+    {
+        if (archive.Type is not (SharpCompress.Common.ArchiveType.Zip or SharpCompress.Common.ArchiveType.SevenZip) && !(allowRar && archive.Type == SharpCompress.Common.ArchiveType.Rar))
+        {
+            throw new NotSupportedException(allowRar ? "Expected an FFIX ZIP, RAR or 7z package." : "Only ZIP and 7z outer wrappers are supported.");
+        }
+        Dictionary<string, IArchiveEntry> paths = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> casing = new(StringComparer.OrdinalIgnoreCase);
+        double expansionLimit = Math.Max(new FileInfo(path).Length, 1) * (double)limits.ExpansionRatio;
         long expanded = 0;
-        int count = 0;
         foreach (IArchiveEntry entry in archive.Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string relative = SafeRelative(entry.Key ?? "");
-            if (!paths.Add(relative) || ++count > limits.FileCount || entry.IsEncrypted || entry.LinkTarget is not null || ((entry.Attrib ?? 0) & 0x400) != 0 || (((entry.Attrib ?? 0) >> 16) & 0xf000) == 0xa000)
+            if (!paths.TryAdd(relative, entry) || paths.Count > limits.FileCount || entry.IsEncrypted || entry.LinkTarget is not null || ((entry.Attrib ?? 0) & 0x400) != 0 || (((entry.Attrib ?? 0) >> 16) & 0xf000) == 0xa000)
             {
                 throw new InvalidDataException("Archive contains duplicate paths, links, encrypted entries or too many files.");
             }
@@ -336,49 +474,72 @@ public sealed partial class ModPackageInstaller
                 }
                 casing[ancestor] = ancestor;
             }
-            string target = Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar));
             if (entry.IsDirectory)
             {
-                Directory.CreateDirectory(target);
                 continue;
             }
             expanded = checked(expanded + entry.Size);
-            if (expanded > limits.ExpandedBytes || expanded > expectedExpanded || expanded > Math.Max(new FileInfo(path).Length, 1) * (double)limits.ExpansionRatio)
+            if (entry.Size < 0 || expanded > limits.ExpandedBytes || expanded > expectedExpanded || expanded > expansionLimit)
             {
                 throw new InvalidDataException("Archive exceeds the configured expansion limits.");
-            }
-            CheckSpace(entry.Size);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            using Stream stream = entry.OpenEntryStream();
-            long actual = CopyBounded(stream, target, cancellationToken, maximum: entry.Size, expectedCrc: entry.Crc is long crc ? unchecked((uint)crc) : null);
-            if (actual != entry.Size)
-            {
-                throw new InvalidDataException("Archive entry size does not match its contents.");
             }
         }
         if (expectedExpanded is long expected && expanded != expected)
         {
             throw new InvalidDataException("Archive expansion differs from the published size.");
         }
+        return paths;
     }
 
-    private void ValidateInnerPayload(string path, CancellationToken cancellationToken)
+    private void ExtractWrapper(string path, string destination, CancellationToken cancellationToken, long? expectedExpanded = null, bool allowRar = false, InspectionProgress? progress = null)
     {
-        if (Directory.Exists(path))
+        using IArchive archive = ArchiveFactory.OpenArchive(path);
+        Dictionary<string, IArchiveEntry> index = IndexWrapper(archive, path, cancellationToken, allowRar, expectedExpanded);
+        long expanded = index.Values.Where(entry => !entry.IsDirectory).Sum(entry => entry.Size);
+        CheckSpace(expanded);
+        progress?.Start(ModPackageInspectionStage.Extracting, expanded);
+        byte[] buffer = new byte[128 * 1024];
+        // Open solid 7z folders once. Seeking to each member separately decodes every preceding member again.
+        using SharpCompress.Readers.IReader? reader = archive.Type == SharpCompress.Common.ArchiveType.SevenZip || archive.IsSolid ? archive.ExtractAllEntries() : null;
+        using IEnumerator<IArchiveEntry>? entries = reader is null ? archive.Entries.GetEnumerator() : null;
+        while (reader?.MoveToNextEntry() ?? entries!.MoveNext())
         {
-            foreach (string file in SafeFiles(path))
+            cancellationToken.ThrowIfCancellationRequested();
+            SharpCompress.Common.IEntry entry = reader?.Entry ?? entries!.Current;
+            string relative = SafeRelative(entry.Key ?? "");
+            if (!index.Remove(relative, out IArchiveEntry? indexed) || indexed.IsDirectory != entry.IsDirectory || indexed.Size != entry.Size)
             {
-                SafeRelative(Path.GetRelativePath(path, file));
-                EnsureNoLinks(file);
+                throw new InvalidDataException("Archive contents differ from the directory.");
             }
-            return;
+            string target = Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar));
+            if (entry.IsDirectory)
+            {
+                Directory.CreateDirectory(target);
+                continue;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            using Stream stream = reader is null ? entries!.Current.OpenEntryStream() : reader.OpenEntryStream();
+            long actual = CopyBounded(stream, target, cancellationToken, progress, buffer, entry.Size, entry.Crc is long crc ? unchecked((uint)crc) : null);
+            if (actual != entry.Size)
+            {
+                throw new InvalidDataException("Archive entry size does not match its contents.");
+            }
         }
+        if (index.Values.Any(entry => !entry.IsDirectory))
+        {
+            throw new InvalidDataException("Archive is missing a declared file.");
+        }
+    }
+
+    private void ValidateInnerArchive(string path, CancellationToken cancellationToken)
+    {
         JunctionArchive archive = new(path);
         if (archive.Entries.Count > limits.FileCount)
         {
             throw new InvalidDataException("Archive exceeds the configured file count limit.");
         }
         long total = 0;
+        double expansionLimit = Math.Max(new FileInfo(path).Length, 1) * (double)limits.ExpansionRatio;
         byte[] buffer = new byte[128 * 1024];
         foreach (JunctionArchiveEntry entry in archive.Entries)
         {
@@ -389,7 +550,7 @@ public sealed partial class ModPackageInstaller
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 total = checked(total + read);
-                if (total > limits.ExpandedBytes || total > Math.Max(new FileInfo(path).Length, 1) * (double)limits.ExpansionRatio)
+                if (total > limits.ExpandedBytes || total > expansionLimit)
                 {
                     throw new InvalidDataException("IROJ exceeds the configured expansion limits.");
                 }
@@ -414,18 +575,14 @@ public sealed partial class ModPackageInstaller
         return stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && stem[3] is >= '0' and <= '9';
     }
 
-    private long CopyBounded(Stream input, string path, CancellationToken cancellationToken, bool rewind = false, long? maximum = null, uint? expectedCrc = null)
+    private long CopyBounded(Stream input, string path, CancellationToken cancellationToken, InspectionProgress? progress, byte[]? buffer = null, long? maximum = null, uint? expectedCrc = null)
     {
-        if (rewind)
-        {
-            input.Position = 0;
-        }
         using FileStream output = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        byte[] buffer = new byte[128 * 1024];
+        buffer ??= new byte[128 * 1024];
         long total = 0;
-        uint crc = uint.MaxValue;
+        Crc32? crc = expectedCrc.HasValue ? new Crc32() : null;
         int read;
-        while ((read = input.Read(buffer)) > 0)
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
             total = checked(total + read);
@@ -433,38 +590,16 @@ public sealed partial class ModPackageInstaller
             {
                 throw new InvalidDataException("Payload exceeds the configured size limit.");
             }
-            if (expectedCrc is not null)
-            {
-                for (int index = 0; index < read; index++)
-                {
-                    crc = CrcTable[(crc ^ buffer[index]) & 255] ^ (crc >> 8);
-                }
-            }
+            crc?.Append(buffer.AsSpan(0, read));
             output.Write(buffer, 0, read);
+            progress?.Advance(read);
         }
-        if (expectedCrc is uint expected && ~crc != expected)
+        if (crc is not null && crc.GetCurrentHashAsUInt32() != expectedCrc)
         {
             throw new InvalidDataException("Archive entry CRC does not match its contents.");
         }
         output.Flush(true);
         return total;
-    }
-
-    private static readonly uint[] CrcTable = CreateCrcTable();
-
-    private static uint[] CreateCrcTable()
-    {
-        uint[] result = new uint[256];
-        for (uint index = 0; index < result.Length; index++)
-        {
-            uint value = index;
-            for (int bit = 0; bit < 8; bit++)
-            {
-                value = (value >> 1) ^ ((value & 1) == 0 ? 0 : 0xedb88320);
-            }
-            result[index] = value;
-        }
-        return result;
     }
 
     private void CheckSpace(long bytes)
@@ -485,8 +620,9 @@ public sealed partial class ModPackageInstaller
             EnsureNoLinks(directory);
             foreach (string path in Directory.EnumerateFileSystemEntries(directory))
             {
-                EnsureNoLinks(path);
-                if (Directory.Exists(path))
+                FileAttributes attributes = File.GetAttributes(path);
+                RejectLink(attributes);
+                if ((attributes & FileAttributes.Directory) != 0)
                 {
                     pending.Push(path);
                 }
@@ -507,23 +643,36 @@ public sealed partial class ModPackageInstaller
     {
         for (string? current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current))
         {
-            if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+            try
             {
-                throw new InvalidDataException("Installation paths must not contain links or reparse points.");
+                RejectLink(File.GetAttributes(current));
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Publication also checks paths whose final components have not been created.
             }
         }
     }
 
-    private static string Fingerprint(string path, bool includeSettings, CancellationToken cancellationToken = default)
+    private static void RejectLink(FileAttributes attributes)
+    {
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidDataException("Installation paths must not contain links or reparse points.");
+        }
+    }
+
+    private static string Fingerprint(string path, bool includeSettings, CancellationToken cancellationToken = default, InspectionProgress? progress = null)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[128 * 1024];
-        IEnumerable<string> files = Directory.Exists(path) ? SafeFiles(path).Order(StringComparer.OrdinalIgnoreCase) : [path];
+        bool directory = Directory.Exists(path);
+        IEnumerable<string> files = directory ? SafeFiles(path).Order(StringComparer.OrdinalIgnoreCase) : [path];
         foreach (string file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
             EnsureNoLinks(file);
-            string relative = Directory.Exists(path) ? Path.GetRelativePath(path, file).Replace('\\', '/') : "payload";
+            string relative = directory ? Path.GetRelativePath(path, file).Replace('\\', '/') : "payload";
             if (!includeSettings && relative.Equals("mod.ini", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -536,6 +685,7 @@ public sealed partial class ModPackageInstaller
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 fileHash.AppendData(buffer, 0, read);
+                progress?.Advance(read);
             }
             hash.AppendData(fileHash.GetHashAndReset());
         }

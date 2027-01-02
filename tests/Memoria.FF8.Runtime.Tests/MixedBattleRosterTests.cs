@@ -220,7 +220,7 @@ public sealed class MixedBattleRosterTests
         foreach (BattleSession owner in new[] { battle, restored })
         {
             DetachedExpandedAiFixture.InterpretLeadingInitializers(owner);
-            DetachedExpandedAiFixture.InvokeBattle(owner, "AdvanceNativeHostTime");
+            DetachedExpandedAiFixture.InvokeBattle(owner, "AdvanceNativeHostTime", NativeBattleFrameCadence.Original);
         }
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
         Assert.Equal(battle.ReadBattlePresentationRoster().Owners, restored.ReadBattlePresentationRoster().Owners);

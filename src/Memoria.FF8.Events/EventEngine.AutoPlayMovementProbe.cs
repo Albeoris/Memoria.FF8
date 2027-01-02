@@ -351,14 +351,7 @@ public sealed partial class EventEngine
             return false;
         }
         Vector3 current = new(from.X >> 12, from.Y >> 12, from.Z >> 12);
-        Vector3 proposed = new(to.X >> 12, to.Y >> 12, from.Z >> 12);
-        int distance = NativeInfDistance(start, end, proposed, out _);
-        if (distance < -1)
-        {
-            throw new NotSupportedException("Native autoplay door distance overflow is unsupported.");
-        }
-        int radius = (ushort)player.PushRadius;
-        return distance >= 0 && distance < (long)radius * radius && NativeInfCrosses(start, end, current, proposed);
+        return QueryDoorLine(start, end, current, to, (ushort)player.PushRadius).Crossing;
     }
 
     /// <summary>Observes a real callback while preserving the host's existing movement and gateway observers.</summary>

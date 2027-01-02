@@ -77,7 +77,7 @@ public sealed partial record NativeRefinementDefinitions(string ExecutableHash, 
         }
         SortedDictionary<int, int> levels = [];
         // 4C2B40 includes every acquired GF, whether junctioned or not.
-        foreach (int id in Enumerable.Range(0, 16).Where(id => (vitals.GuardianForces[id].Flags & 1) != 0))
+        foreach (int id in Enumerable.Range(0, vitals.GuardianForces.Length).Where(vitals.IsGuardianAvailable))
         {
             int level = NativeStatDefinitions.Level(vitals.GuardianForces[id].Experience, vitals.Definitions.GuardianForces[id]);
             foreach (NativeGuardianForceAbility ability in vitals.GuardianForceAbilities(id).Where(entry => entry.Learned && IsRefinementAbility(entry.Ability)))

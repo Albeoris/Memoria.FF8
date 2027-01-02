@@ -31,7 +31,7 @@ public sealed partial class GameAssets
         string language = resources.Source.Language;
         if (nativeNamingTable is null || nativeNamingGeneration != generation)
         {
-            MngrpStringTableGroupSection group = (MngrpStringTableGroupSection)MngrpArchive.ReadSection(ReadResource(new ResourceKey("menu/mngrp.bin")), ReadResource(new ResourceKey("menu/mngrphd.bin")), NativeTextEncoding.Create(language), 2);
+            MngrpStringTableGroupSection group = (MngrpStringTableGroupSection)MngrpArchive.ReadSection(ReadResource(new ResourceKey("menu/mngrp.bin")), ReadResource(new ResourceKey("menu/mngrphd.bin")), NativeTextEncoding.Create(resources.TextLanguage(new("menu/mngrp.bin"))), 2);
             nativeNamingTable = group.Tables[5] ?? throw new InvalidDataException("Missing native naming table.");
             nativeNamingGeneration = generation;
         }

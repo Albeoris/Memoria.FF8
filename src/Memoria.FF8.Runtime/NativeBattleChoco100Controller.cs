@@ -265,13 +265,7 @@ public static class NativeBattleChoco100Controller
 
         void Target(uint address)
         {
-            NativeBattleModulePoolTask task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(hierarchy.Read(address), inputs.ReadModel, inputs.ReadPoseSource);
-            BattleModelOwner actor = task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner;
-            NativeBattleGraphicsModel model = inputs.ReadModel(actor);
-            NativeBattlePoseSource source = inputs.ReadPoseSource(actor);
-            NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Native Choco100 target bounds require its current sequence.");
-            NativeBattleDecodedPose pose = sequence.DecodedPose ?? source.Sample(sequence.Pose ?? throw new NotSupportedException("Native Choco100 target pose is unknown."), sequence.PoseFrame114 ?? throw new NotSupportedException("Native Choco100 target frame is unknown."), sequence.PoseFlags109);
-            task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, source, pose);
+            NativeBattleModulePoolTask task = NativeBattleChoco97Controller.UpdateTarget(hierarchy.Read(address), inputs.ReadModel, inputs.ReadPoseSource, inputs.ReadForeign);
             Store(address, task);
             switch (Stage(task))
             {

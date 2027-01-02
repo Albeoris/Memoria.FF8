@@ -9,6 +9,7 @@ Set these in the shell before starting the launcher, engine or test process. An 
 | Variable | Purpose and precedence |
 | --- | --- |
 | `MEMORIA_FF8_GAME_DIR` | Installed game directory. Used when `--game-dir` is absent. |
+| `MEMORIA_FF9_GAME_DIR` | [FFIX Steam installation](../developers/ff9.md) for IX commands and optional resource checks. An explicit `--game-dir` takes precedence. |
 | `MEMORIA_FF8_CHOCOBO_WORLD_EXE` | Optional path to the recognized English Classic Chocobo World companion for either edition. Consulted after the selected game directory and before a neighboring Steam Classic installation. |
 | `MEMORIA_FF8_MODEL_SOURCE_DIR` | Optional installed source for visual models in direct engine launches. `--model-source-dir` overrides it. The launcher uses its explicit Model resources setting instead of inheriting this variable. |
 | `FF8_GAME_DIRECTORY` | Fallback game directory when `MEMORIA_FF8_GAME_DIR` is unset. |

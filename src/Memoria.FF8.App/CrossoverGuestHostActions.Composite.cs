@@ -147,10 +147,24 @@ internal sealed partial class CrossoverGuestHostActions
             {
                 return NativeBattleContactHalf.FromScratch(owner, 3, 9, 0, 1, 0, 0);
             }
-            byte flags = PreparedContactFlags(original, preparedContact);
-            NativeBattleContactPresentation presentation = NativeBattleContactPresentations.Complete(original.DamagePresentation, flags, preparedContact.Receipt.Damage.Damage < 0 ? (byte)1 : (byte)0, original.AttackType, false);
-            return NativeBattleContactHalf.FromScratch(owner, presentation.Sequence, presentation.Flags2, presentation.HitFlags3, (ushort)(preparedContact.Receipt.Target.Statuses & 1), Math.Abs(preparedContact.Receipt.Damage.Damage), 0);
+            return PreparedPresentationContact(original, preparedContact, owner);
         }
+    }
+
+    private void ReplaceBoostedGuardianContacts(ImmutableArray<Ff7BattleGuestCompositeContact> contacts)
+    {
+        if (fire is not { Presentation: { Action: { SplitOnDefeat: true } action, Effect: { } effect } } current)
+        {
+            throw new InvalidDataException("The boosted Guardian Force lost its active presentation.");
+        }
+        (ImmutableArray<CrossoverNativeMagicTarget> targets, ImmutableArray<CrossoverNativeMagicTarget> stream) = ReadCompositePresentationContacts(contacts, action);
+        effect.ReplaceHostedContacts(stream.Select(target => new NativeBattleContactPacket(target.Contact, null)));
+        fire = current with
+        {
+            Prepared = contacts[0].HitDescription,
+            CompositePrepared = contacts,
+            Presentation = current.Presentation with { Contact = stream[0].Contact, Targets = targets, Contacts = stream }
+        };
     }
 
     private sealed class SourcePreparation : IFf7BattleGuestDeferredPreparationTransaction

@@ -69,10 +69,12 @@ public static partial class MenuCatalog
         Add("junction-ability", "Junction · Ability", "Choose a passive ability slot.", true, PassiveSlots, c => [c.SystemText("ui.register.details.assigned.abilities", "Assigned abilities:"), .. (c.Character?.Abilities ?? []).Take(4)], MenuLayout.Junction);
         Add("junction-ability-choice", "Junction · Select Ability", "Choose a learned passive ability from the junctioned GFs.", true, c => PassiveChoices(c), c => [c.FormatSystemText("ui.register.details.selected.ability.slot", "Selected ability slot: {0}", c.AbilitySlot + 1)], MenuLayout.Junction);
 
-        Add("item", "Item", "Use and arrange inventory.", true, c => [Link(c, "item-use", c.SystemText("ui.register.entry.help.use", "Use"), c.SystemText("ui.register.entry.help.choose.an.item.and.character.target", "Choose an item and character target.")), Link(c, "item-rearrange", c.SystemText("ui.register.entry.help.rearrange", "Rearrange"), c.SystemText("ui.register.entry.help.exchange.two.inventory.positions", "Exchange two inventory positions.")), Action(c, "sort", c.SystemText("ui.register.entry.help.sort", "Sort"), c.SystemText("ui.register.entry.help.sort.inventory.in.the.original.item.order", "Sort inventory in the original item order."), "item-sort")], InventoryDetails, main: true);
+        Add("item", "Item", "Use and arrange inventory.", true, c => [Link(c, "item-use", c.SystemText("ui.register.entry.help.use", "Use"), c.SystemText("ui.register.entry.help.choose.an.item.and.character.target", "Choose an item and character target.")), Link(c, "item-rearrange", c.SystemText("ui.register.entry.help.rearrange", "Rearrange"), c.SystemText("ui.register.entry.help.exchange.two.inventory.positions", "Exchange two inventory positions.")), Action(c, "sort", c.SystemText("ui.register.entry.help.sort", "Sort"), c.SystemText("ui.register.entry.help.sort.inventory.in.the.original.item.order", "Sort inventory in the original item order."), "item-sort"), .. BattleItemOrderLink(c)], InventoryDetails, main: true);
+        Add("item-battle-order", "Item · Battle order", "Choose a battle item to move.", false, c => BattleItemOrderEntries(c, false));
+        Add("item-battle-position", "Item · Battle order", "Choose the destination of the battle item.", false, c => BattleItemOrderEntries(c, true));
         Add("item-use", "Item · Use", "Select an item.", true, ItemUseEntries, InventoryDetails);
         Add("item-target", "Item · Target", "Select the target character.", true, c => Targets(c, "item-use"), c => [c.FormatSystemText("ui.register.details.item", "Item: {0}", c.Item?.Name ?? c.SystemText("ui.register.value.unavailable", "Unavailable")), c.FormatSystemText("ui.register.details.quantity", "Quantity: {0}", c.Item?.Quantity.ToString() ?? "?"), c.Item?.Description ?? c.SystemText("ui.register.details.no.item.projection", "No item projection."), .. CharacterDetails(c)]);
-        Add("item-forget", "Item · Forget Ability", "Choose the selected GF's ability to forget.", true, c => c.GuardianForce?.LearningChoices.Select(choice => Action(c, choice.Id, choice.Name, c.SystemText("ui.register.entry.help.use.one.amnesia.greens.to.forget.this.ability", "Use one Amnesia Greens to forget this ability."), "item-use", target: $"item-target-{c.GuardianForce.NativeId + 16}", value: choice.Id)).ToArray() ?? [], c => [c.FormatSystemText("ui.register.details.item", "Item: {0}", c.Item?.Name), c.FormatSystemText("ui.register.details.gf", "GF: {0}", c.GuardianForce?.Name)]);
+        Add("item-forget", "Item · Forget Ability", "Choose the selected GF's ability to forget.", true, c => c.GuardianForce?.LearningChoices.Where(choice => !int.TryParse(choice.Id, out int ability) || ability < 256).Select(choice => Action(c, choice.Id, choice.Name, c.SystemText("ui.register.entry.help.use.one.amnesia.greens.to.forget.this.ability", "Use one Amnesia Greens to forget this ability."), "item-use", target: $"item-target-{c.GuardianForce.NativeId + 16}", value: choice.Id)).ToArray() ?? [], c => [c.FormatSystemText("ui.register.details.item", "Item: {0}", c.Item?.Name), c.FormatSystemText("ui.register.details.gf", "GF: {0}", c.GuardianForce?.Name)]);
         Add("item-rearrange", "Item · Rearrange", "Choose the item to move.", true, c => c.Data.Items.Select(i => new MenuEntry(i.Id, $"{i.Name}   {i.Quantity}", c.SystemText("ui.register.entry.help.choose.its.destination.position.next", "Choose its destination position next."), "item-position", new MenuAction("select-item", i.Id))).ToArray(), InventoryDetails);
         Add("item-position", "Item · Destination", "Choose the inventory position to exchange.", true, c => c.Data.Items.Select(i => Action(c, i.Id, i.Name, c.SystemText("ui.register.entry.help.exchange.the.fixture.item.positions", "Exchange the fixture item positions."), "item-move", target: i.Id)).ToArray(), c => [c.FormatSystemText("ui.register.details.moving", "Moving: {0}", c.Item?.Name), .. Boundary(c)]);
 
@@ -190,6 +192,23 @@ public static partial class MenuCatalog
         Add("debug-room", "Debug Room", "Development, inspection and session tools.", false, c => c.DebugRoomEntries());
     }
 
+    private static IEnumerable<MenuEntry> BattleItemOrderLink(MenuController controller)
+    {
+        if (controller.Data.SupportedActions.Contains(BattleItemArrangementMenu.Exchange))
+        {
+            yield return Link(controller, "item-battle-order", controller.SystemText("ui.item.battle-order", "Battle order"), controller.SystemText("ui.item.battle-order.help", "Change the order of items in battle."));
+        }
+    }
+
+    private static MenuEntry[] BattleItemOrderEntries(MenuController controller, bool destination)
+    {
+        string prompt = destination ? controller.SystemText("ui.item.battle-order.destination", "Choose the destination.") : controller.SystemText("ui.item.battle-order.source", "Choose a battle item to move.");
+        bool sourceInStock = controller.Data.BattleItemRows.Any(item => item.Id == controller.BattleOrderSource && item.Quantity > 0);
+        return controller.Data.BattleItemRows.Select(item => destination
+            ? Action(controller, item.Id, item.Name, prompt, BattleItemArrangementMenu.Exchange, controller.BattleOrderSource, item.Id) with { Enabled = sourceInStock || item.Quantity > 0 }
+            : new MenuEntry(item.Id, item.Name, prompt, "item-battle-position", new MenuAction("select-battle-row", item.Id))).ToArray();
+    }
+
     private static MenuEntry Link(MenuController c, string destination, string label, string help) => new(destination, label, help, destination);
     private static MenuEntry Action(MenuController c, string id, string label, string help, string kind, string subject = "", string target = "", string value = "") => new(id, label, help, Action: new MenuAction(kind, subject, target, value));
     private static IReadOnlyList<string> Boundary(MenuController c) => c.ScreenId == "debug-room" ? [c.Data.SourceDescription] : [];
@@ -258,8 +277,13 @@ public static partial class MenuCatalog
             string help = transfer
                 ? c.FormatSystemText("ui.register.entry.help.transfer.from.to", "Transfer {0} from {1} to {2}.", force.Name, owner!.Name, c.Character?.Name)
                 : c.FormatSystemText("ui.register.entry.help.junction.to", "Junction {0} to {1}.", force.Name, c.Character?.Name);
-            bool enabled = !c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-gf", force.Id) && (!transfer || c.ClassicJunctionActionAvailable("junction-gf-reassign", force.Id));
-            return new MenuEntry(force.Id, force.Name, c.ClassicJunctionText(74, help), Action: new MenuAction("junction-gf", force.Id), Enabled: enabled);
+            bool allowed = force.CanJunction(c.Character?.Id);
+            if (!allowed)
+            {
+                help = c.SystemText("guardian.roster.character.locked", "This Guardian Force is reserved for another character.");
+            }
+            bool enabled = allowed && (!c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-gf", force.Id) && (!transfer || c.ClassicJunctionActionAvailable("junction-gf-reassign", force.Id)));
+            return new MenuEntry(force.Id, force.Name, allowed ? c.ClassicJunctionText(74, help) : help, Action: new MenuAction("junction-gf", force.Id), Enabled: enabled);
         }).ToArray();
     }
 
@@ -374,7 +398,7 @@ public static partial class MenuCatalog
         }
         if (kind == "item-use" && c.Item?.NativeFieldTargetsGuardianForce == true)
         {
-            return c.Data.GuardianForces.Select(gf => Action(c, gf.Id, c.FormatSystemText("ui.targets.entry.label.hp", "{0}   HP {1} / {2}", gf.Name, MenuController.Number(gf.CurrentHp), MenuController.Number(gf.MaximumHp)), c.SystemText("ui.targets.entry.help.use.the.selected.item.on.this.gf", "Use the selected item on this GF."), kind, target: $"item-target-{gf.NativeId + 16}")).ToArray();
+            return c.Data.GuardianForces.Where(gf => !c.Item.NativeFieldRenamesGuardian || gf.NativeId is < 16).Select(gf => Action(c, gf.Id, c.FormatSystemText("ui.targets.entry.label.hp", "{0}   HP {1} / {2}", gf.Name, MenuController.Number(gf.CurrentHp), MenuController.Number(gf.MaximumHp)), c.SystemText("ui.targets.entry.help.use.the.selected.item.on.this.gf", "Use the selected item on this GF."), kind, target: $"item-target-{gf.NativeId + 16}")).ToArray();
         }
         string help = TargetHelp();
         List<MenuEntry> entries = c.Data.Characters.Where(ch => kind != "item-use" || c.IsDemo || ch.NativeFieldItemTargetAllowed && (c.Item?.NativeFieldQuistisOnly != true || ch.NativeId == 3)).Select(ch => new MenuEntry(ch.Id, c.FormatSystemText("ui.targets.entry.label.hp.alternate", "{0}   HP {1}", ch.Name, MenuController.Hp(ch)), help, Action: new MenuAction(kind, TargetId: ch.Id), Enabled: CanTarget(ch))).ToList();
@@ -391,6 +415,10 @@ public static partial class MenuCatalog
 
         bool CanTarget(MenuCharacter character)
         {
+            if (kind == "item-use" && character.IsVisitor && c.Item?.SupportsVisitorRecovery != true)
+            {
+                return false;
+            }
             if (kind == "junction-exchange")
             {
                 return character.Id != c.ExchangeId && (c.IsDemo || c.Data.SupportedActions.Contains(kind));

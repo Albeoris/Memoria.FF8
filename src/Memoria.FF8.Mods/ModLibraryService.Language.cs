@@ -27,9 +27,15 @@ public sealed partial class ModLibraryService
         Volatile.Write(ref languageIndex, await OfficialModCatalog.RefreshAsync(officialCacheDirectory!, client, force, lifetime.Token, languageIndex: true).ConfigureAwait(false));
     }
 
-    private static bool IsLanguageJob(RemoteModEntry entry, RemoteCatalogSnapshot current)
+    // An ordinary mod can also have a reviewed language offer. Its two routes share receipts but
+    // must not take over one another's queued installation or resume a cancelled language choice.
+    private const string ProjectedLanguageTarget = OfficialModCatalog.SourceId + "/language";
+
+    private static bool IsLanguageJob(DownloadJobSnapshot job, RemoteCatalogSnapshot current)
     {
-        return LanguagePackages.IsLanguage(entry) || current.Entries.Any(candidate => candidate.SourceId == entry.SourceId && candidate.Id == entry.Id && LanguagePackages.IsLanguage(candidate));
+        RemoteModEntry entry = job.Entry;
+        return job.TargetProfile == ProjectedLanguageTarget || LanguagePackages.IsLanguage(entry)
+            || current.Entries.Any(candidate => candidate.SourceId == entry.SourceId && candidate.Id == entry.Id && LanguagePackages.IsLanguage(candidate));
     }
 
     public async Task<string?> AcquireLanguageAsync(GameLanguageOffer offer, ModPackageInstaller destination, CancellationToken cancellationToken = default, bool update = false, IProgress<LanguageAcquisitionProgress>? progress = null)
@@ -130,7 +136,8 @@ public sealed partial class ModLibraryService
                 }
                 if (member.Plan is { } plan)
                 {
-                    await destination.RequestInstallAsync(plan, autoEnableNewMods: false, cancellationToken: token, repair: member.Status is { Installed: false, Error: not null } && member.Entry.Official is not null).ConfigureAwait(false);
+                    bool acceptNewer = plan.VersionWarning is not null && LanguagePackages.AcceptNewerJunctionLanguage(plan, offer.Metadata);
+                    await destination.RequestInstallAsync(plan, autoEnableNewMods: false, cancellationToken: token, repair: member.Status is { Installed: false, Error: not null } && member.Entry.Official is not null, allowVersionMismatch: acceptNewer).ConfigureAwait(false);
                 }
                 string applied = alreadyApplied ? member.Status!.PackageId : ApplyLanguagePackage(destination, member.Entry, token);
                 if (member.Entry.Id == release.Id && member.Entry.SourceId == release.SourceId)
@@ -226,6 +233,10 @@ public sealed partial class ModLibraryService
 
     private static string DownloadTarget(RemoteModEntry release, ModPackageInstaller destination)
     {
+        if (release.ProjectedLanguageOffers is not null)
+        {
+            return ProjectedLanguageTarget;
+        }
         return release.SourceId == OfficialModCatalog.SourceId ? OfficialModCatalog.SourceId : destination.TargetProfile;
     }
 

@@ -17,7 +17,11 @@ internal sealed partial class GameWorld : IDisposable
     private readonly bool ownsMovieClock;
     private readonly GameAssets assets;
     public ITextTermSource TextTerms => assets.ReadNativeTextTerms();
-    internal IReadOnlyDictionary<int, string> FieldDialogueNames(string encoded) => DialogueTextFormatter.LocalizedCharacterNames(encoded, Events.Scene.Names, assets.Resources);
+    internal IReadOnlyDictionary<int, string> FieldDialogueNames(string encoded)
+    {
+        IReadOnlyDictionary<int, string> names = crossoverAppearance is CrossoverAppearance guests ? guests.DialogueNames(encoded, Events.Scene.Names, visitingWorlds?.Read()?.Ff8CharacterNameOverrides, ReadNameDefault) : Events.Scene.Names;
+        return DialogueTextFormatter.LocalizedCharacterNames(encoded, names, assets.Resources);
+    }
     private readonly bool ownsAssets;
     private readonly ResourceService? resources;
     private readonly IModelOverrideSource? modelOverrides;
@@ -197,9 +201,14 @@ internal sealed partial class GameWorld : IDisposable
         {
             clock.ResolveGameFile = resolveGameFile;
         }
+        if (modelOverrides is GameResourceHost guardianHost)
+        {
+            session.SynchronizeGuardianRoster(guardianHost.GuardianRules.Roster);
+        }
         Events = new EventEngine(session);
         Events.ResolveNativeMenuRules = () => GameplayPolicy.MenuRules;
         Events.ResolveNameDefault = ReadNameDefault;
+        Events.ResolveNamePresentation = VisitorNamePresentation;
         Events.ReadBattlePartyCapacity = () => EffectiveBattleAllyCount;
         Events.PreparingCheckpoint += CaptureNativeTutorialPlayback;
         Events.IsInspectionScriptEnabled = (objectId, scriptId) => !inspectionDisabledScripts.Contains((objectId, scriptId));
@@ -697,9 +706,24 @@ internal sealed partial class GameWorld : IDisposable
 
     private NativeFieldPaletteSlots fieldPaletteSlots = new();
 
+    private ICrossoverAppearance? crossoverAppearance;
+
+    internal void SetCrossoverAppearance(ICrossoverAppearance? appearance)
+    {
+        crossoverAppearance = appearance;
+        if (worldScene is not null)
+        {
+            worldScene.AppearanceProvider = appearance;
+        }
+        if (renderer != null)
+        {
+            renderer.AppearanceProvider = appearance;
+        }
+    }
+
     private FieldRenderer CreateFieldRenderer(FieldAssets field, int width, int height)
     {
-        return new(field, width, height, AllocateSoftwareFieldFramebuffer) { SharedBackgroundAtlas = backgroundAtlases, NativePaletteSlots = fieldPaletteSlots };
+        return new(field, width, height, AllocateSoftwareFieldFramebuffer) { SharedBackgroundAtlas = backgroundAtlases, NativePaletteSlots = fieldPaletteSlots, AppearanceProvider = crossoverAppearance };
     }
 
     public bool SetRenderSize(int width, int height)
@@ -808,6 +832,12 @@ internal sealed partial class GameWorld : IDisposable
         {
             return new PlayerActionResult(false, NextTrigger, 0, insufficientStock) { PresentMenuRejection = true };
         }
+        using VisitorRecovery? visitors = BeginVisitorRecovery(action);
+        if (visitors is not null && action.Kind == PlayerActionKind.UseFieldItem && action.Quantity is int target &&
+            FieldItemCatalog.FieldItem(action.Value) is { SupportsRecovery: false } item && (item.SupportsBlueMagicUse || item.SupportsCharacterUse) && visitors.Read(target) is not null)
+        {
+            return new PlayerActionResult(false, NextTrigger, 0, "This item requires an FFVIII character.") { PresentMenuRejection = true };
+        }
         int acquiredBeforeItem = action.Kind == PlayerActionKind.UseFieldItem ? AcquiredGuardianForceMask() : 0;
         if (action.Kind is PlayerActionKind.TriadSelectCard or PlayerActionKind.TriadPlaceCard or PlayerActionKind.TriadAutoMove or PlayerActionKind.TriadTradeCard || Events.PendingTripleTriad is not null && action.Kind is PlayerActionKind.Confirm or PlayerActionKind.Cancel or PlayerActionKind.Wait)
         {
@@ -825,9 +855,11 @@ internal sealed partial class GameWorld : IDisposable
             {
                 QueueItemGuardianForceNames(action.Value, acquiredBeforeItem);
             }
+            visitors?.Commit(worldResult);
             return worldResult;
         }
         PlayerActionResult result = Events.Apply(action);
+        visitors?.Commit(result);
         if (result.Accepted && action.Kind == PlayerActionKind.UseFieldItem)
         {
             QueueItemGuardianForceNames(action.Value, acquiredBeforeItem);

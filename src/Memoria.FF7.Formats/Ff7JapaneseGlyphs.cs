@@ -56,6 +56,8 @@ internal static class Ff7JapaneseGlyphs
         "処匹杯暑坊週秀看軽棊和平王姫庭観航横帳丘亭財律布規謀積刻陥類",
     ];
 
+    internal static bool IsAssigned(int bank, byte code) => code < Banks[bank].Length;
+
     public static char Decode(int bank, byte code)
     {
         string glyphs = Banks[bank];

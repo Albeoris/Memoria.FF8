@@ -125,6 +125,12 @@ internal readonly record struct BattleHudTargetList(UiRect Panel, BattleDrawLayo
     }
 }
 
+internal readonly record struct BattleHudVitalText(long HitPoints, long Maximum)
+{
+    public string CurrentText { get; } = HitPoints.ToString();
+    public string MaximumText { get; } = Maximum.ToString();
+}
+
 internal readonly record struct BattleHudLayout(UiRect Bounds)
 {
     public const float CompactTargetStatusOffset = 25;
@@ -256,6 +262,11 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
 
     public void DrawVitals(IUiCanvas canvas, string name, long hp, long maximumHp, float y, float textScale, UiColor nameColor, UiColor hpColor, int? mp = null, int maximumMp = 0, float? compactHeight = null, BattleHudVitalColumns? columns = null, float? nameCenterY = null, float mpOffset = 23)
     {
+        DrawVitals(canvas, name, new BattleHudVitalText(hp, maximumHp), y, textScale, nameColor, hpColor, mp, maximumMp, compactHeight, columns, nameCenterY, mpOffset);
+    }
+
+    public void DrawVitals(IUiCanvas canvas, string name, BattleHudVitalText hp, float y, float textScale, UiColor nameColor, UiColor hpColor, int? mp = null, int maximumMp = 0, float? compactHeight = null, BattleHudVitalColumns? columns = null, float? nameCenterY = null, float mpOffset = 23)
+    {
         float fontSize = columns?.FontSize ?? VitalsFontSize(textScale, compactHeight);
         float hpLeft = columns?.CurrentHpLeft ?? CurrentHpLeft;
         float height = compactHeight ?? 30;
@@ -273,9 +284,9 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         {
             canvas.Text(name, fontSize, nameBounds, nameColor);
         }
-        DrawVitalNumber(canvas, hp.ToString(), fontSize, Rect(hpLeft - (CurrentHpRight - hpLeft) * 0.05f, y, (CurrentHpRight - hpLeft) * 1.05f, height), hpColor, UiAlignment.End);
+        DrawVitalNumber(canvas, hp.CurrentText, fontSize, Rect(hpLeft - (CurrentHpRight - hpLeft) * 0.05f, y, (CurrentHpRight - hpLeft) * 1.05f, height), hpColor, UiAlignment.End);
         DrawVitalNumber(canvas, "/", fontSize, Rect(738, y, 14, height), white);
-        DrawVitalNumber(canvas, maximumHp.ToString(), fontSize, Rect(MaximumHpLeft, y, MaximumHpWidth * 1.05f, height), white);
+        DrawVitalNumber(canvas, hp.MaximumText, fontSize, Rect(MaximumHpLeft, y, MaximumHpWidth * 1.05f, height), white);
         if (mp is int currentMp)
         {
             DrawVitalNumber(canvas, $"MP {currentMp}/{maximumMp}", Math.Min(13 * textScale, 15) * Scale, Rect(666.5f, y + mpOffset, 157.5f, 15), new UiColor(120, 227, 255), UiAlignment.End);
@@ -300,7 +311,9 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         float fontSize = VitalsFontSize(textScale, compactHeight);
         fontSize = UiTextOverflow.FitFontSize(fontSize, (compactHeight ?? 30) * Scale, canvas.MeasureText("Mg", fontSize, float.PositiveInfinity).Height);
         float maximumWidth = (MaximumHpWidth - 1) * Scale;
-        float fullWidth = MeasureHpDigitsWidth(canvas, fontSize, maximumHp.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
+        Span<char> digits = stackalloc char[20];
+        maximumHp.TryFormat(digits, out int length, provider: System.Globalization.CultureInfo.InvariantCulture);
+        float fullWidth = MeasureHpDigitsWidth(canvas, fontSize, length);
         if (fullWidth > maximumWidth)
         {
             fontSize *= maximumWidth / fullWidth;

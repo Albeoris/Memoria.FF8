@@ -1,3 +1,4 @@
+using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 
@@ -38,9 +39,23 @@ internal sealed partial class Ff7Scene
         (Ff7NativeBattleStatuses.Imprisoned, new("Imprisoned"))
     ];
 
-    internal static BattleHudElement.StatusBadge[] Ff7StatusBadges(uint statuses)
+    internal static BattleHudElement.StatusBadge[] Ff7StatusBadges(uint statuses, IFf7TextLocalizer? localizer = null)
     {
-        return BattleStatuses.Where(status => (statuses & status.Mask) != 0).Select(status => status.Badge).ToArray();
+        return BattleStatuses.Where(status => (statuses & status.Mask) != 0).Select(status => status.Badge with { Name = StatusName(status.Mask, status.Badge.Name, localizer) }).ToArray();
+    }
+
+    private static string StatusName(uint mask, string fallback, IFf7TextLocalizer? localizer)
+    {
+        if (localizer is null || !System.Numerics.BitOperations.IsPow2(mask))
+        {
+            return fallback;
+        }
+        int index = System.Numerics.BitOperations.TrailingZeroCount(mask);
+        if (localizer.Find(Ff7TextKeys.Executable("battleStatus", index)) is { Length: > 0 } shortName)
+        {
+            return shortName;
+        }
+        return localizer.Find(Ff7TextKeys.Executable("status", index)) is { Length: > 0 } fullName ? fullName : fallback;
     }
 
     internal static BattleHudElement.AtbVisualStatus Ff7AtbStatus(uint statuses)

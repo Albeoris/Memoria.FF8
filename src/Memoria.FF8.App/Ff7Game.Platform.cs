@@ -14,7 +14,7 @@ internal sealed partial class Ff7Game
         {
             return;
         }
-        GamePlatformContext context = GamePlatformContextResolver.ResolveFf7(installation.RootDirectory, launchOptions?.AchievementsLocalOnly == true || launchOptions?.IsAchievementToolSession == true);
+        GamePlatformContext context = GamePlatformContextResolver.ResolveFf7(installation.RootDirectory, launchOptions.AchievementsLocalOnly || launchOptions.IsAchievementToolSession);
         if (context.CanInitializeExternalBackend && context.Provider == GameDistributionProvider.Steam)
         {
             platformSession = new SteamPlatformSession(Path.Combine(Memoria.FF8.Platform.ApplicationInstallation.DataDirectory, "Steam", "steam_api64.dll"), context.ProductId!);

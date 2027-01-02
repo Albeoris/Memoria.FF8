@@ -19,6 +19,7 @@ internal sealed partial class RecreateGame
         {
             return;
         }
+        path = Ff7Localization.ProjectDirectory(path);
         if (localizationWorkbench.IsEditing)
         {
             pendingWorkshopTranslationPath = path;

@@ -8,6 +8,7 @@ public sealed partial class Ff7FieldHost
     public Func<PcFieldCamera?>? NativeBlinkCamera { get; set; }
     public Func<int, Ff7NativeModelPresentation>? NativeModelConfiguration { get; set; }
     public IReadOnlyList<byte>? NativeBlinkRandomTable { get; set; }
+    public bool AdvancedBlinking { get; init; }
 
     private void InitializeBlinkState(bool restoring)
     {

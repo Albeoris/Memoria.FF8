@@ -274,6 +274,16 @@ internal static class NativeMinigameTests
         return progress with { Characters = characters, Party = [0, 1, 2], Inventory = [new(0, 15), new(1, 10), new(7, 10)] };
     }
 
+    private static bool HasPendingItem(Ff7BattleSnapshot snapshot, int targetSlot, ushort itemId)
+    {
+        bool Matches(Ff7BattleQueuedCommand? command)
+        {
+            return command is { ActorSlot: < 3, CommandId: (byte)Ff7BattleCommand.Item } && command.Argument == itemId && (command.TargetMask & 1 << targetSlot) != 0;
+        }
+
+        return snapshot.Action is { Applied: false } action && Matches(action.Command) || snapshot.Queue.Slots.Any(entry => Matches(entry?.Command)) || snapshot.Queue.Ready.Any(Matches);
+    }
+
     private static void RunMotorball(Ff7Installation installation, Ff7Session session)
     {
         Ff7BattleSession battle = session.Battle!;
@@ -296,8 +306,10 @@ internal static class NativeMinigameTests
             if (battle.ReadyPlayer is int slot)
             {
                 IReadOnlyList<Ff7BattleCommandOption> options = battle.Commands(slot);
-                Ff7BattleActorState? fallen = battle.Actors.FirstOrDefault(actor => actor.Actor.Slot < 3 && actor.Actor.HitPoints == 0);
-                Ff7BattleActorState? injured = battle.Actors.Where(actor => actor.Actor.Slot < 3 && actor.Actor.HitPoints > 0 && actor.Actor.HitPoints * 2 <= actor.Actor.MaxHitPoints).OrderBy(actor => actor.Actor.HitPoints).FirstOrDefault();
+                // Several actors can choose a command before the first recovery reaches its target.
+                Ff7BattleSnapshot snapshot = battle.Capture();
+                Ff7BattleActorState? fallen = battle.Actors.FirstOrDefault(actor => actor.Actor.Slot < 3 && actor.Actor.HitPoints == 0 && !HasPendingItem(snapshot, actor.Actor.Slot, 7));
+                Ff7BattleActorState? injured = battle.Actors.Where(actor => actor.Actor.Slot < 3 && actor.Actor.HitPoints > 0 && actor.Actor.HitPoints * 2 <= actor.Actor.MaxHitPoints && !HasPendingItem(snapshot, actor.Actor.Slot, 1)).OrderBy(actor => actor.Actor.HitPoints).FirstOrDefault();
                 Ff7BattleCommandOption? revive = options.FirstOrDefault(option => option.Command == Ff7BattleCommand.Item && option.Argument == 7 && option.UnsupportedReason is null && fallen is not null && (option.ValidTargets & 1 << fallen.Actor.Slot) != 0);
                 Ff7BattleCommandOption? heal = options.FirstOrDefault(option => option.Command == Ff7BattleCommand.Item && option.Argument == 1 && option.UnsupportedReason is null && injured is not null && (option.ValidTargets & 1 << injured.Actor.Slot) != 0);
                 Ff7BattleCommandOption? attack = options.FirstOrDefault(option => option.Command is Ff7BattleCommand.Attack or Ff7BattleCommand.Limit && option.UnsupportedReason is null && (option.ValidTargets & 0x3F0) != 0);
@@ -311,7 +323,7 @@ internal static class NativeMinigameTests
             }
             try
             {
-                sawClockPause |= battle.Capture().ActionClockPaused;
+                sawClockPause = sawClockPause || battle.Capture().ActionClockPaused;
                 session.AdvanceTick(advanceClock: true, confirmBattleLimit: battle.BeatRushSelecting);
             }
             catch (NotSupportedException failure)

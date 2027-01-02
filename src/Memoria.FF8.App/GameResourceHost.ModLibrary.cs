@@ -35,6 +35,21 @@ internal sealed partial class GameResourceHost
     // Creation starts only local worker initialization. Network access begins with a catalog command.
     public IModLibraryService ModLibrary => modLibrary ??= CreateModLibrary();
 
+    internal static ModLibraryService CreateFf7ModLibrary(ModRuntime mods, string directory, string language)
+    {
+        string root = mods.PrimaryModsDirectory;
+        string identity = ModLibraryProfile.Identity(mods.LegacyModsDirectory, directory, ModLibraryProfile.Ff7Edition, language);
+        string profile = $"{ModLibraryProfile.Ff7Edition}/{language}/{identity}";
+        ModPackageInstaller Installer(string path) => ModLibraryProfile.CreateInstaller(path, directory, ModLibraryProfile.Ff7Edition, language, false, mods.PreferencesDirectory);
+        ModPackageInstaller installer = Installer(root);
+        ModPackageInstaller[] previous = mods.ModsDirectories
+            .Where(path => !ApplicationInstallation.ModPathComparer.Equals(path, root) && Directory.Exists(ModPackageInstaller.StateDirectoryFor(path)))
+            .Select(Installer).ToArray();
+        ModPackageInstaller[] installers = previous.Prepend(installer).OrderBy(item => item.ModsRoot, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.ModsRoot, StringComparer.Ordinal).ToArray();
+        string cache = Path.Combine(ApplicationPaths.Current.Cache, "mod-library", identity);
+        return new ModLibraryService(cache, installer, mods, profile, false, openDownloadPage: OpenModDownloadPage, officialCacheDirectory: OfficialModCatalog.DefaultCacheDirectory, officialSupported: true, applyPendingChanges: token => ApplyLiveModInstallationsAsync(installers, token), previousInstallers: previous, officialDownloadsDirectory: ModLibraryProfile.OfficialDownloadsDirectory(mods.LegacyModsDirectory, ApplicationPaths.Current));
+    }
+
     private ModLibraryService CreateModLibrary()
     {
         ModPackageInstaller[] eligible = previousModInstallers.Prepend(modInstaller!)
@@ -86,7 +101,7 @@ internal sealed partial class GameResourceHost
         string language = resourceLanguage ?? source.Descriptor.Language;
         string identity = ModLibraryProfile.Identity(legacyRoot, gameDirectory, edition, language);
         modLibraryTarget = $"{edition}/{language}/{identity}";
-        modLibrarySupported = ModCompatibility.IsCompatible(source.Descriptor.Edition, ModFormat.Junction) && language.Equals("en", StringComparison.OrdinalIgnoreCase);
+        modLibrarySupported = ModCompatibility.IsCompatible(source.Descriptor.Edition, ModFormat.Junction);
         modLibraryUnavailableReason = null;
         modLibraryCache = Path.Combine(ApplicationPaths.Current.Cache, "mod-library", identity);
         bool junctionSupported = modLibrarySupported;
@@ -491,10 +506,7 @@ internal sealed partial class GameResourceHost
         ModServiceView view = Mods.View;
         foreach ((string root, ModPackageInstaller installer, IReadOnlyList<ModPackageInstallResult> applications) in modLibraryRecovery)
         {
-            HashSet<string> accepted = view.Packages
-                .Where(package => !package.Package.RequestedEnabled || package.CommittedStatus == ModEffectiveStatus.JunctionCompatibilityBlocked || package.CommittedStatus == ModEffectiveStatus.Active && !package.NeedsAttention)
-                .Where(package => !package.Package.Id.StartsWith("Junction/managed-", StringComparison.OrdinalIgnoreCase) || ApplicationInstallation.ModPathComparer.Equals(Path.GetFullPath(package.Package.RootDirectory), Path.GetFullPath(Path.Combine(root, package.Package.Id.Replace('/', Path.DirectorySeparatorChar)))))
-                .Select(package => package.Package.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> accepted = ModLibraryProfile.AcceptedPackages(view, root);
             foreach (ModPackageInstallResult application in applications.Where(result => result.Installed && result.NativeDestinationName is not null))
             {
                 string destination = Path.Combine(root, "Memoria", application.NativeDestinationName!);
@@ -528,7 +540,7 @@ internal sealed partial class GameResourceHost
             return true;
         }
         StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return !unleasedModRoots.Any(root => path.StartsWith(Path.Combine(root, "Junction") + Path.DirectorySeparatorChar, comparison));
+        return !unleasedModRoots.Any(root => path.StartsWith(Path.Combine(root, "Junction") + Path.DirectorySeparatorChar, comparison) || path.StartsWith(Path.Combine(root, "SeventhHeaven") + Path.DirectorySeparatorChar, comparison));
     }
 
     private void ReportModLibraryStartupDiagnostics()

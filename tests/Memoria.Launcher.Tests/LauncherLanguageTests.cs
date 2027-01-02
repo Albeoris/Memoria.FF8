@@ -8,6 +8,22 @@ public sealed class LauncherLanguageTests
     private static readonly GameLanguageProfile English = new("Classic", "en");
     private static readonly GameLanguageProfile German = new("Classic", "de");
 
+    [Theory]
+    [InlineData(Memoria.FF8.Resources.GameDataEdition.Classic, "es")]
+    [InlineData(Memoria.FF8.Resources.GameDataEdition.Remastered, "fr")]
+    public void JunctionTranslationUsesTheSelectedInstallation(Memoria.FF8.Resources.GameDataEdition edition, string language)
+    {
+        LauncherWindow.LauncherModProfile installation = new("game", "user", language, edition);
+        Assert.True(installation.IsCompatible(ModFormat.Junction));
+        GameLanguageProfile profile = new(installation.Edition, installation.Language);
+        RemoteModEntry ilp = new(RemoteModCatalogAdapter.SourceId, Guid.Parse("3d7436a1-2cd7-4503-821a-910b0f7aa7e3"), "ILP", "2.0") { Tags = ["language", "spanish"] };
+        GameLanguageInventory inventory = GameLanguageInventory.Create([profile], profile, [], [ilp], []);
+        GameLanguageOffer spanish = Assert.Single(inventory.Groups.Single(group => group.DisplayTag == "es").Offers, offer => !offer.IsOriginal);
+        Assert.Equal(profile, spanish.Profile);
+        Assert.True(spanish.CanSelect);
+        Assert.Contains("Download available", LauncherWindow.LanguageEditionSummary(spanish, false));
+    }
+
     [Fact]
     public void TwoLevelInventoryShowsOriginalFirstAndReviewedJunctionChoices()
     {

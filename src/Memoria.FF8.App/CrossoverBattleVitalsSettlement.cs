@@ -102,6 +102,10 @@ internal static class CrossoverBattleVitalsSettlement
         {
             OriginStatuses = kit.Statuses.Saved,
             OriginBattleStatuses = kit.Statuses.Battle,
+            ChronoGuard = vitals.HasActiveGuardianGuard(EngineGuardianAbilities.ChronoGuard),
+            DeathGuard = vitals.HasActiveGuardianGuard(EngineGuardianAbilities.DeathGuard),
+            AutoRegen = vitals.HasEquippedPassive(kit.RecordRow, EngineGuardianAbilities.AutoRegen),
+            AutoRevive = vitals.HasEquippedPassive(kit.RecordRow, EngineGuardianAbilities.AutoRevive),
             MaximumHpWeapon = kit.MaximumHpWeapon,
             OriginName = CrossoverGuestFieldVitals.ReadGuestName(document, character)
         };
@@ -170,23 +174,24 @@ internal static class CrossoverBattleVitalsSettlement
             NativeBattleExperienceDefinition? passives = magic.DrawPolicy?.Rules is { StockPreservingPassiveMask: not 0 } ? game.ReadNativeBattleExperienceDefinition() : null;
             finalStock = RestoreCommittedStock(magic, original, bindings.Select(binding => binding.OriginRow).ToArray(), passives);
         }
-        GameplaySaveCharacters characters = document.Characters;
-        if (magic is not null)
-        {
-            characters = document.Characters with { Records = finalStock.Records, Magic = GameplaySaveCharacters.Capture(finalStock).Magic };
-        }
         if (guardians is not null)
         {
             finalStock = guardians.Apply(finalStock, bindings.Select(binding => binding.OriginRow).ToArray());
-            GameplaySaveCharacters projected = GameplaySaveCharacters.Capture(finalStock);
-            characters = characters with { Records = projected.Records, GuardianForces = projected.GuardianForces };
         }
         GameplayTuning monsterTuning = profile?.RewardTuning ?? document.Progression?.Rules.Preferences.Tuning ?? new();
         NativeCharacterVitals grown = CrossoverGuestMonsterSettlement.ApplyMealGrowth(finalStock, battle.GuestMonsterDefeats ?? [], bindings, () => BattleAssets.ReadNativeDevourEffects(game.Resources), monsterTuning);
-        if (!ReferenceEquals(grown, finalStock))
+        GameplaySaveCharacters characters = document.Characters;
+        if (magic is not null || guardians is not null || !ReferenceEquals(grown, finalStock))
         {
             finalStock = grown;
-            characters = characters with { Records = finalStock.Records };
+            GameplaySaveCharacters projected = GameplaySaveCharacters.Capture(finalStock);
+            characters = characters with
+            {
+                Records = projected.Records,
+                Magic = magic is null ? characters.Magic : projected.Magic,
+                GuardianForces = guardians is null ? characters.GuardianForces : projected.GuardianForces,
+                AdditionalGuardianForces = projected.AdditionalGuardianForces
+            };
         }
         NativeCharacterVital[] rows = (NativeCharacterVital[])characters.Records.Clone();
         List<Ff7GuestBattleSettlementCharacter> guests = [];
@@ -194,7 +199,8 @@ internal static class CrossoverBattleVitalsSettlement
         {
             Ff7BattleGuestVitalsBinding binding = slot.Binding;
             int row = binding.OriginRow;
-            Ff7BattleActorState actor = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot && actor.Identity == binding.StoryCharacter);
+            Ff7BattleActorState participant = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot && actor.Identity == binding.StoryCharacter);
+            Ff7BattleActorState actor = Ff7BattleSession.SettledActor(battle, participant);
             Ff7BattleAiActor projected = actor.Actor;
             ushort maximumHp = CrossoverGuestRecord.MaximumHitPoints(finalStock, row, binding.OriginCharacter, binding.MaximumHpWeapon);
             ushort hp = checked((ushort)projected.HitPoints);
@@ -211,7 +217,7 @@ internal static class CrossoverBattleVitalsSettlement
                 DeathCount = character.DeathCount is ushort deaths ? unchecked((ushort)(deaths + slot.DeathsObserved)) : null
             };
             Ff7CharacterState storyCharacter = host.Progress.Characters.Single(character => character.Id == binding.StoryCharacter);
-            string dormantHash = ExpectedCharacterHash(storyCharacter, projected, publishHostVitals: battle.Outcome != Ff7BattleOutcome.Defeat || battle.RequestMode != 0);
+            string dormantHash = ExpectedCharacterHash(storyCharacter, projected, publishHostVitals: !actor.RemovedFromParty && (battle.Outcome != Ff7BattleOutcome.Defeat || battle.RequestMode != 0));
             guests.Add(new(binding.StoryCharacter, row, hp, dormantHash));
         }
         GameplaySaveComponentDocument updated = ApplyDrawDiscoveries(document with { Characters = characters with { Records = rows } }, knownDrawMagic);
@@ -295,7 +301,21 @@ internal static class CrossoverBattleVitalsSettlement
             }
             byte[] guestParty = bindings.Select(binding => checked((byte)binding.OriginRow)).ToArray();
             GameplayTuning tuning = profile?.RewardTuning ?? document.Progression?.Rules.Preferences.Tuning ?? new();
-            CrossoverGuestBattleRewards rewards = CrossoverGuestBattleRewards.Project(reward, rewardsSuppressed, document, tuning, rewarded, guestParty, profile?.RewardGrowth?.Rule);
+            CrossoverGuestExperience? conversion = CrossoverGuestExperience.Create(profile?.ExperienceCurve, native, source.GuestExperienceRemainders);
+            CrossoverGuardianExperience? guardianConversion = CrossoverGuardianExperience.Create(profile?.GuardianExperienceCurve, native, source.GuardianExperienceRemainders, source.AdditionalGuardianExperienceRemainders);
+            CrossoverGuestBattleRewards rewards = CrossoverGuestBattleRewards.Project(reward, rewardsSuppressed, document, tuning, rewarded, guestParty, profile?.RewardGrowth?.Rule, conversion, guardianConversion);
+            if (rewards.ExperienceRemainders is { } remainders)
+            {
+                source = source with { GuestExperienceRemainders = remainders.IsEmpty ? null : remainders };
+            }
+            if (rewards.GuardianExperienceRemainders is { } guardianRemainders)
+            {
+                source = source with { GuardianExperienceRemainders = guardianRemainders.IsEmpty ? null : guardianRemainders };
+            }
+            if (rewards.AdditionalGuardianExperienceRemainders is { } additionalRemainders)
+            {
+                source = source with { AdditionalGuardianExperienceRemainders = additionalRemainders.IsEmpty ? null : additionalRemainders };
+            }
             rewarded = rewards.Apply(rewarded, game, guestParty, tuning.PermanentStatIncrement);
             if (rewarded.MagicSystem.HistoriesInitialized)
             {

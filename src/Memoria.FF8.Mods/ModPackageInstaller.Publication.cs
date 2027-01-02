@@ -41,7 +41,7 @@ public sealed partial class ModPackageInstaller
     {
         RejectedApplication? failure = Read<RejectedApplication>(FailurePath(key));
         return failure is not null && failure.SourceId == entry.SourceId && failure.ModId == entry.Id &&
-            (failure.SourceId == OfficialModCatalog.SourceId || failure.Target == targetProfile) ? failure : null;
+            (failure.SourceId == OfficialModCatalog.SourceId || MatchesReceiptTarget(failure.SourceId, failure.Target)) ? failure : null;
     }
 
     /// <summary>Reclaims unused package backings while the caller owns the startup lock.</summary>
@@ -67,8 +67,28 @@ public sealed partial class ModPackageInstaller
 
     internal static string? ReadBackingRevision(string modsRoot, string canonicalPath)
     {
+        Receipt? receipt = ReadBackingReceipt(modsRoot, canonicalPath);
+        return receipt is null ? null : receipt.Revision.ToString("N") + receipt.PayloadHash;
+    }
+
+    internal static JunctionManifestMetadata ResolveSeventhHeavenMetadata(string modsRoot, string canonicalPath, JunctionManifestMetadata metadata)
+    {
+        if ((metadata.Id is null || string.IsNullOrWhiteSpace(metadata.Version)) && ReadBackingReceipt(modsRoot, canonicalPath) is { SourceId: SeventhHeavenCatalog.SourceId } receipt)
+        {
+            return WithCatalogDefaults(metadata, receipt.ModId, receipt.Version);
+        }
+        return metadata;
+    }
+
+    private static JunctionManifestMetadata WithCatalogDefaults(JunctionManifestMetadata metadata, Guid id, string version)
+    {
+        return metadata with { Id = metadata.Id ?? id, Version = string.IsNullOrWhiteSpace(metadata.Version) ? version : metadata.Version };
+    }
+
+    private static Receipt? ReadBackingReceipt(string modsRoot, string canonicalPath)
+    {
         string? parent = Path.GetDirectoryName(canonicalPath);
-        bool junction = ApplicationInstallation.ModPathComparer.Equals(parent, Path.Combine(modsRoot, "Junction"));
+        bool junction = CatalogPackageFormat.IsPackageDirectory(modsRoot, parent);
         bool memoria = ApplicationInstallation.ModPathComparer.Equals(parent, Path.Combine(modsRoot, "Memoria"));
         if ((!junction || !Path.GetFileName(canonicalPath).StartsWith("managed-", StringComparison.OrdinalIgnoreCase)) && !memoria)
         {
@@ -94,7 +114,7 @@ public sealed partial class ModPackageInstaller
             ModPackageInstaller owner = new(installer.stateRoot, modsRoot, receipt.Target);
             if (owner.ReceiptMatchesKey(receipt, Path.GetFileNameWithoutExtension(path)))
             {
-                return receipt.Revision.ToString("N") + receipt.PayloadHash;
+                return receipt;
             }
         }
         return null;

@@ -9,6 +9,109 @@ public sealed class BattleSceneExpandedGeometryTests
     private static readonly NativeBattleCameraProjection Projection = new(null, 1000, 160, 108);
     private static readonly NativeBattleGeometryViewport ExpandedViewport = new(short.MinValue / 8, short.MinValue / 8, ushort.MaxValue / 8, ushort.MaxValue / 8);
 
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Independent_pose_and_translation_cycles_reuse_exact_packets_and_scratch_after_warmup()
+    {
+        NativeBattleBodyPacketCycles cycles = new(NativeBattleSlots.Count, 2L << 30);
+        BattlePartyActorModel actor = new(new("party-0"));
+        NativeBattleCameraProjection camera = Projection with { View = Identity };
+        NativeBattleBodyPacketCycles.BodySource body = new([Mesh(0, 0)], [], null, null, -1, 0x808080, 1, new(0, 0x502D40, 0, 0, 0), null, "party-0");
+        const int period = 12;
+        NativeBattleSequenceState[] clock = new NativeBattleSequenceState[period];
+        ImmutableArray<NativeBattleActionMatrix>[] matrices = new ImmutableArray<NativeBattleActionMatrix>[period];
+        NativeBattleModelPrimitiveBatch[] packets = new NativeBattleModelPrimitiveBatch[period];
+        NativeBattleProjectedVertex[] scratch = new NativeBattleProjectedVertex[period];
+        NativeBattleProjectedVertex current = default;
+        NativeBattleProjectedScratchWriter publish = vertices => current = vertices[0];
+        for (int tick = 0; tick < period; tick++)
+        {
+            clock[tick] = new() { Pose = 0, PoseFrame114 = (byte)(1 + tick % 3), PoseLimit115 = 3 };
+            NativeBattleActionMatrix root = Identity with { X = tick % 3 * 8, Y = tick % 4 * 8 };
+            matrices[tick] = [root, root with { X = root.X + 31 }];
+        }
+        BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, clock[0], body, matrices[0], camera, 1, publish);
+        for (int tick = 0; tick < period; tick++)
+        {
+            packets[tick] = BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, clock[tick], body, matrices[tick], camera, 2 + tick, publish);
+            Assert.Equal(1, packets[tick].Count);
+            scratch[tick] = current;
+            matrices[tick] = [matrices[tick][0] with { }, matrices[tick][1] with { }];
+        }
+        Assert.Equal(period, scratch.Distinct().Count());
+        bool matches = true;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int tick = period; tick < 8 * period; tick++)
+        {
+            int index = tick % period;
+            NativeBattleModelPrimitiveBatch next = BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, clock[index], body, matrices[index], camera, 2 + tick, publish);
+            matches &= ReferenceEquals(next, packets[index]) && current == scratch[index];
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(matches);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Revisited_body_surfaces_and_weapon_replay_their_own_packets_and_projection_without_allocating()
+    {
+        NativeBattleBodyPacketCycles cycles = new();
+        BattlePartyActorModel actor = new(new("party-0"));
+        NativeBattleSequenceState sequence = new() { Pose = 1, PoseFrame114 = 1, PoseLimit115 = 2, LinkedPose = new(2, 1, 3, 0) };
+        NativeBattleCameraProjection camera = Projection with { View = Identity };
+        ImmutableArray<NativeBattleActionMatrix> matrices = [Identity];
+        NativeBattleBodyPacketCycles.BodySource body = new([Mesh(0, 0)], [], null, null, -1, 0x808080, 1, new(0, 0x502D40, 0, 0, 0), null, "party-0");
+        NativeBattleBodyPacketCycles.BodySource[] sources =
+        [
+            body,
+            body with { Slot = new(NativeBattleBodyPacketCycles.DrawKind.ActorSurface, 2), Geometry = [Mesh(20, 0)] },
+            body with { Slot = new(NativeBattleBodyPacketCycles.DrawKind.LinkedWeapon), Geometry = [Mesh(40, 0)] },
+            body with { Slot = new(NativeBattleBodyPacketCycles.DrawKind.SharedMesh, 1), WeaponObject = 1, Geometry = [Mesh(0, 0), Mesh(-60, 0)], Linked = [Mesh(60, 0)], Mask = 3 }
+        ];
+        NativeBattleModelPrimitiveBatch[] retained = new NativeBattleModelPrimitiveBatch[sources.Length];
+        NativeBattleProjectedVertex[] firstVertices = new NativeBattleProjectedVertex[sources.Length];
+        int publications = 0;
+        NativeBattleProjectedVertex current = default;
+        NativeBattleProjectedScratchWriter publish = vertices =>
+        {
+            current = vertices[0];
+            publications++;
+        };
+        for (int index = 0; index < sources.Length; index++)
+        {
+            NativeBattleModelPrimitiveBatch cold = BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, sequence, sources[index], matrices, camera, 1, publish);
+            Assert.Equal(1, cold.Count);
+            firstVertices[index] = current;
+            retained[index] = BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, sequence, sources[index], matrices, camera, 2, publish);
+            Assert.True(cold[0].Words.AsSpan().SequenceEqual(retained[index][0].Words.AsSpan()));
+            Assert.Same(retained[index], BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, sequence, sources[index], matrices, camera, 3, publish));
+        }
+        Assert.Equal(sources.Length, firstVertices.Distinct().Count());
+        bool matches = true;
+        publications = 0;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int callback = 4; callback < 68; callback++)
+        {
+            for (int index = 0; index < sources.Length; index++)
+            {
+                NativeBattleModelPrimitiveBatch next = BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, sequence, sources[index], matrices, camera, callback, publish);
+                matches &= ReferenceEquals(retained[index], next) && current == firstVertices[index];
+            }
+            cycles.RetireUndrawnActors(callback);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(matches);
+        Assert.Equal(64 * sources.Length, publications);
+        Assert.Equal(0, allocated);
+
+        NativeBattleSequenceState advanced = sequence with { LinkedPose = new(2, 2, 3, 0) };
+        Assert.Same(retained[0], BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, advanced, sources[0], matrices, camera, 68, publish));
+        Assert.NotSame(retained[2], BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, advanced, sources[2], [Identity with { X = 8 }], camera, 68, publish));
+        Assert.Same(retained[2], BattlePresentationProcess.PrepareNativeBodyPackets(cycles, actor, sequence, sources[2], matrices, camera, 69, publish));
+        Assert.Equal(firstVertices[2], current);
+    }
+
     [Theory]
     [InlineData(-200, 0)]
     [InlineData(200, 0)]

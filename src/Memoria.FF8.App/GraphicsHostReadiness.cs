@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.FF8.Platform;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -16,6 +17,14 @@ internal sealed class GraphicsHostReadiness
     private readonly GraphicsDevice device;
     internal bool FirstFramePresented { get; private set; }
     internal (string Device, int VendorId, int DeviceId) RenderAdapter => (capabilities.Device, capabilities.VendorId, capabilities.DeviceId);
+
+    internal static void RequireBackend(GraphicsBackend? requested)
+    {
+        if (requested is not null and not GraphicsBackend.Auto && requested.ToString() != Backend)
+        {
+            throw new ArgumentException($"This executable is the {Backend} host, but {requested} was requested. Start Data/Memoria.FF8.exe to select a backend, or try Auto.");
+        }
+    }
 
     internal static T Initialize<T>(Func<T> initialize)
     {

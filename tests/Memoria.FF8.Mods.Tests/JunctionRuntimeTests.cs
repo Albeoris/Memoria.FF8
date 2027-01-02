@@ -1,10 +1,42 @@
 using System.Text;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Mods.Tests;
 
 public sealed class JunctionRuntimeTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "ff8-junction-runtime-" + Guid.NewGuid().ToString("N"));
+
+    [Theory]
+    [InlineData(GameDataEdition.Classic, "fr", "French")]
+    [InlineData(GameDataEdition.Remastered, "fr", "French")]
+    [InlineData(GameDataEdition.Remastered, "it", "English")]
+    public void ModelPackagesUseMatchingOrFallbackFolderAcrossEditions(GameDataEdition edition, string language, string expected)
+    {
+        string archive = Path.Combine(root, "Mods", "Junction", "Models.iroj");
+        const string manifest = """
+            <ModInfo>
+              <GameLanguage>EN, FR</GameLanguage>
+              <ModFolder Folder="English"><ActiveWhen><GameLanguage>EN</GameLanguage></ActiveWhen></ModFolder>
+              <ModFolder Folder="French"><ActiveWhen><GameLanguage>FR</GameLanguage></ActiveWhen></ModFolder>
+            </ModInfo>
+            """;
+        const string model = "direct/battle/d0c000.dat";
+        WriteArchive(archive, ("mod.xml", manifest), ("English/" + model, "English model replacement"), ("French/" + model, "French model replacement"));
+        using ModRuntime runtime = new(root, format => ModCompatibility.IsCompatible(edition, format), watch: false, edition: edition.ToString(), language: language);
+        Publish(runtime);
+        ModPackage package = Assert.Single(runtime.Catalog.Packages);
+        Assert.Equal(ModEffectiveStatus.Active, package.Status);
+        Assert.True(runtime.SetEnabled(package.Id, false).Success);
+        Publish(runtime);
+        Assert.Empty(runtime.Catalog.Files);
+        Assert.True(runtime.SetEnabled(package.Id, true).Success);
+        Publish(runtime);
+        Assert.Equal(expected + " model replacement", Encoding.UTF8.GetString(Assert.Single(runtime.Catalog.Files).ReadBytes()));
+        Assert.True(JunctionEncodedResources.TryPrepare(runtime.Catalog, out var resources, out var diagnostics));
+        Assert.Empty(diagnostics);
+        Assert.Equal("battle/d0c000.dat", Assert.Single(resources).Key.Path);
+    }
 
     [Fact]
     public void FolderMetadataAndFilesFollowTheGlobalAndExplicitEnablePolicy()

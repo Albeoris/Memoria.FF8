@@ -18,7 +18,7 @@ public sealed partial record BattleResult
         {
             return;
         }
-        for (int id = 0; id < 16; id++)
+        for (int id = 0; id < NativeCharacterVitals.MaximumGuardianForceCount; id++)
         {
             int kills = EnemyDefeats.Count(defeat => defeat.Credit == BattleDefeatCredit.GuardianForce && defeat.GuardianForceId == id);
             BattleGuardianForceCounterChange? change = GuardianForceCounterChanges.SingleOrDefault(change => change.Id == id);

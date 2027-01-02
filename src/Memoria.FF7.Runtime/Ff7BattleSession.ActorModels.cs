@@ -31,6 +31,12 @@ public sealed record Ff7BattleActorModelState(int Slot, short Action = 0, Battle
 
 public sealed partial class Ff7BattleSession
 {
+    private bool IsActorPosePaused(int slot)
+    {
+        return IsGuestActorPosePaused(slot) || IsFinalHeavenPosePaused() ||
+            state.Action?.ResolvedSummonAttack == 0x3D && OdinController() is { } odin && (odin.PausedMask & (1 << slot)) != 0;
+    }
+
     private int actorModelCursor;
     private readonly HashSet<int> deferredActorSubmissions = [];
     private readonly HashSet<int> actorDeferAfterSubmission = [];
@@ -42,7 +48,9 @@ public sealed partial class Ff7BattleSession
     public Ff7BattleActorModelModifiers ActorModelOutput(int slot)
     {
         Ff7BattleActorModelState model = ActorModelState(slot);
-        return model.Render?.Modifiers ?? LiveActorModelOutput(model);
+        Ff7BattleActorModelModifiers modifiers = model.Render?.Modifiers ?? LiveActorModelOutput(model);
+        Ff7BattleActorState actor = Actor(slot);
+        return modifiers.Visible && (actor.VisitorJump != null || actor.RemovedFromParty && !HasRemovalPresentation(slot)) ? modifiers with { Visible = false } : modifiers;
     }
     public (int Clip, int Frame) RenderActorPose(int slot) => ActorModelState(slot).Render is { } render ? (render.Clip, render.Frame) : VisualPose(slot);
     public Ff7BattlePlacement RenderActorPlacement(int slot) => ActorModelState(slot).Render is { } render ? new(render.Position.ToVector(), render.Yaw) : PosedActorPlacement(slot);
@@ -57,7 +65,14 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleActorModelModifiers LiveActorModelOutput(int slot) => LiveActorModelOutput(ActorModelState(slot));
 
-    private Ff7BattleActorModelModifiers LiveActorModelOutput(Ff7BattleActorModelState model) => model.Modifiers! with { NativeScale = GetActorScale(model.Slot), NativeUvOffset = model.NativeUvOffset };
+    private Ff7BattleActorModelModifiers LiveActorModelOutput(Ff7BattleActorModelState model)
+    {
+        Ff7BattleActorModelModifiers modifiers = model.Modifiers!;
+        short scale = GetActorScale(model.Slot);
+        return modifiers.NativeScale == scale && modifiers.NativeUvOffset == model.NativeUvOffset
+            ? modifiers
+            : modifiers with { NativeScale = scale, NativeUvOffset = model.NativeUvOffset };
+    }
 
     private void InitializeActorModels(bool fresh = false)
     {
@@ -110,9 +125,8 @@ public sealed partial class Ff7BattleSession
         int index = ActorIndex(model.Slot);
         if ((uint)index < state.ActorModels.Length)
         {
-            Ff7BattleActorModelState[] models = (Ff7BattleActorModelState[])state.ActorModels.Clone();
-            models[index] = model;
-            state = state with { ActorModels = models };
+            // Capture and restore copy both the model array and the joint buffers.
+            state.ActorModels[index] = model;
         }
     }
 
@@ -123,7 +137,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Ff7BattleActorModelState model = ActorModelState(action.Command.ActorSlot);
-        ReplaceActorModel(model with { Action = checked((short)action.Animation), Pose = null, Ready = false, Limit = action.Command.CommandId == (byte)Ff7BattleCommand.Limit ? action.Command.Argument : null, IdleStarted = null, Reaction = false, PendingSince = -1, LinkedAction = false, Motion = null });
+        ReplaceActorModel(model with { Action = checked((short)action.Animation), Pose = null, Ready = false, Limit = LimitOverlay(action.Command), IdleStarted = null, Reaction = false, PendingSince = -1, LinkedAction = false, Motion = null });
     }
 
     private void PublishSourceModel(Ff7BattleActionState action, BattleActionPoseState? pose)
@@ -135,13 +149,13 @@ public sealed partial class Ff7BattleSession
         Ff7BattleActorModelState model = ActorModelState(action.Command.ActorSlot);
         ObserveModelClip(model, pose);
         model = ActorModelState(model.Slot);
-        if (pose is { Completed: true, TerminalOpcode: 0xEE or 0xFF })
+        if (pose is { Completed: true, TerminalOpcode: 0xEE or 0xFE or 0xFF })
         {
             ReplaceActorModel(model with { Action = Actor(model.Slot).Actor.IdleAction, Pose = null, Ready = true, Limit = null, IdleStarted = model.IdleStarted ?? PresentationTick, Reaction = false });
         }
         else
         {
-            ReplaceActorModel(model with { Action = checked((short)action.Animation), Pose = pose, Ready = pose is { Completed: true }, Limit = action.Command.CommandId == (byte)Ff7BattleCommand.Limit ? action.Command.Argument : null });
+            ReplaceActorModel(model with { Action = checked((short)action.Animation), Pose = pose, Ready = pose is { Completed: true }, Limit = LimitOverlay(action.Command) });
         }
     }
 
@@ -231,7 +245,7 @@ public sealed partial class Ff7BattleSession
     {
         foreach (Ff7BattleActorModelState model in state.ActorModels)
         {
-            if (IsGuestActorPosePaused(model.Slot))
+            if (IsActorPosePaused(model.Slot))
             {
                 if (model.Pose is null && !model.Reaction)
                 {
@@ -254,10 +268,9 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        foreach (int slot in state.ActorModels.Where(model => model.Slot >= minimum && model.Slot < maximum).Select(model => model.Slot).Order())
+        for (int slot = minimum; slot < maximum && slot < Ff7NativeAtb.SlotCount; slot++)
         {
-            Ff7BattleActorModelState previous = ActorModelState(slot);
-            if (IsGuestActorPosePaused(slot) || !previous.Reaction || previous.PendingSince >= PresentationTick)
+            if (FindActorModelState(slot) is not { Reaction: true } previous || previous.PendingSince >= PresentationTick || IsActorPosePaused(slot))
             {
                 continue;
             }
@@ -285,11 +298,17 @@ public sealed partial class Ff7BattleSession
                     case 0xAD:
                         ScheduleActorGun(previous.Slot, instruction.Operands.Span);
                         break;
+                    case 0xB5:
+                        ScheduleActorDust(previous.Slot, instruction.Operands.Span);
+                        break;
                     case 0x91:
                         ScheduleActionScreenPulse(instruction.Operands.Span[0]);
                         break;
                     case 0x93:
                         ScheduleActionScreenFade();
+                        break;
+                    case 0x94:
+                        ScheduleActorYawMotion(previous.Slot, instruction.Operands.Span);
                         break;
                     case 0x90:
                         ApplyActorPaletteColor(previous.Slot, instruction.Operands.Span);
@@ -331,6 +350,9 @@ public sealed partial class Ff7BattleSession
                             DispatchLinkedActorAction(previous.Slot, instruction, copyFacing: false);
                         }
                         break;
+                    case 0xC4:
+                        BeginDepartureMotion(previous.Slot, instruction.Operands.Span);
+                        break;
                     case 0xC8:
                         model = ActorModelState(previous.Slot);
                         Ff7BattleMotion fixedMotion = BeginFixedActorMotion(previous.Slot, model.Motion, instruction.Operands.Span);
@@ -351,11 +373,12 @@ public sealed partial class Ff7BattleSession
                             ReplaceActorModel(model with { FacingYaw = TurnTowardTarget(source, previous.Slot) });
                         }
                         break;
+                    case 0xD0 when previous.LinkedAction:
                     case 0xD1 when previous.LinkedAction:
                         if (state.Action is { } parent)
                         {
-                            ReadOnlySpan<byte> operands = instruction.Operands.Span;
-                            Ff7BattleMotion? approach = BeginApproach(parent, BinaryPrimitives.ReadInt16LittleEndian(operands), operands[4], actor: previous.Slot)?.Advance();
+                            Ff7BattleMotion? approach = BeginActorApproach(parent, instruction, previous.Slot);
+                            fixedActorMotionAdvanced.Add(previous.Slot);
                             model = ActorModelState(previous.Slot);
                             ReplaceActorModel(model with { Position = approach?.Position ?? model.Position, Motion = approach });
                         }
@@ -499,13 +522,28 @@ public sealed partial class Ff7BattleSession
     private void SetActorModelVisibility(int slot, bool visible)
     {
         Ff7BattleActorModelState model = ActorModelState(slot);
-        ReplaceActorModel(model with { Modifiers = model.Modifiers! with { Visible = visible } });
+        ReplaceActorModel(model with { Modifiers = model.Modifiers! with { Visible = visible && !Actor(slot).RemovedFromParty } });
     }
 
     private void SetActorModelDeferral(int slot, bool deferred)
     {
         Ff7BattleActorModelState model = ActorModelState(slot);
         ReplaceActorModel(model with { Modifiers = model.Modifiers! with { Deferred = deferred } });
+    }
+
+    private static Ff7BattleWorldJoint CachedJoint(Ff7BattleWorldJoint[] joints, int bone)
+    {
+        if ((uint)bone < joints.Length)
+        {
+            return joints[bone];
+        }
+        // The native actor has 50 zero-initialized points. A small auxiliary model
+        // can share selectors with its parent without writing all those points.
+        if ((uint)bone < 50)
+        {
+            return default;
+        }
+        throw new NotSupportedException($"FFVII joint {bone} is outside the actor's point cache.");
     }
 
     private void PublishActorFrames(bool deferred)
@@ -554,14 +592,14 @@ public sealed partial class Ff7BattleSession
             }
             Ff7BattlePlacement placement = PosedActorPlacement(model.Slot);
             string prefix = ActorModel(model.Slot);
-            Ff7BattleWorldJoint[] joints = new Ff7BattleWorldJoint[animations.BoneCount(prefix)];
+            int count = animations.BoneCount(prefix);
+            Ff7BattleWorldJoint[] joints = model.Joints is { } buffer && buffer.Length == count ? buffer : new Ff7BattleWorldJoint[count];
             if (joints.Length != 0)
             {
                 ReadLiveJoints(joints, prefix, (clip, frame), model.Slot, placement, modifiers.PoseTransform);
             }
             int selector = animations.JointSelector(prefix, 0);
-            Vector3 projected = BattleCameraBasis.Create(RenderCameraOutput).Transform(joints[selector].ToVector());
-            short screenX = projected.Z <= 0 ? (short)-1 : unchecked((short)(int)(160 + projected.X * 512 / projected.Z));
+            short screenX = Ff7NativeBattleSound.ProjectScreenX(RenderCameraOutput, CachedJoint(joints, selector).ToVector(), actor: true);
             ReplaceActorModel(model with { Joints = joints, Render = new(clip, frame, Ff7BattlePosition.FromVector(placement.Position), placement.Yaw, modifiers, VisualLimitId(model.Slot), screenX) { FloatOffset = model.Float?.Offset ?? 0 } });
         }
         if (!deferred)
@@ -577,6 +615,15 @@ public sealed partial class Ff7BattleSession
     {
         Ff7BattleActorModelState model = ActorModelState(write.Target);
         Ff7BattlePosition position = model.Position ?? Ff7BattlePosition.FromVector(VisualPlacement(write.Target).Position);
+        if (write.ActorScale is short scale && GetActorScale(write.Target) != scale)
+        {
+            Ff7BattleSizePresentation size = state.ActorSizePresentation ?? Ff7NativeBattleActorSize.Create();
+            state = state with { ActorSizePresentation = size with { Scales = size.Scales.SetItem(write.Target, scale) } };
+        }
+        if (write.WorldX is short x)
+        {
+            position = position with { X = x };
+        }
         if (write.WorldY is short y)
         {
             position = position with { Y = y };
@@ -589,7 +636,7 @@ public sealed partial class Ff7BattleSession
         {
             position = Ff7BattlePosition.FromVector(HomePlacement(write.Target).Position);
         }
-        int? facing = model.FacingYaw;
+        int? facing = write.WorldYaw ?? model.FacingYaw;
         if (write.YawDelta != 0)
         {
             facing = ((facing ?? HomePlacement(write.Target).Yaw) + write.YawDelta) & 4095;
@@ -614,7 +661,7 @@ public sealed partial class Ff7BattleSession
             {
                 throw new InvalidDataException("FFVII saved actor fade is invalid.");
             }
-            if (model.Motion is { } motion && (!model.LinkedAction && !motion.WrapHorizontalPosition || motion.Remaining is < 0 or > 255 || motion.VerticalSteps is not null))
+            if (model.Motion is { } motion && (!model.LinkedAction && !motion.WrapHorizontalPosition || !motion.HasValidSteps()))
             {
                 throw new InvalidDataException("FFVII saved linked actor motion is invalid.");
             }
@@ -634,6 +681,22 @@ public sealed partial class Ff7BattleSession
                 {
                     throw new InvalidDataException("FFVII saved actor model joint cache is invalid.");
                 }
+            }
+        }
+        if (snapshot.Action is { AttachedTargetBone: byte bone } action)
+        {
+            int source = action.Command.ActorSlot;
+            int target = snapshot.ModelPrimaryTarget;
+            int index = ActorIndex(source);
+            if (animations is null || source == target || (uint)index >= snapshot.ActorModels.Length || ActorIndex(target) < 0 || (action.Command.TargetMask & 1 << target) == 0)
+            {
+                throw new InvalidDataException("A saved attachment requires distinct source and target models.");
+            }
+            Ff7BattleActorState actor = snapshot.Actors[index];
+            string prefix = ActorModelPrefix(actor, snapshot.ActorModels[index].PresentedFrog ?? (actor.Actor.Statuses & 0x800) != 0);
+            if (bone + 1 >= animations.BoneCount(prefix))
+            {
+                throw new InvalidDataException("The saved attachment bone is outside the source model.");
             }
         }
         ValidateActorMotion(snapshot);

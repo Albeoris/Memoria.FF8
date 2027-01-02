@@ -375,6 +375,10 @@ public sealed class NativeBattleActionPacketsState
     private void RequireHalfOwner(NativeBattleContactHalf half)
     {
         RequireOwner(half.Recipient);
+        if (half.BrokenReflector is { } reflector)
+        {
+            RequireOwner(reflector);
+        }
         if (half.CoverSource is { } cover)
         {
             RequireOwner(cover);

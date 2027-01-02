@@ -54,7 +54,7 @@ public sealed partial class MenuController
                     string? status = rowView.CommittedStatus == ModEffectiveStatus.Active
                         ? rowView.NeedsAttention ? menus.SystemText("mods.state.warning", "Warning") : null
                         : rowView.NeedsAttention || rowView.PresentationKind != ModPackagePresentationKind.Basic ? menus.ModStatusText(rowView) : null;
-                    captions[index] = string.Join(" · ", new[] { status, rowView.Package.Format.ToString(), author }.Where(value => !string.IsNullOrWhiteSpace(value)));
+                    captions[index] = string.Join(" · ", new[] { status, ModCatalogSource.FormatLabel(rowView.Package.Format), author }.Where(value => !string.IsNullOrWhiteSpace(value)));
                     covers[index] = entry?.PreviewUrl ?? "";
                 }
                 else

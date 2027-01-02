@@ -71,9 +71,31 @@ public sealed partial class BattlePresentationProcess
         BattleNativeRenzokukenBlock block = cue.TriggerWindow ?? throw new InvalidDataException("Native AB cue lacks its parsed original timing block.");
         NativeBattleUiServices ui = graphics.UiServices ?? throw new NotSupportedException("Native AB requires its initialized4A94D0 UI service owner.");
         ushort options = this.resources.TriggerOptions ?? throw new NotSupportedException("Native AB requires its actual saved options WORD1CFE978.");
-        NativeBattleTriggerWidget widget = NativeBattleTriggerWidget.Register(owner, block, options, ui, graphics.ActorModels.Roster) with { SourceSequence = checked((byte)cue.First), SourceAbOffset = cue.Second, SourceMagicId = graphics.ActorModels.Get(owner).ResourceMagicId };
+        NativeBattleGraphicsModel model = graphics.ActorModels.Get(owner);
+        NativeGunbladeTriggerPlan? plan = null;
+        if (resources.NativeGraphics?.Rules.GunbladeTriggers is { } profile)
+        {
+            byte modelId = model.ModelId4 ?? throw new InvalidDataException("A selected gunblade trigger profile requires the current actor model.");
+            profile.Validate();
+            plan = profile.Bind(modelId, model.ResourceMagicId, block);
+            if (Cadence == NativeBattleFrameCadence.Data30 && profile.UsesNativePoseClock(plan))
+            {
+                // Registration itself calls the input callback once, even though its phase zero ignores the pose edge.
+                ui = ui.SampleTriggerPose30(modelId == profile.ModelId, out _);
+            }
+        }
+        NativeBattleTriggerWidget widget = NativeBattleTriggerWidget.Register(owner, block, options, ui, graphics.ActorModels.Roster) with { SourceSequence = checked((byte)cue.First), SourceAbOffset = cue.Second, SourceMagicId = model.ResourceMagicId, TriggerPlan = plan };
         ui = widget.Visible ? ui.SetFlags(0x1800) with { Menu957 = 6, Menu955 = -2 } : ui.SetFlags(0, 0x1800);
         return graphics with { UiServices = ui, TriggerWidget = widget, PendingTriggerSoundActor = null };
+    }
+
+    private bool HoldNativeGunbladePose(NativeBattleGraphicsState graphics, BattleModelOwner owner, NativeBattleGraphicsModel model)
+    {
+        // A native-rate sequence must retain its pose and script PC together between logic frames.
+        // Double-rate weapon resources already contain a second data frame for each native pose.
+        return graphics.TriggerWidget is { } widget && widget.Actor == owner && widget.SourceSequence == model.Sequence && widget.SourceMagicId == model.ResourceMagicId &&
+            resources.NativeGraphics?.Rules.GunbladeTriggers is { } profile && profile.UsesNativePoseClock(widget.TriggerPlan) &&
+            (widget.Block.ShowBar != 0 || profile.AttackPoseDivisor == 1) && !Cadence.Frame(graphics.Callback).BattleLogic;
     }
 
     private void AdvanceNativeTriggerWidget()
@@ -87,7 +109,12 @@ public sealed partial class BattlePresentationProcess
         ushort options = this.resources.TriggerOptions ?? throw new NotSupportedException("Native widget6 requires its saved automatic trigger option.");
         //Host Automatic supplies one actual manual press edge; the original automatic option retains its separate4A7080 draw.
         bool assistance = hostedRenzokukenUiFrame is null && NativeBattleTriggerWidgetRules.ShouldAssist(widget, options, GunbladeMode);
-        NativeBattleTriggerWidgetStep step = NativeBattleTriggerWidgetRules.Advance(widget, ui.Frame33 ?? throw new InvalidDataException("Native widget6 was invoked before its4A8E30 BYTE33 producer."), (options & 1) != 0, nativeBattleUiRandom, graphics.ActorModels.Roster, assistedPress: assistance);
+        bool frame33 = ui.Frame33 ?? throw new InvalidDataException("Native widget6 was invoked before its4A8E30 BYTE33 producer.");
+        if (Cadence == NativeBattleFrameCadence.Data30 && resources.NativeGraphics?.Rules.GunbladeTriggers is { } profile && profile.UsesNativePoseClock(widget.TriggerPlan))
+        {
+            ui = ui.SampleTriggerPose30(false, out frame33);
+        }
+        NativeBattleTriggerWidgetStep step = NativeBattleTriggerWidgetRules.Advance(widget, frame33, (options & 1) != 0, nativeBattleUiRandom, graphics.ActorModels.Roster, assistedPress: assistance);
         nativeBattleUiRandom = step.Random;
         if (step.VibrationPattern is byte pattern)
         {
@@ -96,6 +123,10 @@ public sealed partial class BattlePresentationProcess
                 throw new InvalidOperationException("The battle trigger queue exceeded its four pending bytes before publication.");
             }
             pendingTriggerVibrationPatterns.Add(pattern);
+        }
+        if (step.AdditionalVibrationPattern is byte extra && pendingTriggerVibrationPatterns.Count < 4)
+        {
+            pendingTriggerVibrationPatterns.Add(extra);
         }
         NativeBattleTriggerReceipt? pending = graphics.PendingTrigger;
         if (step.Contact is { } contact)

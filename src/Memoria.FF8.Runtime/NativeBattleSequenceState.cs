@@ -94,6 +94,7 @@ public sealed record NativeBattleSequenceStep(NativeBattleGraphicsModel Model, I
 
 public sealed record NativeBattleSequenceInputs(byte? EntryAdvantage, ushort? CameraTasks)
 {
+    public int GunbladeAttackPoseDivisor { get; init; } = 1;
     public NativeBattleGraphicsResource? OriginalResource { get; init; }
     public Func<ushort>? GlobalRandom { get; init; }
     public Func<byte, NativeBattleScriptValue>? ReadExternal { get; init; }

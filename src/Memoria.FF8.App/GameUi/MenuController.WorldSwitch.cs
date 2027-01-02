@@ -10,7 +10,7 @@ public sealed partial class MenuController
     public bool WorldSwitchAvailable => worldSwitchUnavailable is not null && worldSwitchUnavailable() is null;
     public string WorldSwitchHelp => worldSwitchUnavailable is null
         ? "World switching is unavailable in this menu."
-        : worldSwitchUnavailable() ?? worldSwitchDescription?.Invoke() ?? "Continue the FFVII story. Each world retains its own progress.";
+        : worldSwitchUnavailable() ?? worldSwitchDescription?.Invoke() ?? SystemText("crossworld.help", "Choose a world and assign visiting characters.");
 
     public void ConnectWorldSwitch(Func<string?> unavailable, Action open, Func<string>? label = null, Func<string>? description = null)
     {
@@ -23,6 +23,11 @@ public sealed partial class MenuController
 
     private bool ExecuteWorldSwitchAction(MenuAction action)
     {
+        if (action.Kind == "new-game-crossworld" && ScreenId == "new-game-options" && switchWorld != null)
+        {
+            switchWorld();
+            return true;
+        }
         if (action.Kind != "switch-world")
         {
             return false;

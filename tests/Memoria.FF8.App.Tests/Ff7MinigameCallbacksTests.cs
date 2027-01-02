@@ -36,6 +36,7 @@ public sealed class Ff7MinigameCallbacksTests
         }, new GameplayClock());
         if (Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR") is { Length: > 0 } ff8)
         {
+            Ff7ProfileTestResources.Configure(scene, ff8);
             scene.ConfigureCharacterIdentity(ff8);
         }
         scene.Continue(saved);

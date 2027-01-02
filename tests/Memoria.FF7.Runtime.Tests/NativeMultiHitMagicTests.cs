@@ -44,6 +44,7 @@ internal static class NativeMultiHitMagicTests
         CheckComet2(installation, twoEnemies);
         CheckGroupedFire(installation, twoEnemies);
         CheckMixedComet2(installation, mixedParty);
+        CheckMixedRemove(installation, mixedParty);
         CheckRemove(installation, oneEnemy, immune: true);
         CheckRemove(installation, oneEnemy, immune: false);
         Console.WriteLine("PASS installed FFVII Comet2 and Fire contact popups, MP debit, mixed targeting and Remove reward suppression");
@@ -81,14 +82,25 @@ internal static class NativeMultiHitMagicTests
             {
                 Check(!battle.DamagePopups().Any(), "Numerical contact must wait for the presentation release.");
                 using Ff7Session cold = Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(host.Capture()))!);
-                for (int tick = 0; tick < 2000 && battle.Capture().ReleasedDamagePopups is not { Length: 4 }; tick++)
+                var ordered = battle.Action!.PendingDamagePopups!.Value;
+                int shown = 0;
+                long lastTick = -1;
+                for (int tick = 0; tick < 2000 && battle.Action is not null; tick++)
                 {
                     battle.Advance(waitForCommand: true);
                     cold.Battle!.Advance(waitForCommand: true);
+                    Check(battle.DisplayedHit == cold.Battle.DisplayedHit, "Cold continuation changed a Comet2 popup or its release time.");
+                    if (battle.DisplayedHit is not { AttackId: Comet2 } displayed || displayed.Tick == lastTick)
+                    {
+                        continue;
+                    }
+                    Check(shown < ordered.Length && displayed == ordered[shown] with { Tick = displayed.Tick }, "Comet2 changed the order, targets or values of the damage rows.");
+                    Check(lastTick < 0 || displayed.Tick - lastTick == 32, "Comet2 must release one damage row every eight presentation updates.");
+                    Check(battle.DamagePopups().Single().Hit == displayed && cold.Battle.DamagePopups().Single().Hit == displayed, "Comet2 must display each released row once.");
+                    shown++;
+                    lastTick = displayed.Tick;
                 }
-                var releases = battle.Capture().ReleasedDamagePopups;
-                Check(releases is { Length: 4 } && releases.Value.SequenceEqual(cold.Battle!.Capture().ReleasedDamagePopups!.Value), "Cold continuation must retain all four popup releases, their targets, values and display timing.");
-                Check(releases!.Value.GroupBy(popup => popup.Hit.Target).All(group => group.Select(popup => popup.Sequence).SequenceEqual(Enumerable.Range(0, group.Count()))), "Repeated numbers on one target must advance through distinct display times.");
+                Check(shown == 4 && battle.Action is null && cold.Battle!.Action is null, "Comet2 must finish after four timed popups on both continuations.");
             }
             splitAcrossEnemies |= losses.All(loss => loss != 0);
         }
@@ -116,13 +128,23 @@ internal static class NativeMultiHitMagicTests
             using Ff7Session host = Ff7Session.Restore(installation, entry with { Battle = entry.Battle! with { Random = Ff7BattleRng.BeginBattle(seed) } });
             Ff7BattleSession battle = host.Battle!;
             Ff7BattleActorState guest = battle.Actors.Single(actor => actor.Actor.Slot == 1);
-            Check(!battle.Submit(0, Ff7BattleCommand.Magic, Remove, 2), "Remove must exclude the unsupported guest target.");
             Ff7BattleHit hit = Cast(battle, Comet2, 1);
             Ff7BattleActorState after = battle.Actors.Single(actor => actor.Actor.Slot == 1);
             Check(hit.Target < 2 && after.Actor.MagicPoints == 0, "An allied Comet2 cast must keep contacts on the selected side and spend only resident MP.");
             damagedGuest |= after.Actor.HitPoints < guest.Actor.HitPoints;
         }
         Check(damagedGuest, "Ordinary native Comet2 messages and contacts must apply compatible damage to a bound guest when its side is selected.");
+    }
+
+    private static void CheckMixedRemove(Ff7Installation installation, Ff7SessionSave entry)
+    {
+        using Ff7Session host = Ff7Session.Restore(installation, entry);
+        Ff7BattleSession battle = host.Battle!;
+        Ff7BattleGuestVitalsBinding binding = battle.GuestVitals!;
+        Ff7BattleHit hit = Cast(battle, Remove, binding.HostSlot);
+        Ff7BattleActorState guest = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot);
+        Check(hit.Target == binding.HostSlot && hit.Damage.Damage == 0 && guest.Actor.MagicPoints == 0, "Remove must resolve its status contact on the guest without numeric damage or a guest MP charge.");
+        Check(guest.Actor.HitPoints == (hit.Damage.Missed ? binding.InitialHp : 0) && !guest.RemovedFromParty && battle.GuestVitals == binding, "Remove must respect the hit result and keep party ownership on the guest.");
     }
 
     private static void CheckRemove(Ff7Installation installation, Ff7SessionSave entry, bool immune)
@@ -138,13 +160,14 @@ internal static class NativeMultiHitMagicTests
         Ff7BattleHit hit = Cast(battle, Remove, target.Actor.Slot);
         bool removed = (battle.Capture().WithdrawnMask.GetValueOrDefault() & 1 << target.Actor.Slot) != 0;
         Ff7BattleActorState after = battle.Actors.Single(actor => actor.Actor.Slot == target.Actor.Slot);
-        Check(hit.Damage.Damage == 0 && after.Actor.HitPoints == target.Actor.HitPoints && removed != immune,
-            $"Remove must withdraw only when its Death status is admitted. Protected={immune}, received={hit.Damage}, withdrawn={removed}.");
+        Check(hit.Damage.Damage == 0 && removed != immune && after.Actor.HitPoints == (immune ? target.Actor.HitPoints : 0),
+            $"Remove must settle Death without numeric damage only when admitted. Protected={immune}, received={hit.Damage}, HP={after.Actor.HitPoints}, withdrawn={removed}.");
         if (immune)
         {
             Check((after.Actor.Statuses & Ff7NativeBattleActionResolver.Death) == 0 && battle.Outcome == Ff7BattleOutcome.Fighting, "An immune target survives without a withdrawal or a death fact.");
             return;
         }
+        Check((after.Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0, "A removed enemy must retain the admitted Death status.");
         for (int tick = 0; tick < 2000 && battle.Outcome == Ff7BattleOutcome.Fighting; tick++)
         {
             battle.Advance(waitForCommand: true);

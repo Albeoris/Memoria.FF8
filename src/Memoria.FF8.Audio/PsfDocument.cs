@@ -94,6 +94,7 @@ public sealed class PsfDocument
         if (tail.StartsWith("[TAG]"u8))
         {
             string text = Encoding.UTF8.GetString(tail[5..]);
+            List<string>? comments = null;
             foreach (string line in text.Split('\n'))
             {
                 int equal = line.IndexOf('=');
@@ -103,6 +104,11 @@ public sealed class PsfDocument
                 }
                 string key = line[..equal].Trim();
                 string value = line[(equal + 1)..].Trim();
+                if (key.Equals("comment", StringComparison.OrdinalIgnoreCase))
+                {
+                    (comments ??= []).Add(value);
+                    continue;
+                }
                 if (!tags.TryAdd(key, value))
                 {
                     throw new InvalidDataException($"Duplicate PSF tag: {key}.");
@@ -111,6 +117,10 @@ public sealed class PsfDocument
                 {
                     throw new NotSupportedException($"Unsupported required PSF tag: {key}.");
                 }
+            }
+            if (comments is not null)
+            {
+                tags.Add("comment", string.Join('\n', comments));
             }
         }
         var libraries = new List<string>();

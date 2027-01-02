@@ -60,12 +60,14 @@ internal sealed partial class BattleHudElement
         }
         IReadOnlyDictionary<string, char> letters = BattleEnemyLetters.Assign(session.Combatants.Where(candidate => !candidate.IsPlayer).Select(candidate => (candidate.Id, controller.CombatantDisplayName(candidate))));
         IReadOnlySet<string> targeted = controller.TurnOrderTargetIds;
-        BattleTurnOrderRow[] rows = turns.Take(visibleCount).Select(turn =>
+        BattleTurnOrderRow[] rows = new BattleTurnOrderRow[visibleCount];
+        for (int index = 0; index < visibleCount; index++)
         {
+            BattleTurnForecastEntry turn = turns[index];
             (string label, UiImageSource? portrait, bool guardianForce) = TurnOrderLabel(session, turn, letters);
             string fallback = letters.TryGetValue(turn.ActorId, out char letter) ? letter.ToString() : label.Length > 0 ? label[..1] : "?";
-            return new BattleTurnOrderRow(label, turn.IsPlayer, guardianForce, portrait, fallback, turn.Kind == BattleTurnForecastKind.Turn && targeted.Contains(turn.ActorId));
-        }).ToArray();
+            rows[index] = new(label, turn.IsPlayer, guardianForce, portrait, fallback, turn.Kind == BattleTurnForecastKind.Turn && targeted.Contains(turn.ActorId));
+        }
         BattleTurnOrderRenderer.Draw(canvas, theme, panel.Value, rows, controller.TurnOrderPreset, controller.TurnOrderMode, controller.TextScale, controller.SystemText("battle.hud.turn-order", "ORDER"));
     }
 
@@ -77,7 +79,7 @@ internal sealed partial class BattleHudElement
         {
             if (turn.GuardianForceId is int id)
             {
-                UiImageSource? guardianPortrait = id is >= 0 and < 16 ? new UiImageSource(UiImageKind.GuardianForcePortrait, id) : null;
+                UiImageSource? guardianPortrait = id is >= 0 and < 32 ? new UiImageSource(UiImageKind.GuardianForcePortrait, controller.GuardianPortrait(id)) : null;
                 return (controller.GuardianForceDisplayName(id), guardianPortrait, true);
             }
             return (name, null, true);
@@ -88,7 +90,7 @@ internal sealed partial class BattleHudElement
         }
         if (actor.IsPlayer && session.GetGuardianForm(actor.Id) is { } form)
         {
-            return (session.ReadGuardianFormDisplayName(actor.Id) ?? controller.GuardianForceDisplayName(form.GuardianForceId), form.GuardianForceId is >= 0 and < 16 ? new UiImageSource(UiImageKind.GuardianForcePortrait, form.GuardianForceId) : null, true);
+            return (session.ReadGuardianFormDisplayName(actor.Id) ?? controller.GuardianForceDisplayName(form.GuardianForceId), form.GuardianForceId is >= 0 and < 32 ? new UiImageSource(UiImageKind.GuardianForcePortrait, controller.GuardianPortrait(form.GuardianForceId)) : null, true);
         }
         if (actor.IsPlayer)
         {

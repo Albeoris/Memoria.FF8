@@ -58,7 +58,7 @@ public sealed class Ff7ChocoboResources : IDisposable
         return Ff7PcExecutableData.LoadChocoboHudData(installation);
     }
 
-    internal PcTexture ReadTexture(string name) => PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()));
+    internal PcTexture ReadTexture(string name) => archive.ReadTexture(archive.Find(name).Single());
 
     internal Ff7FieldModelResources ReadModel(PcFieldModelDescriptor descriptor) => models.Load(descriptor);
 
@@ -71,15 +71,7 @@ public sealed class Ff7ChocoboResources : IDisposable
     public static LgpArchive Open(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        string name = installation.Language switch
-        {
-            "en" or "ja" => "chocobo.lgp",
-            "de" => "gchocobo.lgp",
-            "fr" => "fchocobo.lgp",
-            "es" => "schocobo.lgp",
-            _ => throw new NotSupportedException($"FFVII Chocobo archive for language '{installation.Language}' is unsupported.")
-        };
-        return LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", name));
+        return installation.OpenArchive("chocobo");
     }
 }
 

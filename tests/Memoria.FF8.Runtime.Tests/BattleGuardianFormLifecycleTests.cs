@@ -526,7 +526,7 @@ public sealed class BattleGuardianFormLifecycleTests
         long frame = battle.Frame;
         if (mode == BattleAtbMode.TurnBased)
         {
-            AdvanceTurnBasedTime(battle, true);
+            battle.AdvanceTurnBasedTime(waiting: ["enemy"]);
         }
         else
         {
@@ -754,10 +754,6 @@ public sealed class BattleGuardianFormLifecycleTests
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void DispatchFrameCore(BattleSession battle, bool advanceFrame);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern HashSet<string> AdvanceTurnBasedTime(BattleSession battle, bool explicitAdvance);
-
 
     private static BattleNativeAction Native(byte command, ushort id, byte type, byte power, byte? targets)
     {

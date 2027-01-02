@@ -167,7 +167,7 @@ public sealed partial class ModPackageInstaller
             }
             else
             {
-                if (!Exists(retired) || Fingerprint(retired, false) != next.PayloadHash)
+                if (!Exists(retired) || !PayloadMatches(retired, next.PayloadHash))
                 {
                     throw new InvalidDataException("The retired source payload was changed. Its recovery data was preserved.");
                 }
@@ -242,7 +242,7 @@ public sealed partial class ModPackageInstaller
             catch (Exception exception) when (Exists(source) && !Exists(retired) && exception is (IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException or JsonException))
             {
                 // Keep exposing the original installation when the newly published copy can be safely withdrawn.
-                if (!Exists(payload) && Exists(destination) && Fingerprint(destination, false) == next.PayloadHash)
+                if (!Exists(payload) && Exists(destination) && PayloadMatches(destination, next.PayloadHash))
                 {
                     if (next.Folder || File.Exists(destinationSettings))
                     {
@@ -363,9 +363,11 @@ public sealed partial class ModPackageInstaller
     {
         EnsureNoLinks(source);
         using FileStream input = File.OpenRead(source);
+        DateTime writeTime = File.GetLastWriteTimeUtc(input.SafeFileHandle);
         using FileStream output = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         input.CopyTo(output);
         output.Flush(true);
+        File.SetLastWriteTimeUtc(output.SafeFileHandle, writeTime);
     }
 
     private static void DeleteTransactionDirectory(string directory)

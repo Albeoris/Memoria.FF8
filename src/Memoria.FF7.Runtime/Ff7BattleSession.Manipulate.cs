@@ -19,7 +19,7 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleCommandOption[] ControlledEnemyCommands(Ff7BattleActorState enemy)
     {
-        string category = ManipulatedEnemyName(enemy.Actor.Slot);
+        string category = EnemyOccurrenceName(enemy.Actor.Slot);
         return ReadControlledEnemyAttacks(enemy.Actor.Slot).Select(option =>
         {
             string name = option.Scene is { } known ? SceneAttackName(known.Slot) : $"Enemy command {option.Id:X4}";
@@ -37,8 +37,7 @@ public sealed partial class Ff7BattleSession
                 (everyone || !locked || (target.Actor.Slot >= 4) == defaultsToEnemies) &&
                 (target.Actor.Conditions & 8) != 0 &&
                 (IsAlive(target) || permitsKnockout && !everyone) &&
-                Ff7NativeBattleActionResolver.CanTarget(BattleContactVitals(target), attack.Data) &&
-                (!IsGuestVitalsSlot(target.Actor.Slot) || SupportsGuestIncomingRecord(attack.Data))));
+                Ff7NativeBattleActionResolver.CanTarget(BattleContactVitals(target), attack.Data)));
             string? reason = !CanUseControlledAttack(option) ? "This enemy command's original effect is unavailable."
                 : !CanAct(enemy) ? "The controlled enemy cannot act."
                 : !CanSpendCastingCost(enemy, attack.Data) ? "The controlled enemy cannot cast this command."
@@ -122,14 +121,14 @@ public sealed partial class Ff7BattleSession
             }
             if (systemMessages is not null)
             {
-                string message = admitted ? systemMessages.FormatManipulateMessage(ManipulatedEnemyName(slot)) : systemMessages.ReadPlainMessage(Ff7BattleSystemMessages.ManipulateFailed);
+                string message = admitted ? systemMessages.FormatManipulateMessage(EnemyOccurrenceName(slot)) : systemMessages.ReadPlainMessage(Ff7BattleSystemMessages.ManipulateFailed);
                 state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, message) };
             }
             state = state with { LastHit = new(command.ActorSlot, slot, (ushort)Ff7BattleCommand.Manipulate, new(!admitted, false, 0), Tick) { SuppressNumericPopup = systemMessages is not null } };
         }
     }
 
-    private string ManipulatedEnemyName(int slot)
+    private string EnemyOccurrenceName(int slot)
     {
         Ff7BattleActorState actor = Actor(slot);
         string name = Name(slot);

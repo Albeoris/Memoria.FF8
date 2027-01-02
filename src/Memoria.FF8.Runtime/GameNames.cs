@@ -21,7 +21,24 @@ public static class GameNames
         _ => throw new ArgumentOutOfRangeException(nameof(identity))
     };
 
-    public static int GuardianForceSubject(int identity) => (uint)identity < 16 ? 16 + identity : throw new ArgumentOutOfRangeException(nameof(identity));
+    // Keep managed GF prompts separate from character and native event name selectors.
+    public static int GuardianForceSubject(int identity) => identity switch
+    {
+        >= 0 and < 16 => 16 + identity,
+        >= 16 and < NativeCharacterVitals.MaximumGuardianForceCount => 64 + identity - 16,
+        _ => throw new ArgumentOutOfRangeException(nameof(identity))
+    };
+
+    public static bool TryGuardianForceId(int subject, out int id)
+    {
+        id = subject switch
+        {
+            >= 16 and <= 31 => subject - 16,
+            >= 64 and < 64 + NativeCharacterVitals.MaximumGuardianForceCount - 16 => subject - 64 + 16,
+            _ => -1
+        };
+        return id >= 0;
+    }
 
     public static bool IsValidSubject(int subject) => subject is 0 or 1 or 2 or GrieverSubject or BokoSubject or >= 16 and <= 31 or >= 33 and <= 42 && subject != 36;
 

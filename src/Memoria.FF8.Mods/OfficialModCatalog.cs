@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Resources;
 using NuGet.Versioning;
 
 namespace Memoria.FF8.Mods;
@@ -138,10 +139,15 @@ public static partial class OfficialModCatalog
     private static OfficialModComponent FreezeComponent(OfficialModComponent component) => component with
     {
         Target = component.Target with { Editions = Array.AsReadOnly(component.Target.Editions.ToArray()), Languages = Array.AsReadOnly(component.Target.Languages.ToArray()) },
-        LanguageOffers = component.LanguageOffers is null ? null : Array.AsReadOnly(component.LanguageOffers.Select(offer => offer with { NativeVariants = Array.AsReadOnly(offer.NativeVariants.ToArray()) }).ToArray()),
+        LanguageOffers = component.LanguageOffers is null ? null : FreezeOffers(component.LanguageOffers),
         NativeVariants = component.NativeVariants is null ? null : Array.AsReadOnly(component.NativeVariants.ToArray()),
         Dependencies = component.Dependencies is null ? null : Array.AsReadOnly(component.Dependencies.ToArray())
     };
+
+    internal static IReadOnlyList<LanguageOfferMetadata> FreezeOffers(IReadOnlyList<LanguageOfferMetadata> offers)
+    {
+        return Array.AsReadOnly(offers.Select(offer => offer with { NativeVariants = Array.AsReadOnly(offer.NativeVariants.ToArray()) }).ToArray());
+    }
 
     public static Guid CatalogId(string componentId)
     {
@@ -157,7 +163,7 @@ public static partial class OfficialModCatalog
 
     public static OfficialModCompatibilityIssue? CheckCompatibility(OfficialModComponent component, string? engineVersion, string edition, string language)
     {
-        if (!TargetMatches(component.Target, edition, language))
+        if (!TargetMatches(component, edition, language))
         {
             return new(OfficialModCompatibilityKind.WrongTarget);
         }
@@ -165,8 +171,36 @@ public static partial class OfficialModCatalog
         return component.Latest is null ? null : CheckEngineCompatibility(component.Latest.EngineVersionRange, engineVersion);
     }
 
+    internal static bool IsFf7Component(OfficialModComponent component) =>
+        component.RuntimePackageId.Equals(ModRuntime.Ff7EnemyIntegrationPackageId, StringComparison.OrdinalIgnoreCase) || component.Target.Game == "FFVII" || component.Category == "FFVII";
+
+    internal static bool SupportsVariant(OfficialModComponent component, LanguageNativeVariant variant)
+    {
+        return (variant.Edition == ModLibraryProfile.Ff7Edition) == IsFf7Component(component) && TargetMatches(component, variant.Edition, variant.Language);
+    }
+
+    public static bool TargetMatches(OfficialModComponent component, string edition, string language)
+    {
+        // The shared catalog records FFVIII host editions even for FFVII components.
+        if (edition == ModLibraryProfile.Ff7Edition)
+        {
+            return IsFf7Component(component) && LanguageMatches(component.Target, language);
+        }
+        if (IsFf7Component(component) || component.IsCompatibility || component.LanguageOffers is not null || component.IsLanguageDependency)
+        {
+            return TargetMatches(component.Target, edition, language);
+        }
+
+        // Published FFVIII targets describe the original distribution. Payload contracts govern resource compatibility.
+        return component.Target.Game == "FFVIII" && Enum.TryParse(edition, ignoreCase: true, out GameDataEdition gameEdition)
+            && gameEdition.ToString().Equals(edition, StringComparison.OrdinalIgnoreCase) && ModCompatibility.IsCompatible(gameEdition, ModFormat.Memoria);
+    }
+
     public static bool TargetMatches(OfficialModTarget target, string edition, string language) =>
-        target.Game == "FFVIII" && target.Editions.Contains(edition, StringComparer.OrdinalIgnoreCase) && (target.Languages.Contains("*") || target.Languages.Contains(language, StringComparer.OrdinalIgnoreCase));
+        target.Game == "FFVIII" && target.Editions.Contains(edition, StringComparer.OrdinalIgnoreCase) && LanguageMatches(target, language);
+
+    private static bool LanguageMatches(OfficialModTarget target, string language) =>
+        target.Languages.Contains("*") || target.Languages.Contains(language, StringComparer.OrdinalIgnoreCase);
 
     internal static string? EngineError(string required, string? engineVersion)
     {
@@ -266,7 +300,7 @@ public static partial class OfficialModCatalog
                     }
                     variants = component.LanguageOffers!.SelectMany(offer => offer.NativeVariants).ToArray();
                 }
-                if (variants.Any(variant => !TargetMatches(component.Target, variant.Edition, variant.Language)))
+                if (variants.Any(variant => !SupportsVariant(component, variant)))
                 {
                     throw new InvalidDataException("An official language offer references a native base outside its component target.");
                 }

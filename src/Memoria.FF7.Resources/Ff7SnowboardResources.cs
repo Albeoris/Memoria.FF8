@@ -12,7 +12,7 @@ public static class Ff7SnowboardResources
         Dictionary<string, PcTexture> textures = new(StringComparer.OrdinalIgnoreCase);
         foreach (LgpEntry entry in archive.Entries.Where(entry => entry.Name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase)))
         {
-            if (!textures.TryAdd(entry.Name, PcTexture.Read(archive.ReadEntry(entry))))
+            if (!textures.TryAdd(entry.Name, archive.ReadTexture(entry)))
             {
                 throw new InvalidDataException("The FFVII snowboard archive contains an ambiguous texture resource.");
             }
@@ -39,14 +39,6 @@ public static class Ff7SnowboardResources
     public static LgpArchive Open(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        string name = installation.Language switch
-        {
-            "en" or "ja" => "snowboard-us.lgp",
-            "de" => "snowboard-ge.lgp",
-            "fr" => "snowboard-fr.lgp",
-            "es" => "snowboard-sp.lgp",
-            _ => throw new NotSupportedException($"FFVII snowboard archive for language '{installation.Language}' is unsupported.")
-        };
-        return LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", name));
+        return installation.OpenArchive("snowboard");
     }
 }

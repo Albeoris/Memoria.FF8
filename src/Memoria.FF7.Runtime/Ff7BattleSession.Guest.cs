@@ -51,6 +51,7 @@ public sealed record Ff7BattleGuestAttackUpdate(Ff7BattleGuestPhysicalHit? Hit, 
     public int? LimitPresentedContact { get; init; }
     public byte? LimitTargetCue { get; init; }
     public byte? GuardianBoostPercent { get; init; }
+    public Action<ImmutableArray<Ff7BattleGuestCompositeContact>>? ReplaceGuardianContacts { get; init; }
     public Ff7BattleGuestContinuation? Continuation { get; init; }
 }
 
@@ -266,6 +267,11 @@ public sealed partial class Ff7BattleSession
                 return true;
             }
             guest.Begin(invocation, VisualPlacement(command.ActorSlot), selected);
+            if (ordinary.ConsumesDarkness(command.GuestAbility))
+            {
+                Ff7BattleActorState user = Actor(command.ActorSlot);
+                Replace(user with { Actor = user.Actor with { Statuses = user.Actor.Statuses & ~Ff7NativeBattleActionResolver.Darkness } });
+            }
             state = state with { Action = new(command, Tick, -1), GuestAttackUsed = true };
             return true;
         }
@@ -482,8 +488,8 @@ public sealed partial class Ff7BattleSession
                 AdmitGuestKnockout(invocation);
             }
             PublishGuestSourceInteraction(active.Command, invocation.TargetSlot);
-            CompleteGuestMagic(active.Command);
             QueueGuestPhoenixRevival(active.Command);
+            CompleteGuestMagic(active.Command);
             state = state with { Action = null };
             CompleteEconomyStatusPhase();
             FlushFormationAi();
@@ -649,8 +655,8 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleDamageAction ProjectGuestOutgoingAttack(int targetSlot, Ff7BattleGuestPhysicalHit hit)
     {
         Ff7BattleDamageAffinity affinity = hit.Attack.IgnoreNativeAffinity ? Ff7BattleDamageAffinity.Normal : ResolveBattleAffinity(targetSlot, hit.Elements, hit.Attack.Affinity);
-        int adjustment = GetGuestProjection(targetSlot)?.OriginElementDefenses is { } defenses ? Ff7GuestBattleElements.DefenseAdjustment(hit.Elements, defenses) : 0;
-        return hit.Attack with { Affinity = affinity, GuestElementPercent = hit.ElementPercent, GuestElementAdjustment = adjustment, NativeElements = hit.Elements == ushort.MaxValue ? (ushort)0 : hit.Elements };
+        Ff7BattleDamageAction action = hit.Attack with { Affinity = affinity, GuestElementPercent = hit.ElementPercent, NativeElements = hit.Elements == ushort.MaxValue ? (ushort)0 : hit.Elements };
+        return Ff7GuestBattleElements.WithDefense(action, hit.Elements, GetGuestProjection(targetSlot), GetOriginSavedStatuses(targetSlot));
     }
 
     private static void ValidateGuestAction(ushort ability, Ff7BattleGuestPhysicalHit hit)

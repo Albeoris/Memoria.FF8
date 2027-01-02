@@ -6,6 +6,41 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattlePackedCommandDeliveriesTests
 {
     [Fact]
+    public void RepeatedPublicationSharesUnchangedPagesAndRetainsOldModesOnChange()
+    {
+        var source = NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Create(Enumerable.Range(0, 520).Select(index => Command(index)).ToArray());
+        NativeBattlePrimitiveDrawMode mode = new(0);
+        NativeBattlePackedCommandDeliveries.Builder builder = new();
+        var original = Publish(null, mode);
+        var current = Publish(original, mode);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 32; i++)
+        {
+            current = Publish(current, mode);
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Same(original, current);
+        Assert.Equal(0, bytes);
+        NativeBattlePrimitiveDrawMode changed = new(0);
+        var next = Publish(current, changed);
+        Assert.Same(mode, original.Read(256).DrawMode);
+        Assert.Same(changed, next.Read(256).DrawMode);
+        Assert.Equal(1, next.ReadPass(256));
+        Assert.True(next.Read(256).Command.HasSameOwner(source[0]));
+
+        NativeBattlePackedCommandDeliveries Publish(NativeBattlePackedCommandDeliveries? previous, NativeBattlePrimitiveDrawMode currentMode)
+        {
+            builder.Begin(source, false, previous);
+            builder.AddRepeated(0, 256, 0x68, 0, mode);
+            builder.AddRepeated(0, 520, 0x68, 1, currentMode);
+            builder.Add(1, 0x68, 2, mode);
+            var result = builder.Freeze();
+            builder.Reset();
+            return result;
+        }
+    }
+
+    [Fact]
     public void ValueAndJsonReadsPreserveSourceIdentityPassAndDrawMode()
     {
         NativeBattleLogicalCommandReference first = Command(0);

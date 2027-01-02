@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
+using Memoria.Battle.Profiles;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
@@ -127,6 +128,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
 {
     public byte CharacterId { get; init; }
     public uint StatusPassives { get; init; }
+    public Ff8ElementRule ElementRule { get; init; }
     public byte RenzokukenPower { get; init; }
     public CrossoverGuestEquipment? Equipment { get; init; }
     public byte? MaximumHpWeapon { get; init; }
@@ -186,7 +188,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
 
     internal static void ValidateWorldSwitchMappings(CombinedSessionSave destination, string directory)
     {
-        if (destination.Mappings.Length == 0)
+        if (destination.Ff8GuestsInFf7.Length == 0)
         {
             return;
         }
@@ -198,7 +200,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         using GameAssets origin = new(directory);
         using BattleAssets battle = new(directory);
         NativeCharacterVitals vitals = source.RestoreCharacterVitals(origin.ReadNewGameCharacterVitals());
-        foreach (int characterId in destination.Mappings.Select(mapping => mapping.AppearanceCharacter).Distinct())
+        foreach (int characterId in destination.Ff8GuestsInFf7.Select(mapping => mapping.AppearanceCharacter).Distinct())
         {
             CrossoverFf8BattleKit kit = Read(vitals, battle, characterId, source: source);
             if (kit.OpeningCombatUnavailableReason() is { } unsupported)
@@ -348,9 +350,10 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         BattleWeaponProfile profile = resources.ReadWeaponProfile(weapon);
         BattleNativePlayerStatRules rules = resources.ReadPlayerNativeStatRules(vitals, row, weapon);
         ImmutableArray<BattleNativeAction> spells = resources.NativeActions.Where(action => action.Command == 2 && action.KernelSection == 1 && action.ActionId != 0).ToImmutableArray();
-        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row, maximumHpWeapon), rules.Level, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), profile.RenzokukenFinisherMask, resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
+        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row, maximumHpWeapon), rules.EffectiveLevel, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), profile.RenzokukenFinisherMask, resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
         {
             CharacterId = (byte)characterId,
+            ElementRule = NativeBattleDamage.ElementRule(resources.NativeDamageStages, resources.NativeDamagePreparation),
             Equipment = equipment,
             MaximumHpWeapon = maximumHpWeapon,
             WeaponProfile = profile,
@@ -404,7 +407,9 @@ internal static class CrossoverBattleBridge
     public static MagicCastQuote QuoteStockedMagic(NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, int spell, BattleDrawPolicy? drawPolicy, int? resistance, string? actionId = null)
     {
         bool preservesStock = drawPolicy?.PreservesStock(kit.StatusPassives) == true;
-        MagicCastQuote quote = MagicCastingService.Quote(vitals, kit.RecordRow, spell, MagicCastContext.Battle, actionId, kit.CharacterId, preservesStock);
+        MagicCastQuote quote = vitals.HasEquippedCommand(kit.RecordRow, EngineGuardianAbilities.BloodMagic)
+            ? BattleBloodMagic.Quote(vitals, kit.RecordRow, spell)
+            : MagicCastingService.Quote(vitals, kit.RecordRow, spell, MagicCastContext.Battle, actionId, kit.CharacterId, preservesStock);
         return drawPolicy?.ApplyStockedSpellRequirement(quote, kit.Stats.Magic, resistance) ?? quote;
     }
 
@@ -457,7 +462,14 @@ internal static class CrossoverBattleBridge
             {
                 return Denied(quote.Reason ?? "The FFVIII guest has no available stock for this spell.");
             }
-            working = MagicCastingService.Reserve(vitals, kit.RecordRow, ability.NativeId, MagicCastContext.Battle, reservation, characterId: kit.CharacterId, preservesStock: drawPolicy?.PreservesStock(kit.StatusPassives) == true);
+            if (vitals.HasEquippedCommand(kit.RecordRow, EngineGuardianAbilities.BloodMagic))
+            {
+                reservation = null;
+            }
+            else
+            {
+                working = MagicCastingService.Reserve(vitals, kit.RecordRow, ability.NativeId, MagicCastContext.Battle, reservation, characterId: kit.CharacterId, preservesStock: drawPolicy?.PreservesStock(kit.StatusPassives) == true);
+            }
         }
         return new(new(ordinal, guest.Combat, targetId, ability, kit.RecordRow, reservation), action, working, null);
 
@@ -488,12 +500,12 @@ internal static class CrossoverBattleBridge
         ArgumentNullException.ThrowIfNull(working);
         ArgumentNullException.ThrowIfNull(action);
         roster.Validate();
-        string? expected = action.Ability.Kind == CrossoverBattleAbilityKind.Spell ? ReservationKey(roster, action.Ordinal) : null;
+        ValidateGuestOwner(working, action.OriginRow, action.Actor.NativeId);
+        string? expected = action.Ability.Kind == CrossoverBattleAbilityKind.Spell && !working.HasEquippedCommand(action.OriginRow, EngineGuardianAbilities.BloodMagic) ? ReservationKey(roster, action.Ordinal) : null;
         if (action.Ordinal < 1 || !roster.Guests.Any(guest => guest.Combat == action.Actor) || action.Ability.Origin != action.Actor.Origin || action.Ability.Kind is not (CrossoverBattleAbilityKind.Attack or CrossoverBattleAbilityKind.Spell) || !roster.Participants.Any(actor => actor.Combat == action.Target) || action.StockReservation != expected)
         {
             throw new InvalidDataException("Mixed action does not belong to its saved actor and encounter.");
         }
-        ValidateGuestOwner(working, action.OriginRow, action.Actor.NativeId);
         if (expected is not null && working.MagicSystem.Reservations.SingleOrDefault(item => item.ActionId == expected) is { } reserved && (reserved.ActorRow != action.OriginRow || reserved.SpellId != action.Ability.NativeId || reserved.Context != MagicCastContext.Battle || reserved.Count != 1))
         {
             throw new InvalidDataException("Mixed magic action differs from its origin stock reservation.");

@@ -5,6 +5,50 @@ public sealed class JunctionSettingConstraintTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "junction-setting-tests-" + Guid.NewGuid().ToString("N"));
     private static readonly Guid Target = new("b3489bf9-5983-45c5-bfb5-c8e8c5c0f415");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RequiredSelfOptionsResolveBeforeFolderSelectionAndRespectExplicitConflicts(bool explicitConflict)
+    {
+        Write("Owner", $"<ModInfo><ID>{Target}</ID>{Option("costume", 1)}{Option("model", 1)}{Option("texture", 1)}<Compatibility>{Rule("model", 0, "texture", 0)}{Rule("costume", 1, "model", 0)}</Compatibility><ModFolder Folder='assets' ActiveWhen='texture = 0'/><ModFolder Folder='other' ActiveWhen='texture = 1'/></ModInfo>");
+        string path = Path.Combine(root, "Mods/Junction/Owner");
+        Directory.CreateDirectory(Path.Combine(path, "other/movies"));
+        File.WriteAllText(Path.Combine(path, "other/movies/alternate.cam"), "alternate");
+        if (explicitConflict)
+        {
+            File.WriteAllText(Path.Combine(path, "mod.ini"), "option.MODEL = 1");
+        }
+        using ModRuntime runtime = new(root, watch: false, edition: "Remastered", language: "fr");
+        Publish(runtime);
+        ModPackage package = Assert.Single(runtime.Catalog.Packages);
+        Assert.Equal(explicitConflict ? ModEffectiveStatus.JunctionCompatibilityBlocked : ModEffectiveStatus.Active, package.Status);
+        Assert.Equal(explicitConflict ? 1 : 0, package.JunctionMetadata!.Options["model"]);
+        Assert.Equal(explicitConflict ? 0 : 1, runtime.Catalog.Files.Count);
+        using ModPreviewDocument preview = ModPreviewDocument.Open(package, TestContext.Current.CancellationToken, resourceLanguage: "fr");
+        Assert.Equal(explicitConflict ? "movies/alternate.cam" : "movies/intro.cam", Assert.Single(preview.PackageCatalog.Files).RelativePath);
+        Assert.Equal(explicitConflict, File.Exists(Path.Combine(path, "mod.ini")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ContradictoryOrCyclicSelfRequirementsDoNotGuessAnOption(bool cycle)
+    {
+        string other = cycle ? Rule("model", 0, "costume", 0) : Rule("costume", 1, "model", 1);
+        Write("Owner", $"<ModInfo><ID>{Target}</ID>{Option("costume", 1)}{Option("model", 1)}<Compatibility>{Rule("costume", 1, "model", 0)}{other}</Compatibility><ModFolder Folder='assets'/></ModInfo>");
+        using ModRuntime runtime = new(root, watch: false);
+        Publish(runtime);
+        ModPackage package = Assert.Single(runtime.Catalog.Packages);
+        Assert.Equal(ModEffectiveStatus.JunctionCompatibilityBlocked, package.Status);
+        Assert.Equal(1, package.JunctionMetadata!.Options["model"]);
+        Assert.Empty(runtime.Catalog.Files);
+    }
+
+    private static string Rule(string source, int value, string target, int required)
+    {
+        return $"<Setting><MyID>{source}</MyID><MyValue>{value}</MyValue><ModID>{Target}</ModID><TheirID>{target}</TheirID><Require>{required}</Require></Setting>";
+    }
+
     [Fact]
     public void ConditionalConstraintsUseEffectiveOptionsAndRestoreAfterACompatibleSelection()
     {

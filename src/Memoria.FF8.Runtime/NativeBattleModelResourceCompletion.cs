@@ -444,6 +444,12 @@ public static class NativeBattleModelResourceCopies
             linked = Section(linked, 12, 0);
             linked = Section(linked, 16, 1);
             linked = Section(linked, 20, 2);
+            // The linked DAT supplies no sequence pointer. Newly allocated hosted rows have no cold-process
+            // DWORD44, but animation bank rebinding still copies that empty field along with the mesh.
+            if (row >= NativeBattleModelResourceRowAddress.NativeRowCount && !linked.Fields.ContainsKey(44))
+            {
+                linked = linked.Set(44, null);
+            }
             body = Section(body, 24, 3);
             body = Section(body, 40, 4) with { LinkedPhysicalIndex36 = task.OriginalSlot?.Offset };
             rows = rows.SetItem(row, linked).SetItem(bodyRow, body);

@@ -56,6 +56,11 @@ internal sealed class BattleLoadoutModelPreview
 
     internal static BattleLoadoutModelPreview Prepare(BattleAssets resources, int character, int costume, int weaponId)
     {
+        return new(PrepareMotion(resources, character, costume, weaponId, CrossoverMotion.Battle, default).Frames);
+    }
+
+    internal static (CrossoverFf8BattleActorVisual[] Frames, int? Contact) PrepareMotion(BattleAssets resources, int character, int costume, int weaponId, CrossoverMotion motion, CrossoverFf8Motions motions)
+    {
         BattleModel body = resources.LoadPlayerForWeapon(character, costume, weaponId);
         BattleModel? weapon = resources.ResolvePlayerRenderWeapon(character, weaponId, body);
         bool independentWeapon = weapon?.NativeWeaponUsesBodySkeleton == false;
@@ -76,24 +81,53 @@ internal sealed class BattleLoadoutModelPreview
             LinkedTransform = independentWeapon ? new(default, default) : null
         };
         model = NativeBattleGraphicsModels.CompleteLoad(model, checked((byte)character), 0, true, ref random);
-        model = NativeBattleGraphicsModels.SelectSequence(model, NativeBattleGraphicsModels.PlayerStandingSequence(0));
+        model = NativeBattleGraphicsModels.SelectSequence(model, motion == CrossoverMotion.Weakened ? CrossoverFf8Motions.Weakened : NativeBattleGraphicsModels.PlayerStandingSequence(0));
         var inputs = new NativeBattleSequenceInputs(0, 0);
         model = NativeBattleSequenceMachine.Advance(owner, model, resource, inputs).Model;
-        byte frameCount = model.SequenceState?.PoseLimit115 ?? throw new InvalidDataException("The standing sequence did not initialize its idle clip.");
+        (byte? clip, int? contact) = motions.Clip(resource, motion);
+        if (motion == CrossoverMotion.Victory)
+        {
+            (resource, clip) = motions.Victory(resources, character, costume, weaponId);
+            source = resource.PoseSource ?? throw new InvalidDataException("The selected victory animation bank has no body pose.");
+        }
+        if (clip is byte selected && (selected >= resource.AnimationFrames.Length || resource.AnimationFrames[selected] == 0 || independentWeapon && selected >= resource.LinkedAnimationFrames.Length))
+        {
+            throw new InvalidDataException($"The selected player motion has no body or weapon clip {selected}.");
+        }
+        byte frameCount = clip.HasValue ? resource.AnimationFrames[clip.Value] : model.SequenceState?.PoseLimit115 ?? throw new InvalidDataException("The selected player sequence did not initialize its clip.");
         body = CapturePreviewModel(body);
         weapon = weapon is null ? null : CapturePreviewModel(weapon);
         Matrix4x4 placement = Matrix4x4.CreateRotationX(MathF.PI) * Matrix4x4.CreateScale(0.01f);
-        List<CrossoverFf8BattleActorVisual> idle = [];
+        CrossoverFf8BattleActorVisual[] frames = new CrossoverFf8BattleActorVisual[frameCount];
+        NativeBattlePoseProgress progress = new(clip.GetValueOrDefault(), 0, frameCount, 0);
+        NativeBattlePoseProgress? linked = clip is byte index && independentWeapon ? new(index, 0, resource.LinkedAnimationFrames[index], 0) : null;
         for (int frame = 0; frame < frameCount; frame++)
         {
-            model = model with { GeometryWorldMatrix = NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, source) };
-            idle.Add(new(body, weapon, model, placement));
-            if (frame + 1 < frameCount)
+            if (clip.HasValue)
+            {
+                // Sample only the selected clip. Combat side effects belong to the host.
+                progress = progress.Advance();
+                linked = linked?.Advance();
+                NativeBattleSequenceState state = model.SequenceState! with
+                {
+                    Pose = progress.Pose,
+                    PoseFrame114 = progress.Frame,
+                    PoseFlags109 = progress.Flags,
+                    PoseLimit115 = progress.Limit,
+                    LinkedPose = linked,
+                    DecodedPose = null,
+                    LinkedDecodedPose = null
+                };
+                model = NativeBattleBodyBoneMatrices.Publish508F60(model with { SequenceState = state }, source, resource.LinkedPoseSource);
+            }
+            else if (frame > 0)
             {
                 model = NativeBattleSequenceMachine.Advance(owner, model, resource, inputs).Model;
             }
+            model = model with { GeometryWorldMatrix = NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, source) };
+            frames[frame] = new(body, weapon, model, placement) { AnimationBank = resource };
         }
-        return new(idle.ToArray());
+        return (frames, contact);
     }
 
     private static ImmutableArray<byte> FrameCounts(BattleModel model)

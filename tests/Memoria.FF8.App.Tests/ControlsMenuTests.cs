@@ -255,7 +255,7 @@ public sealed class ControlsMenuTests
         {
             menus.Open(screen, true);
             HashSet<ControlAction> player = [];
-            for (int group = 0; group < 4; group++)
+            for (int group = 0; group < MenuController.ControlsGroupCount; group++)
             {
                 foreach (MenuEntry entry in menus.Entries)
                 {
@@ -406,6 +406,43 @@ public sealed class ControlsMenuTests
         Capture(menus, new(Keys.L));
         Assert.Equal(1, writes);
         Assert.Equal(Keys.F5, profile.GetBindings(ControlAction.QuickSave, ControlDevice.Keyboard).Single().Keys.Single());
+    }
+
+    [Theory]
+    [Trait("Category", "GameplayRegression")]
+    [InlineData(ControlDevice.Controller)]
+    [InlineData(ControlDevice.Keyboard)]
+    public void DuelGroupSwapsOnlyTheChosenDeviceAndFollowsSubsequentGlobalBindings(ControlDevice device)
+    {
+        ControlsProfile profile = ControlsProfile.CreateDefault();
+        MenuController menus = Connected(() => profile, next => profile = next);
+        string screen = device == ControlDevice.Keyboard ? "config-keyboard" : "config-controller";
+        ControlDevice other = device == ControlDevice.Keyboard ? ControlDevice.Controller : ControlDevice.Keyboard;
+        menus.Open(screen);
+        menus.SelectEntry(screen, "group");
+        for (int step = 0; step < 4; step++)
+        {
+            menus.Navigate(MenuInput.Right);
+        }
+        Assert.Contains(menus.Entries, entry => entry.Id == "duel-Confirm");
+        menus.SelectEntry(screen, "duel-Confirm");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.False(menus.IsCapturingControls);
+        Assert.Equal(ControlAction.Confirm, profile.DuelSource(ControlAction.Confirm, device));
+        Assert.NotNull(menus.BuildView());
+        menus.SelectEntry(screen, "duel-Card");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(ControlAction.Card, profile.DuelSource(ControlAction.Confirm, device));
+        Assert.Equal(ControlAction.Confirm, profile.DuelSource(ControlAction.Card, device));
+        Assert.Equal(ControlAction.Confirm, profile.DuelSource(ControlAction.Confirm, other));
+        Assert.NotNull(menus.BuildView());
+        InputChord changed = device == ControlDevice.Keyboard ? new([Keys.L], []) : new([], [Buttons.LeftStick]);
+        profile = profile.WithBinding(ControlAction.Confirm, device, changed);
+        Assert.Equal(ControlAction.Confirm, profile.DuelSource(ControlAction.Card, device));
+        menus.SelectEntry(screen, "duel-reset");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(ControlAction.Card, profile.DuelSource(ControlAction.Card, device));
+        Assert.True(profile.GetBindings(ControlAction.Confirm, device).Single().Same(changed));
     }
 
     [Fact]

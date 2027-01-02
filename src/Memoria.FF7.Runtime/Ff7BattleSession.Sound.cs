@@ -6,10 +6,15 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7BattleSession
 {
+    internal ReadOnlySpan<Ff7BattleSoundReceipt> PendingSoundRequests => state.SoundRequests;
+
     public Ff7BattleSoundReceipt[] DrainSoundRequests()
     {
         Ff7BattleSoundReceipt[] requests = state.SoundRequests;
-        state = state with { SoundRequests = [] };
+        if (requests.Length > 0)
+        {
+            state = state with { SoundRequests = [] };
+        }
         return requests;
     }
 
@@ -38,7 +43,7 @@ public sealed partial class Ff7BattleSession
             ReplaceActorModel(ActorModelState(target) with { PresentedKnockedOut = (previous.Actor.Statuses & 1) != 0 });
         }
         bool revived = (previous.Actor.Statuses & 1) != 0 && (receipt.Target.Statuses & 1) == 0;
-        short modelAction = Ff7NativeBattleModelReaction.RowChangeSelector(target, Ff7NativeAtb.BattleTypeForLayout(Layout), previous.Actor.Conditions, receipt.ToggleTargetRow) ?? Ff7NativeBattleModelReaction.Select(target < 3, previous.Actor.HurtAction, hurtIndex, animations.ActorResources?.PlayerHurtActions, damageAction.Power, previous.Actor.Statuses, receipt.Damage.Missed, receipt.Damage.Damage, damageAction.TargetsMagicPoints, revived, (receipt.AddedStatuses & 1) != 0);
+        short modelAction = Ff7NativeBattleModelReaction.RowChangeSelector(target, Ff7NativeAtb.BattleTypeForLayout(Layout), previous.Actor.Conditions, receipt.ToggleTargetRow) ?? Ff7NativeBattleModelReaction.Select(target < 3, previous.Actor.HurtAction, hurtIndex, animations.ActorResources?.PlayerHurtActions, damageAction.Power, previous.Actor.Statuses, receipt.Damage.Missed, receipt.Damage.Damage, damageAction.TargetsMagicPoints, revived, (receipt.AddedStatuses & 1) != 0, receipt.RemovePartyTarget);
         Ff7BattleImpactPresentation impact = ReadImpactPresentation(command, target, source, receipt.Damage, record) with { ModelAction = modelAction, PostActionKnockedOut = (receipt.Target.Statuses & 1) != 0, PostActionFrog = (receipt.Target.Statuses & 0x800) != 0, PostActionSmall = (receipt.Target.Statuses & Ff7NativeBattleStatuses.Small) != 0 };
         Ff7BattleSoundState sounds = state.Sounds ?? Ff7BattleSoundState.Empty;
         state = state with { Sounds = sounds with { PreparedImpacts = [.. sounds.PreparedImpacts.Where(previous => previous.Target != target), impact] } };
@@ -90,6 +95,10 @@ public sealed partial class Ff7BattleSession
         }
         EnsureSecondaryEffects();
         Ff7BattleSoundState before = state.Sounds ?? Ff7BattleSoundState.Empty;
+        if (before.PendingHitmarks.Length == 0 && before.DueImpacts.Length == 0 && before.DueEffects.Length == 0 && state.SecondaryEffects!.IsIdle)
+        {
+            return;
+        }
         foreach (Ff7BattleImpactPresentation impact in before.PendingHitmarks.Concat(before.DueImpacts))
         {
             int style = impact.Hitmark;
@@ -103,7 +112,7 @@ public sealed partial class Ff7BattleSession
         {
             var script = animations.ActorUvAnimation(callback.Model, callback.Selector);
             return (ActorModelState(callback.Actor).UvAnimationGeneration, script.Allocation, script.Offset);
-        });
+        }, secondaryActorTranslation ??= slot => VisualPlacement(slot).Position);
         state = state with { SecondaryEffects = secondary, Sounds = before with { DueImpacts = [], PendingHitmarks = [], DueEffects = [] } };
         foreach (Ff7BattleActorModelWrite write in secondary.ActorWrites)
         {
@@ -129,13 +138,16 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        short[] projected = new short[Ff7NativeAtb.SlotCount];
+        short[] projected = state.SoundProjectedX ?? new short[Ff7NativeAtb.SlotCount];
         foreach (Ff7BattleActorState actor in state.Actors)
         {
             int slot = actor.Actor.Slot;
             projected[slot] = ActorProjectedScreenX(slot);
         }
-        state = state with { SoundProjectedX = projected };
+        if (state.SoundProjectedX is null)
+        {
+            state = state with { SoundProjectedX = projected };
+        }
     }
 
     private void EffectEntrySound(Ff7BattleActionState before, Ff7BattleActionState after)
@@ -144,9 +156,13 @@ public sealed partial class Ff7BattleSession
         {
             ({ Fire: null }, { Fire: not null }) => 9,
             ({ Ice: null }, { Ice: not null }) => 24,
-            ({ SmokeShot: null }, { SmokeShot: not null }) => 31,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Cure }) => 6,
-            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Ether }) => 31,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.HiPotion }) => 7,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.XPotion }) => 8,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Ether or Ff7BattleCureKind.TurboEther }) => 31,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Elixir }) => 69,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Regen }) => 91,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Howling }) => 358,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.PhoenixDown }) => 382,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Antidote }) => 92,
             _ => null
@@ -154,6 +170,10 @@ public sealed partial class Ff7BattleSession
         if (sound is ushort id)
         {
             AppendSounds(Ff7NativeBattleSound.Emit(state.Sounds ?? Ff7BattleSoundState.Empty, id, SoundMaskPan(after.Command.TargetMask)));
+        }
+        if (before.SmokeShot is null && after.SmokeShot is not null)
+        {
+            QueueEffectSound(0x31, VisualPlacement(after.Command.ActorSlot).Position);
         }
         if (!before.GrenadeStarted && after.GrenadeStarted)
         {
@@ -215,17 +235,7 @@ public sealed partial class Ff7BattleSession
         return Ff7NativeBattleSound.ProjectPointPan(RenderCameraOutput, point);
     }
 
-    private byte SoundMaskPan(ushort mask)
-    {
-        Vector3[] positions = state.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0).Select(actor => VisualPlacement(actor.Actor.Slot).Position).ToArray();
-        if (positions.Length == 0)
-        {
-            throw new InvalidDataException("FFVII effect sound requires an original target mask.");
-        }
-        int x = ((short)positions.Min(point => point.X) + (short)positions.Max(point => point.X)) / 2;
-        int z = ((short)positions.Min(point => point.Z) + (short)positions.Max(point => point.Z)) / 2;
-        return SoundPointPan(new(x, 0, z));
-    }
+    private byte SoundMaskPan(ushort mask) => SoundPointPan(TargetMaskCenter(mask));
 
     private short SoundScreenX(int slot)
     {
@@ -234,7 +244,12 @@ public sealed partial class Ff7BattleSession
 
     private void AppendSounds(Ff7BattleSoundUpdate update)
     {
-        state = state with { Sounds = update.State, SoundRequests = [.. state.SoundRequests, .. update.Sounds] };
+        if (update.Sounds.Count == 0)
+        {
+            return;
+        }
+        Ff7BattleSoundReceipt[] pending = state.SoundRequests.Length == 0 && update.Sounds is Ff7BattleSoundReceipt[] requests ? requests : [.. state.SoundRequests, .. update.Sounds];
+        state = state with { Sounds = update.State, SoundRequests = pending };
     }
 
     private static Ff7BattleSoundState CopySoundState(Ff7BattleSoundState sounds)
@@ -270,9 +285,9 @@ public sealed partial class Ff7BattleSession
         long sequence = 0;
         foreach (Ff7BattleSoundReceipt sound in snapshot.SoundRequests)
         {
-            if (sound is null || sound.Sequence <= sequence || sound.Sequence > (snapshot.Sounds?.Sequence ?? 0) || (!sound.RawPan && sound.Pan > 127) || sound.Channel is < 1 or > 5 || sound.ChannelGain is > 127 || sound.ChannelGainDuration != 0 && sound.ChannelGain is null || sound.ChannelGain.HasValue && sound is not { Sound: 0, Pan: 64, RawPan: false })
+            if (sound is null || sound.Sequence <= sequence || sound.Sequence > (snapshot.Sounds?.Sequence ?? 0) || !sound.IsValidRequest())
             {
-                throw new InvalidDataException("FFVII battle snapshot has invalid sound receipt ordering.");
+                throw new InvalidDataException("FFVII battle snapshot has an invalid or out-of-order sound request.");
             }
             sequence = sound.Sequence;
         }

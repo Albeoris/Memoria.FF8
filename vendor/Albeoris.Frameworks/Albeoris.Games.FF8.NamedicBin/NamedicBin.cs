@@ -39,6 +39,19 @@ public static class NamedicBin
         {
             Int32 offsetPosition = CountSize + index * OffsetSize;
             UInt16 offset = BinaryPrimitives.ReadUInt16LittleEndian(content.AsSpan(offsetPosition, OffsetSize));
+            // Trailing empty entries may all point to one final terminator after zero padding.
+            if (offset == content.Length - 1 && offset - position is >= 0 and <= 3 && !content.AsSpan(position).ContainsAnyExcept((Byte)0))
+            {
+                for (Int32 remaining = index; remaining < count; remaining++)
+                {
+                    if (BinaryPrimitives.ReadUInt16LittleEndian(content.AsSpan(CountSize + remaining * OffsetSize)) != offset)
+                    {
+                        throw new InvalidDataException("A shared empty dictionary suffix has inconsistent offsets.");
+                    }
+                    values[remaining] = String.Empty;
+                }
+                return values;
+            }
             if (offset != position)
             {
                 throw new InvalidDataException($"String {index} starts at offset {offset}, but the next contiguous offset is {position}.");

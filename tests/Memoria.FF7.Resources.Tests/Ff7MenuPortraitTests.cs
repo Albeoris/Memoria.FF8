@@ -99,6 +99,99 @@ public sealed class Ff7MenuPortraitTests
         }
     }
 
+    [Fact]
+    public void ExternalPortraitsUseNativeMemberNamesAndDecodeOnlyOncePerSelection()
+    {
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string field = Directory.CreateDirectory(Path.Combine(temp.FullName, "data", "field")).FullName;
+            File.WriteAllBytes(Path.Combine(field, "flevel.lgp"), []);
+            File.WriteAllBytes(Path.Combine(field, "char.lgp"), []);
+            string menu = Directory.CreateDirectory(Path.Combine(temp.FullName, "data", "menu")).FullName;
+            WriteArchive(Path.Combine(menu, "menu_us.lgp"), 0xFFAABBCC, 0xFF112233, malformed: false);
+            string first = Path.Combine(temp.FullName, "a.dds");
+            string second = Path.Combine(temp.FullName, "b.png");
+            File.WriteAllBytes(first, [1]);
+            File.WriteAllBytes(second, [2]);
+            Dictionary<string, string> files = new()
+            {
+                [@"MENU\cloud_00.DDS"] = first,
+                ["menu_us/Cloud.tex.png"] = second,
+                ["menu.lgp/pcefi_00.dds"] = first,
+                ["menu/choco.dds"] = first
+            };
+            Ff7Installation original = Ff7Installation.Discover(temp.FullName);
+            Assert.Throws<NotSupportedException>(() => original.WithReplacements(files));
+            List<string> decoded = [];
+            Ff7Installation selected = original.WithReplacements(files, path =>
+            {
+                decoded.Add(path);
+                return new Ff7MenuPortrait(1, 1, new uint[] { File.ReadAllBytes(path)[0] });
+            });
+            Assert.Empty(decoded);
+            Assert.Equal(2u, selected.GetMenuPortrait(0).Pixels.Span[0]);
+            Assert.Same(selected.GetMenuPortrait(0), selected.GetMenuPortrait("CLOUD.TEX"));
+            Assert.Equal(1u, selected.GetMenuPortrait(10).Pixels.Span[0]);
+            Assert.Equal(1u, selected.GetMenuPortrait("choco.tex").Pixels.Span[0]);
+            Assert.Equal(0xFF112233u, selected.GetMenuPortrait(2).Pixels.Span[0]);
+            Assert.Equal(0xFFAABBCCu, original.GetMenuPortrait(0).Pixels.Span[0]);
+            Assert.Equal(new[] { second, first, first }, decoded);
+            Assert.Throws<ArgumentOutOfRangeException>(() => selected.GetMenuPortrait(11));
+            Assert.False(Ff7Installation.SupportsReplacement("menu/choco_01.dds"));
+            Assert.False(Ff7Installation.SupportsReplacement("menu/usfont_a_l_16.png"));
+            Assert.False(Ff7Installation.SupportsReplacement("menu/unknown.tex.png"));
+            using Stream? tex = selected.OpenOriginal("menu/cloud_00.png");
+            Assert.Equal(Texture(0xFFAABBCC), Assert.IsType<MemoryStream>(tex).ToArray());
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WholeArchiveAndLooseTextureOverridesHaveIndependentPortraitCaches()
+    {
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string field = Directory.CreateDirectory(Path.Combine(temp.FullName, "data", "field")).FullName;
+            File.WriteAllBytes(Path.Combine(field, "fflevel.lgp"), []);
+            File.WriteAllBytes(Path.Combine(field, "char.lgp"), []);
+            string menu = Directory.CreateDirectory(Path.Combine(temp.FullName, "data", "menu")).FullName;
+            string archive = Path.Combine(menu, "menu_fr.lgp");
+            string replacement = Path.Combine(temp.FullName, "complete.bin");
+            string portrait = Path.Combine(temp.FullName, "loose.bin");
+            WriteArchive(archive, 0xFF112233, 0xFF445566, malformed: false);
+            WriteArchive(replacement, 0xFFABCDEF, 0xFFAABBCC, malformed: false);
+            File.WriteAllBytes(portrait, Texture(0xFF778899));
+
+            Ff7Installation original = Ff7Installation.Discover(temp.FullName, "fr");
+            Assert.Equal(0xFF112233u, original.GetMenuPortrait(0).Pixels.Span[0]);
+            Ff7Installation selected = original.WithReplacements(new Dictionary<string, string>
+            {
+                [@"DATA\menu\Menu_Fr.LGP"] = replacement,
+                ["menu.lgp/Cloud.TEX"] = portrait,
+                ["menu_us/tifa.tex"] = portrait
+            });
+            Assert.Equal(0xFF778899u, selected.GetMenuPortrait(0).Pixels.Span[0]);
+            Assert.Equal(0xFFAABBCCu, selected.GetMenuPortrait(2).Pixels.Span[0]);
+            Assert.Equal(0xFF112233u, original.GetMenuPortrait(0).Pixels.Span[0]);
+            Assert.Equal(0xFF445566u, selected.WithReplacements(new Dictionary<string, string>()).GetMenuPortrait(2).Pixels.Span[0]);
+            using Stream? installed = selected.OpenOriginal("menu/cloud.tex");
+            Assert.NotNull(installed);
+            byte[] pixels = new byte[installed.Length];
+            installed.ReadExactly(pixels);
+            Assert.Equal(Texture(0xFF112233), pixels);
+            Assert.Null(selected.OpenOriginal("menu/absent.tex"));
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
     private static void WriteArchive(string path, uint cloud, uint tifa, bool malformed)
     {
         (string Name, byte[] Data)[] entries = [("cloud.tex", Texture(cloud)), ("barre.tex", malformed ? [0] : Texture(cloud)), ("tifa.tex", Texture(tifa)), ("earith.tex", Texture(cloud)), ("red.tex", Texture(cloud)), ("yufi.tex", Texture(cloud)), ("ketc.tex", Texture(cloud)), ("bins.tex", Texture(cloud)), ("cido.tex", Texture(cloud)), ("pcloud.tex", Texture(cloud)), ("pcefi.tex", Texture(tifa))];

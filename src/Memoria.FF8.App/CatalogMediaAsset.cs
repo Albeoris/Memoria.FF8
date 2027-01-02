@@ -12,25 +12,28 @@ internal sealed class CatalogMediaAsset
 {
     private readonly bool temporary;
     private readonly MovieFileVersion? version;
+    private readonly CatalogMediaAsset? externalAudio;
     private int references = 1;
 
-    private CatalogMediaAsset(string path, bool temporary, MovieFileVersion? version, string ffmpeg, double videoDuration, double audioDuration, double? framesPerSecond, double? videoAspectRatio, string? videoDetails, string? audioDetails)
+    private CatalogMediaAsset(string path, bool temporary, MovieFileVersion? version, string ffmpeg, double videoDuration, double audioDuration, double? framesPerSecond, double? videoAspectRatio, string? videoDetails, string? audioDetails, CatalogMediaAsset? externalAudio)
     {
         Path = path;
         this.temporary = temporary;
         this.version = version;
         FFmpeg = ffmpeg;
         VideoDuration = videoDuration;
-        AudioDuration = audioDuration;
+        this.externalAudio = externalAudio;
+        AudioDuration = externalAudio is null ? audioDuration : Math.Min(videoDuration, externalAudio.AudioDuration);
         VideoFrameSeconds = framesPerSecond is double fps ? 1 / fps : 1;
         VideoRateText = FormatFrameRate(framesPerSecond);
         VideoAspectRatio = videoAspectRatio;
         VideoDetails = videoDetails;
-        AudioDetails = audioDetails;
+        AudioDetails = externalAudio?.AudioDetails ?? audioDetails;
     }
 
     public string Path { get; }
     public string FFmpeg { get; }
+    private string? VideoCodec { get; init; }
     public double VideoDuration { get; }
     public double AudioDuration { get; }
     public double VideoFrameSeconds { get; }
@@ -72,7 +75,7 @@ internal sealed class CatalogMediaAsset
             }
             MovieFileVersion? sourceVersion = MovieFileVersion.Capture(path);
             ProcessStartInfo probe = CreateStart(ffprobe, path);
-            Add(probe, "-show_entries", "stream=codec_type,codec_name,start_time,duration,width,height,avg_frame_rate,sample_rate,channels,bit_rate:stream_disposition=attached_pic:stream_tags=DURATION:format=start_time,duration", "-of", "json", "-i", path);
+            Add(probe, "-show_entries", "stream=codec_type,codec_name,start_time,duration,width,height,avg_frame_rate,r_frame_rate,sample_rate,channels,bit_rate:stream_disposition=attached_pic:stream_tags=DURATION:format=start_time,duration", "-of", "json", "-i", path);
             byte[] json = await AudioDecodeProcess.RunAsync(probe, null, token, TimeSpan.FromSeconds(20)).ConfigureAwait(false);
             using JsonDocument result = JsonDocument.Parse(json);
             JsonElement root = result.RootElement;
@@ -82,6 +85,7 @@ internal sealed class CatalogMediaAsset
             double audioDuration = 0;
             double? framesPerSecond = null;
             double? videoAspectRatio = null;
+            string? videoCodec = null;
             string? videoDetails = null;
             string? audioDetails = null;
             bool foundVideo = false;
@@ -92,8 +96,10 @@ internal sealed class CatalogMediaAsset
                 if (video && !foundVideo && type == "video" && (!stream.TryGetProperty("disposition", out JsonElement disposition) || disposition.GetProperty("attached_pic").GetInt32() == 0))
                 {
                     foundVideo = true;
+                    videoCodec = stream.TryGetProperty("codec_name", out JsonElement codec) && codec.ValueKind == JsonValueKind.String ? codec.GetString() : null;
                     videoDuration = ReadStreamEnd(stream, origin);
-                    framesPerSecond = ReadFrameRate(stream);
+                    // Ogg Theora can report an unknown average (0/0) with a valid stream rate.
+                    framesPerSecond = ReadFrameRate(stream, "avg_frame_rate") ?? ReadFrameRate(stream, "r_frame_rate");
                     int? width = ReadPositiveInt(stream, "width");
                     int? height = ReadPositiveInt(stream, "height");
                     string? resolution = null;
@@ -128,7 +134,10 @@ internal sealed class CatalogMediaAsset
             double videoEnd = foundVideo ? (videoDuration > 0 ? videoDuration : duration) : 0;
             double audioEnd = foundAudio ? (audioDuration > 0 ? audioDuration : duration) : 0;
             sourceVersion?.Validate();
-            return new(path, temporary is not null, sourceVersion, ffmpeg, videoEnd, audioEnd, framesPerSecond, videoAspectRatio, videoDetails, audioDetails);
+            CatalogMediaAsset? externalAudio = video && !foundAudio && input.ExternalAudio is { } track
+                ? await OpenAsync(ffprobe, ffmpeg, track, false, token).ConfigureAwait(false)
+                : null;
+            return new(path, temporary is not null, sourceVersion, ffmpeg, videoEnd, audioEnd, framesPerSecond, videoAspectRatio, videoDetails, audioDetails, externalAudio) { VideoCodec = videoCodec };
         }
         catch
         {
@@ -201,9 +210,9 @@ internal sealed class CatalogMediaAsset
         return framesPerSecond is double rate ? FormattableString.Invariant($"{rate:0.##} FPS") : null;
     }
 
-    private static double? ReadFrameRate(JsonElement stream)
+    private static double? ReadFrameRate(JsonElement stream, string property)
     {
-        if (stream.TryGetProperty("avg_frame_rate", out JsonElement value) && value.GetString() is { } text)
+        if (stream.TryGetProperty(property, out JsonElement value) && value.GetString() is { } text)
         {
             string[] parts = text.Split('/');
             if (parts.Length == 2 && int.TryParse(parts[0], CultureInfo.InvariantCulture, out int numerator) && numerator > 0 &&
@@ -242,17 +251,27 @@ internal sealed class CatalogMediaAsset
 
     public void Release()
     {
-        if (Interlocked.Decrement(ref references) == 0 && temporary)
+        if (Interlocked.Decrement(ref references) != 0)
+        {
+            return;
+        }
+        externalAudio?.Release();
+        if (temporary)
         {
             File.Delete(Path);
         }
     }
 
-    public ProcessStartInfo Decode(double startSeconds)
+    public ProcessStartInfo DecodeAudio(double startSeconds) => (externalAudio ?? this).Decode(startSeconds, null);
+
+    public ProcessStartInfo DecodeVideo(double startSeconds) => Decode(startSeconds, VideoCodec);
+
+    private ProcessStartInfo Decode(double startSeconds, string? videoCodec)
     {
         version?.Validate();
         ProcessStartInfo start = CreateStart(FFmpeg, Path);
-        Add(start, "-nostdin", "-filter_threads", "1", "-threads", "2", "-ss", startSeconds.ToString("0.######", CultureInfo.InvariantCulture), "-i", Path);
+        Add(start, "-nostdin", "-filter_threads", "1", "-ss", startSeconds.ToString("0.######", CultureInfo.InvariantCulture));
+        Add(start, FfmpegMovieDecoder.InputArguments(Path, videoCodec, defaultThreads: "2"));
         return start;
     }
 

@@ -6,7 +6,15 @@ public sealed partial class BattleSession
 
     public bool HasExtendedItemInventory => nativeItems.Length == NativeEconomy.ExtendedItemSlotCount;
 
-    public int NativeItemDisplayRank(int itemId) => NativeBattleItemStockRules.DisplayRank(itemId, definition.NativeBattleItemOrder.IsDefaultOrEmpty ? null : definition.NativeBattleItemOrder);
+    public int NativeItemDisplayRank(int itemId)
+    {
+        if (!definition.ArrangedBattleItems.IsDefaultOrEmpty)
+        {
+            int rank = definition.ArrangedBattleItems.IndexOf(checked((byte)itemId));
+            return rank >= 0 ? rank : throw new InvalidDataException("A selectable battle item is missing from its arrangement.");
+        }
+        return NativeBattleItemStockRules.DisplayRank(itemId, definition.NativeBattleItemOrder.IsDefaultOrEmpty ? null : definition.NativeBattleItemOrder);
+    }
 
     private static NativeItemStock[] ExpandItemStocks(IEnumerable<BattleStock> stocks)
     {
@@ -56,7 +64,16 @@ public sealed partial class BattleSession
         {
             int spell = command.NativeAction?.ActionId ?? command.ActionId;
             //486A10 returns FF on the last debit;485610 then skips the affinity loop.
-            if (command.MagicReservationId is not null)
+            if (actor.MagicPoints is not null)
+            {
+                actor.SpendMagicPoints(command.ActionId, command.TargetRequest.Selection is BattleTargetSelection.SideGroup);
+                return false;
+            }
+            if (command.Ability == BattleAbility.Magic && UsesBloodMagic(actor.Id))
+            {
+                PayBloodMagicCost(actor);
+            }
+            else if (command.MagicReservationId is not null)
             {
                 CommitMagicReservation(command.MagicReservationId);
                 continueAffinity = magicVitals?.MagicSystem.InfiniteMagic == true || actor.MagicStocks.Any(stock => stock.Id == spell && stock.Count > 0);

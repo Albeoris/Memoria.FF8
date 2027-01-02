@@ -1,4 +1,5 @@
 ﻿using Memoria.FF7.Events;
+using Memoria.FF7.Resources;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF7.Runtime;
@@ -37,6 +38,8 @@ public sealed record Ff7Actor
     public bool AutomaticBlinkDisabled { get; init; }
     public byte NativeEyeLeft { get; init; }
     public byte NativeEyeRight { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7FieldExpression Expression { get; init; }
     public bool NativeEyeControlPending { get; init; }
     public ushort BlinkCountdown { get; init; }
     public Ff7LadderProcess? Ladder { get; init; }
@@ -95,6 +98,8 @@ public sealed record Ff7Window(int Id, int X, int Y, int Width, int Height, int 
 }
 public sealed record Ff7Dialogue(long RequestId, int Window, int Text, int? FirstChoice, int? LastChoice, int Selected, int Page = 0, bool Completed = false, int TokenPosition = 0, int WaitTicks = 0, bool AwaitingInput = false, Ff7DialoguePresentation? Presentation = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TranslationRevision { get; init; }
     public Ff7DialogueNumbers? Numbers { get; init; }
     public bool TextVisible => !Completed && (Presentation?.NativeState ?? 2) >= 2;
     public bool ChoiceReady => !Completed && AwaitingInput && FirstChoice is not null && (Presentation is null || Presentation.NativeState == 6);
@@ -392,6 +397,10 @@ public sealed record Ff7FieldProcess
             if (actor.NativeEyeLeft > 2 || actor.NativeEyeRight > 2)
             {
                 throw new InvalidDataException("FFVII native eye state has an unsupported applied mode.");
+            }
+            if (actor.Expression is not ({ Left: 0, Right: 0 } or { Left: > 2, Right: > 2 }))
+            {
+                throw new InvalidDataException("FFVII extended eye expressions require a pair of indices above 2.");
             }
             if (actor.Jump is Ff7JumpProcess jump && (actor.Ladder is not null || jump.RequestId < 1 || jump.TargetTriangle < 0 || jump.Duration is < 1 or > short.MaxValue || jump.Step < 0 || jump.Step > jump.Duration))
             {

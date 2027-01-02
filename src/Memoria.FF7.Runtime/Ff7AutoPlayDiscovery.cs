@@ -23,6 +23,17 @@ public enum Ff7AutoPlayTargetKind
 
 public sealed record Ff7AutoPlayTarget(string Id, int Entity, int Script, Ff7AutoPlayTargetKind Kind, string ConditionFingerprint, bool ChangesStory, Vector3 Position, int? Triangle = null, int? GatewayIndex = null, int? DestinationField = null, Vector3? SegmentStart = null, Vector3? SegmentEnd = null, bool AnalysisComplete = true, string? SupportReason = null, bool MayChangeNavigation = false, string? EntryInputContract = null, bool ChangesField = false)
 {
+    internal static Ff7AutoPlayTargetKind LineKind(int script) => script switch
+    {
+        1 => Ff7AutoPlayTargetKind.LineTalk,
+        2 => Ff7AutoPlayTargetKind.LinePush,
+        3 => Ff7AutoPlayTargetKind.LineCross,
+        4 => Ff7AutoPlayTargetKind.LineTouch,
+        5 => Ff7AutoPlayTargetKind.LineEnter,
+        6 => Ff7AutoPlayTargetKind.LineLeave,
+        _ => throw new InvalidDataException("Invalid native LINE script.")
+    };
+
     public string? EffectFingerprint { get; init; }
     public string? EntryGuardFingerprint { get; init; }
     public Ff7AutoPlaySpatialOwner? SpatialOwner { get; init; }
@@ -197,15 +208,7 @@ public sealed partial class Ff7AutoPlayDiscovery(Ff7Session session)
             Vector3 end = new(line.X2, line.Y2, line.Z2);
             for (int script = 1; script <= 6; script++)
             {
-                Ff7AutoPlayTargetKind kind = script switch
-                {
-                    1 => Ff7AutoPlayTargetKind.LineTalk,
-                    2 => Ff7AutoPlayTargetKind.LinePush,
-                    3 => Ff7AutoPlayTargetKind.LineCross,
-                    4 => Ff7AutoPlayTargetKind.LineTouch,
-                    5 => Ff7AutoPlayTargetKind.LineEnter,
-                    _ => Ff7AutoPlayTargetKind.LineLeave
-                };
+                Ff7AutoPlayTargetKind kind = Ff7AutoPlayTarget.LineKind(script);
                 AddScript($"line:{line.Slot}:entity:{line.Entity}:script:{script}", line.Entity, script, kind, (start + end) / 2, start: start, end: end);
             }
         }

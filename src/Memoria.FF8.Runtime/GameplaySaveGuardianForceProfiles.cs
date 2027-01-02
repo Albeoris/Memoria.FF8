@@ -14,6 +14,8 @@ internal static class GameplaySaveGuardianForceProfiles
         {
             return null;
         }
+        // A learning-cost override changes the price of future AP, not the identity of earned abilities.
+        // Keep the installed resource price in the signature for compatibility with unmodified saves.
         ImmutableSortedDictionary<int, string>.Builder fingerprints = ImmutableSortedDictionary.CreateBuilder<int, string>();
         if (!menu.CanonicalAbilityDefinitionWords.IsDefault)
         {
@@ -22,7 +24,7 @@ internal static class GameplaySaveGuardianForceProfiles
                 if (menu.IsAvailableAbility(id))
                 {
                     uint data = menu.CanonicalAbilityDefinitionWords[id];
-                    fingerprints.Add(id, Fingerprint(menu, id, data, menu.ResolveAbilityPointCost(id, (byte)data)));
+                    fingerprints.Add(id, Fingerprint(menu, id, data, (byte)data));
                 }
             }
         }
@@ -30,7 +32,7 @@ internal static class GameplaySaveGuardianForceProfiles
         foreach (NativeGuardianForceAbilityExtension extension in extensions)
         {
             uint data = extension.AbilityPoints | (uint)extension.Parameter << 8 | (uint)extension.Value << 16 | (uint)extension.Data << 24;
-            fingerprints.Add(extension.Ability, Fingerprint(menu, extension.Ability, data, menu.ResolveAbilityPointCost(extension.Ability, extension.AbilityPoints), extension.Kind));
+            fingerprints.Add(extension.Ability, Fingerprint(menu, extension.Ability, data, extension.AbilityPoints, extension.Kind));
         }
         return new(vitals.KernelSha256, vitals.InitOutSha256, extensions.Select(extension => new GameplaySaveGuardianForceIdentityBinding(extension.Ability, extension.Id)).ToImmutableArray())
         {
@@ -76,7 +78,7 @@ internal static class GameplaySaveGuardianForceProfiles
             {
                 continue;
             }
-            if (targetHash == hash || id == 82 && savedRareItem is not null && MatchesSavedRareItem(installed.MenuDefinitions, savedRareItem, hash))
+            if (targetHash == hash || source!.KernelSha256 == destination.KernelSha256 && MatchesPreviousPrice(saved, installed.MenuDefinitions, id, resolved, hash) || id == 82 && savedRareItem is not null && MatchesSavedRareItem(installed.MenuDefinitions, savedRareItem, hash))
             {
                 matches.Add(id, resolved);
             }
@@ -172,6 +174,29 @@ internal static class GameplaySaveGuardianForceProfiles
             EncNoneDisabled = sources.ContainsKey(81) ? saved.EncNoneDisabled : baseline.EncNoneDisabled,
             RareItemDisabled = sources.ContainsKey(82) ? saved.RareItemDisabled : baseline.RareItemDisabled
         };
+    }
+
+    private static bool MatchesPreviousPrice(GameplaySaveCharacters saved, NativeGuardianForceMenuDefinitions menu, int previous, int ability, string savedHash)
+    {
+        // Older versions included a selected AP override in the signature. Match it against a known
+        // package price or the AP recorded at learning without accepting a change of ability behavior.
+        NativeGuardianForceAbilityExtension? extension = menu.FindExtension(ability);
+        uint data = extension is null ? menu.CanonicalAbilityDefinitionWords[ability]
+            : extension.AbilityPoints | (uint)extension.Parameter << 8 | (uint)extension.Value << 16 | (uint)extension.Data << 24;
+        bool Matches(int points) => Fingerprint(menu, ability, data, points, extension?.Kind) == savedHash;
+
+        if (menu.AbilityPointCosts.TryGetValue(ability, out byte price) && Matches(price))
+        {
+            return true;
+        }
+        foreach (GameplaySaveGuardianForce guardian in saved.GuardianForces)
+        {
+            if (guardian.Progression?.Abilities.FirstOrDefault(entry => entry.Ability == previous && entry.Learned && entry.EarnedPoints > 0) is { } learned && Matches(learned.EarnedPoints))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static bool MatchesSavedRareItem(NativeGuardianForceMenuDefinitions menu, RareItemProbabilities probabilities, string savedHash)

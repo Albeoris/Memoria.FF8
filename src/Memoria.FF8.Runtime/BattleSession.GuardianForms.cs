@@ -12,7 +12,18 @@ public sealed partial class BattleSession
 
     public bool IsGuardianFormBlockingSummons(string? actorId = null)
     {
-        return guardianForms?.Values.Any(form => form.EntryCompleted && form.ActorId != actorId) == true;
+        if (guardianForms is null)
+        {
+            return false;
+        }
+        foreach (BattleGuardianFormState form in guardianForms.Values)
+        {
+            if (form.EntryCompleted && form.ActorId != actorId)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public BattleGuardianFormState? GetGuardianForm(string actorId)
@@ -153,7 +164,7 @@ public sealed partial class BattleSession
             GuardianFormInvocation = new(invocation, guardianForceId, GuardianFormInvocationMode.EntryOnly)
         };
         // Resource and charge prerequisites must fail before input ownership or ATB changes.
-        if (actor.GuardianForceCompatibility is not { Count: 16 } || definition.NativeBattleSpeed is null)
+        if (actor.GuardianForceCompatibility is not { Count: >= 16 and <= NativeCharacterVitals.MaximumGuardianForceCount } || definition.NativeBattleSpeed is null)
         {
             throw new NotSupportedException("GF transformation requires saved compatibility and battle speed.");
         }

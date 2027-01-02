@@ -1,4 +1,3 @@
-using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Collections.Immutable;
 using System.Reflection;
 
@@ -86,7 +85,7 @@ public sealed class NativeBattleHostedPresentationRandomTests
         Assert.Equal(4u, process.Graphics.UiServices!.Counter);
         Assert.False(process.Graphics.UiServices.Frame33);
         Assert.Equal(1, process.Graphics.Callback);
-        Assert.Equal(1, services.Facts[OriginalOwner(0)]!.CurrentHp);
+        Assert.Equal(1, services.Facts[owner.ReadPresentationModelOwner("ally")]!.CurrentHp);
         Assert.Same(services, process.LastFrameServices);
         Assert.Equal((short)childDraw, process.Camera.Variables[0]);
         AssertStreams(owner, process, expected, 2, CrtStart);
@@ -119,7 +118,7 @@ public sealed class NativeBattleHostedPresentationRandomTests
             Assert.Throws<InvalidOperationException>(() => process.SetActionMenu(true));
             DrawGlobal(owner);
             DrawCrt(owner);
-            typeof(BattleSession).GetMethod("AdvanceNativeHostTime", PrivateInstance)!.Invoke(owner, []);
+            typeof(BattleSession).GetMethod("AdvanceNativeHostTime", PrivateInstance)!.Invoke(owner, [NativeBattleFrameCadence.Original]);
             throw injected;
         })));
 
@@ -275,11 +274,17 @@ public sealed class NativeBattleHostedPresentationRandomTests
         Combatants = [new() { Id = "ally", Name = "Ally", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }],
         NativeGlobalRandom = seed ?? GlobalStart,
         NativeCrtRandom = crt ? CrtStart : null,
-        NativeBattleUiRandom = new(789)
+        NativeBattleUiRandom = new(789),
+        NativeMusicProcess = new NativeBattleMusicProcessState(new(1, null, null, null, 0, null), 0, null).InitializeCommands501C60(),
+        NativeClockRules = new(1),
+        NativeBattleSpeed = 0,
+        NativeSavedOptions = 0x20000,
+        NativeInputButtonMap = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     }, BattleAtbMode.TurnBased);
 
     private static BattlePresentationProcess CreateProcess(BattleSession owner, ImmutableArray<byte> program)
     {
+        DetachedExpandedAiFixture.InvokeBattle(owner, "InitializeExpandedPartyPresentation");
         BattleDefinition selected = owner.ReadDefinition() with
         {
             NativeStageCameraControl = program,
@@ -299,7 +304,7 @@ public sealed class NativeBattleHostedPresentationRandomTests
         NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeEffectMemory), NativeBattleEffectMemory.FromColdProcess());
         SetProperty(process, nameof(BattlePresentationProcess.NativeCamera), NativeBattleCameraState.FromColdProcess() with { ControlCursor = 0 });
         NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeStage), NativeBattleStageState.FromColdProcess());
-        SetProperty(process, nameof(BattlePresentationProcess.NativeMusicProcess), new NativeBattleMusicProcessState(new(1, null, null, null, null, null), 0, null).InitializeCommands501C60());
+        NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeMusicProcess), selected.NativeMusicProcess);
         return process;
     }
 

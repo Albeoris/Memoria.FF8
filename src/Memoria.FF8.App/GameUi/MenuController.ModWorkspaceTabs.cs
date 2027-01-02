@@ -14,7 +14,10 @@ public sealed partial class MenuController
             yield return ("mods-catalog", "catalog", SystemText("mods.library.catalog", "Catalog"));
             yield return ("mods-downloads", "downloads", SystemText("mods.library.downloads", "Downloads"));
         }
-        yield return ("mods-create", "create", SystemText("mods.workspace.workshop", "Workshop"));
+        if (!Ff7Settings)
+        {
+            yield return ("mods-create", "create", SystemText("mods.workspace.workshop", "Workshop"));
+        }
         yield return (ModDiagnosticsScreen, "diagnostics", DiagnosticsText("title", "Diagnostics"));
     }
 

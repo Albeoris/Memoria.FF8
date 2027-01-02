@@ -71,7 +71,7 @@ public sealed partial class BattleSession
         return definition.NativeCommandNames.ElementAtOrDefault(limit.Command) ?? limit.InvocationChoices.FirstOrDefault()?.Name ?? throw new NotSupportedException("Limit command text requires the original kernel command name.");
     }
 
-    public IReadOnlyList<BattleActionDefinition> GetNativePlayerActionChoices(string actorId, bool limits, int? command = null)
+    public IReadOnlyList<BattleActionDefinition> GetNativePlayerActionChoices(string actorId, bool limits, int? command = null, byte limitLevel = 0)
     {
         BattleCombatant actor = GetActor(actorId);
         List<BattleNativeAction> choices = [];
@@ -91,7 +91,23 @@ public sealed partial class BattleSession
             {
                 NativeLimitProgress progress = definition.LimitProgress ?? throw new NotSupportedException("Blue Magic requires the actual saved learned spell flags.");
                 progress.Validate();
-                choices.AddRange(definition.NativeActions.Where(action => action.Command == 15 && action.CrisisLevel == crisis && (progress.BlueMagicFlags & (1 << action.ActionId)) != 0));
+                if (!CanOpenBlueMagic(actor))
+                {
+                    return [];
+                }
+                ushort learned = CurrentBlueMagicFlags;
+                for (ushort spell = 0; spell < 16; spell++)
+                {
+                    if ((learned & (1 << spell)) == 0)
+                    {
+                        continue;
+                    }
+                    byte row = SelectBlueMagicRow(actor, spell, crisis, limitLevel);
+                    if (installedActions.FindNative(15, spell, row) is { } action)
+                    {
+                        choices.Add(action);
+                    }
+                }
             }
             else if (limit.CharacterId is >= 6 and <= 10)
             {
@@ -163,6 +179,10 @@ public sealed partial class BattleSession
 
     private bool SupportsExpandedOrdinaryCommand(BattleCombatant actor, BattleNativeAction action, bool guardianForm = false)
     {
+        if (action.Command is EngineGuardianAbilities.TauntCommand or EngineGuardianAbilities.SightUnseeingCommand)
+        {
+            return !guardianForm && actor.IsPlayer && action is { ActionId: 0, DispatchCommand: 1, TargetFlags: 0x50, HitCount: 1 };
+        }
         if (definition.NativeCommandVariants?.FirstOrDefault(rule => rule.Matches(action)) is { } variant)
         {
             return action.TargetFlags is byte targets && (targets & 0x71) == 0x50 && action is { PresentationOnly: false, CrisisLevel: null } &&
@@ -195,7 +215,7 @@ public sealed partial class BattleSession
 
     private static bool IsExpandedMiniMogAction(BattleNativeAction? action)
     {
-        return action is { Command: 38, ActionId: 255, KernelSection: 9, KernelIndex: 6, MagicId: 96, AttackType: 24, HitCount: 1, TargetFlags: null };
+        return action is { Command: 38, MagicId: 96, TargetFlags: null } && NativeBattleOrdinaryCommandRules.IsMoogleDance(action);
     }
 
     private static BattleActionDefinition ExpandedOrdinaryCommandDefinition(BattleCombatant actor, BattleNativeAction native)
@@ -205,7 +225,10 @@ public sealed partial class BattleSession
             BattleNativeCommandBinding binding = actor.NativeCommands.Single(binding => binding.Command == 38);
             return CreateNativePlayerActionChoice(BattleAbility.NativeCommand, native, binding.TargetFlags, binding.Name);
         }
-        return CreateNativePlayerActionChoice(BattleAbility.NativeCommand, native, native.TargetFlags!.Value, native.Name);
+        return CreateNativePlayerActionChoice(BattleAbility.NativeCommand, native, native.TargetFlags!.Value, native.Name) with
+        {
+            Available = native.Command != EngineGuardianAbilities.SightUnseeingCommand || HasStatus(actor, BattleStatusKind.Blind)
+        };
     }
 
     public byte RefreshNativeLimit(string actorId)
@@ -251,7 +274,7 @@ public sealed partial class BattleSession
         QueueNativePlayerCommand(actorId, targetId, command, actionId, sequence, crisis, strategicEmergencyCure: false);
     }
 
-    private void QueueNativePlayerCommand(string actorId, string targetId, byte command, ushort actionId, byte sequence, byte? crisis, bool strategicEmergencyCure, bool strategicRecovery = false, bool selectedLimit = false)
+    private void QueueNativePlayerCommand(string actorId, string targetId, byte command, ushort actionId, byte sequence, byte? crisis, bool strategicEmergencyCure, bool strategicRecovery = false, bool selectedLimit = false, byte? limitLevel = null)
     {
         RequireNoPendingSlotsDeal();
         RequireNativeEntryReady();
@@ -262,13 +285,13 @@ public sealed partial class BattleSession
         {
             throw new InvalidOperationException("Native player command requires an active battle and a ready player.");
         }
-        BattleActionDefinition? devour = selectedLimit && command == 7 ? GetDevourLimitChoice(actorId) : null;
-        bool devourLimit = devour is { Available: true, NativeAction.ActionId: var devourId } && actionId == devourId;
-        bool limit = devourLimit || actor.NativeLimit?.Command == command;
-        if (selectedLimit && command == 7 && !devourLimit)
+        bool alternate = selectedLimit && actor.NativeLimit?.Command != command;
+        BattleActionDefinition? branch = alternate ? GetNativeLimitBranches(actorId).SingleOrDefault(choice => choice.Available && choice.NativeAction?.Command == command && choice.NativeAction.ActionId == actionId) : null;
+        if (alternate && branch is null)
         {
-            throw new InvalidOperationException("Devour is unavailable for this Limit selection.");
+            throw new InvalidOperationException("The selected Limit branch is unavailable for this actor.");
         }
+        bool limit = alternate || actor.NativeLimit?.Command == command;
         if (limit && !SupportsPlayerLimitSelection(actorId))
         {
             throw new NotSupportedException("This command requires a battle process outside the expanded host.");
@@ -282,52 +305,67 @@ public sealed partial class BattleSession
                 throw new InvalidOperationException("Native Limit command has no current owned crisis selection.");
             }
             crisis = currentCrisis;
-            if (!devourLimit)
+            if (!alternate)
             {
                 ValidateNativeLimitSelection(actor, command, actionId);
+                if (command == 15)
+                {
+                    if (limitLevel is not null && ReadLimitLevels(actor, actionId) is null)
+                    {
+                        throw new InvalidOperationException("This spell has no selectable level.");
+                    }
+                    crisis = SelectBlueMagicRow(actor, actionId, currentCrisis, limitLevel ?? 0);
+                }
             }
         }
         else
         {
             RequireUnsealedPlayerCommand(actor, command);
+            if (command == EngineGuardianAbilities.SightUnseeingCommand && !HasStatus(actor, BattleStatusKind.Blind))
+            {
+                throw new InvalidOperationException("Sight Unseeing requires Blind.");
+            }
+            if (command is EngineGuardianAbilities.TauntCommand or EngineGuardianAbilities.SightUnseeingCommand && (target.IsPlayer || !target.IsAlive))
+            {
+                throw new InvalidOperationException("Choose a living enemy.");
+            }
             if (!actor.NativeCommands.Any(binding => binding.Command == command && NativeBindingActionId(binding) == actionId))
             {
                 throw new InvalidOperationException("Native command is not equipped in this character's saved command slots.");
             }
         }
-            if (limit && command == 5)
-            {
-                QueueNativeRenzokuken(actor, target, crisis!.Value);
-                return;
-            }
-            if (limit && command == 11)
-            {
-                QueueNativeDuelInvocation(actor, target, crisis!.Value);
-                return;
-            }
-            BattleNativeAction native = FindNativeCommandAction(actor, command, actionId, devourLimit ? null : crisis);
-            if (limit && command == 16)
-            {
-                QueueSlots(actor, native, sequence, nativeSlotsRolls[actorId], strategicEmergencyCure, strategicRecovery);
-                return;
-            }
-            if (limit && command == 14 && IsExpandedShotAction(native))
-            {
-                BeginNativeShot(actor, target, native, crisis!.Value);
-                OnNativePlayerCommandSubmitted(actor, command);
-                return;
-            }
-            if (IsGuardianCommandBlocked(native))
-            {
-                throw new InvalidOperationException("Guardian Forces cannot be summoned while another character is in Guardian Form.");
-            }
-            if (!limit && !SupportsExpandedOrdinaryCommand(actor, native))
-            {
-                throw new NotSupportedException("The equipped command requires a battle process outside the expanded host.");
-            }
-            BattleActionDefinition expandedAction = devourLimit ? devour! : limit ? ExpandedLimitDefinition(actor, native) : ExpandedOrdinaryCommandDefinition(actor, native);
-            QueueExpandedPlayerAction(actor, target, expandedAction, sequence, strategicEmergencyCure, strategicRecovery);
+        if (limit && command == 5)
+        {
+            QueueNativeRenzokuken(actor, target, crisis!.Value);
             return;
+        }
+        if (limit && command == 11)
+        {
+            QueueNativeDuelInvocation(actor, target, crisis!.Value);
+            return;
+        }
+        BattleNativeAction native = FindNativeCommandAction(actor, command, actionId, alternate ? null : crisis);
+        if (limit && command == 16)
+        {
+            QueueSlots(actor, native, sequence, nativeSlotsRolls[actorId], strategicEmergencyCure, strategicRecovery);
+            return;
+        }
+        if (limit && command == 14 && IsExpandedShotAction(native))
+        {
+            BeginNativeShot(actor, target, native, crisis!.Value);
+            OnNativePlayerCommandSubmitted(actor, command);
+            return;
+        }
+        if (IsGuardianCommandBlocked(native))
+        {
+            throw new InvalidOperationException("Guardian Forces cannot be summoned while another character is in Guardian Form.");
+        }
+        if (!limit && !SupportsExpandedOrdinaryCommand(actor, native))
+        {
+            throw new NotSupportedException("The equipped command requires a battle process outside the expanded host.");
+        }
+        BattleActionDefinition expandedAction = branch ?? (limit ? ExpandedLimitDefinition(actor, native) : ExpandedOrdinaryCommandDefinition(actor, native));
+        QueueExpandedPlayerAction(actor, target, expandedAction, sequence, strategicEmergencyCure, strategicRecovery);
     }
 
     private static ushort NativeBindingActionId(BattleNativeCommandBinding binding)
@@ -341,7 +379,7 @@ public sealed partial class BattleSession
         {
             NativeLimitProgress progress = definition.LimitProgress ?? throw new NotSupportedException("Blue Magic requires the actual saved learned spell flags.");
             progress.Validate();
-            if (actionId >= 16 || (progress.BlueMagicFlags & (1 << actionId)) == 0)
+            if (!CanOpenBlueMagic(actor) || actionId >= 16 || (CurrentBlueMagicFlags & (1 << actionId)) == 0)
             {
                 throw new InvalidOperationException("Blue Magic spell has not been learned.");
             }

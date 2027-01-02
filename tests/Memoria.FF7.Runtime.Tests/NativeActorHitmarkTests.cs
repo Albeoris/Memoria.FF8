@@ -7,6 +7,7 @@ internal static class NativeActorHitmarkTests
 {
     public static void Run()
     {
+        CheckScaledHitmark();
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(directory))
         {
@@ -76,6 +77,28 @@ internal static class NativeActorHitmarkTests
         Console.WriteLine("PASS original D7 actor hitmarks2A/2B/2C, linked ownership, cold callback and retirement.");
 
         Ff7BattleSession Restore(Ff7BattleSnapshot snapshot) => new(formation, progress, kernel, materia, 1, snapshot: snapshot, animations: animations);
+    }
+
+    private static void CheckScaledHitmark()
+    {
+        Ff7BattleHitmarkDefinition definition = new(0x27, [new(0, 0, -256, 128, 8192, 24, 4), new(2, 0, 256, 0, 8192, 24, 4)]);
+        Ff7BattleSecondaryState state = Ff7BattleSecondaryEffects.ScheduleHitmark(new(), 4, definition, default, 120, scale: 6144);
+        state = Advance(state);
+        Ff7BattleHitmarkDefinition first = state.Hitmarks.Single().Definition;
+        Check(first.Cues.Single() is { OffsetX: -384, OffsetY: 192, Scale: 12288 }, "A scaled hitmark must scale its signed offsets and size together.");
+        Ff7BattleSecondaryState restored = JsonSerializer.Deserialize<Ff7BattleSecondaryState>(JsonSerializer.Serialize(state))!;
+        state = Advance(state);
+        Check(ReferenceEquals(first, state.Hitmarks.Single().Definition), "A continuing hitmark reallocated its immutable sprite definition.");
+        restored = Advance(Advance(restored));
+        Check(restored.Hitmarks.Count == 2 && restored.Hitmarks.Any(hit => hit.Definition.Cues.Single() is { Frame: 0, OffsetX: 384, Scale: 12288 }), "The delayed hitmark lost its scale on restoration.");
+        Check(definition.Cues[0].Scale == 8192 && definition.Cues[1].Frame == 2, "The hitmark changed the shared definition.");
+
+        Ff7BattleHitmarkDefinition large = new(1, [new(0, 0, 8, -8, 32000, 0, 1)]);
+        Ff7BattleHitmarkState mirrored = Advance(Ff7BattleSecondaryEffects.ScheduleHitmark(new(), 4, large, default, 120, flipped: true, scale: 4097)).Hitmarks.Single();
+        Check(mirrored.Flipped && mirrored.Definition.Cues.Single() is { OffsetX: 9, OffsetY: -9, Scale: 32007 }, "Mirrored offsets must change sign before the signed shift.");
+        Check(Advance(Ff7BattleSecondaryEffects.ScheduleHitmark(new(), 4, large, default, 120, scale: 6144)).Hitmarks.Single().Definition.Cues.Single().Scale == 32767, "Hitmark scale must saturate before the word store.");
+
+        static Ff7BattleSecondaryState Advance(Ff7BattleSecondaryState source) => Ff7BattleSecondaryEffects.Advance(source, (_, _, _) => default, _ => default, () => throw new InvalidOperationException());
     }
 
     private static void Check(bool condition, string message)

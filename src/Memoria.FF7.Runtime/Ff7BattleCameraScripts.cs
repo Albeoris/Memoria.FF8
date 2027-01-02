@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
@@ -19,6 +20,8 @@ public sealed record Ff7BattleCameraScriptState(short CameraId, byte InitialCame
     public byte PresentationCounter { get; init; }
     public sbyte SelectedTrack { get; init; }
     public sbyte ActiveAction { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? TargetRows { get; init; }
 }
 public sealed record Ff7BattleCameraActorInput(Ff7BattleCameraModelParameters Model, short ScaleControl, short CurrentYaw, short IdleYaw, short ActionAnimation);
 public sealed record Ff7BattleCameraActors(int Attacker, int Target, Func<int, int, int> JointSelector, Func<int, int, Ff7BattleCameraPoint> Joint, Func<int, Ff7BattleCameraActorInput> Actor, Func<Ff7BattleCameraPoint> GroupCenter, Ff7BattleCameraMath Math, Func<int, int, bool, Ff7BattleCameraPoint>? TargetOffset = null);
@@ -30,7 +33,7 @@ public readonly record struct Ff7BattleCameraScriptUpdate(Ff7BattleCameraScriptS
 
 public static class Ff7NativeBattleCameraScripts
 {
-    public static Ff7BattleCameraScriptState Copy(Ff7BattleCameraScriptState state) => state with { Tracks = (Ff7BattleCameraTrack[])state.Tracks.Clone(), Callbacks = (Ff7BattleCameraCallback?[])state.Callbacks.Clone() };
+    public static Ff7BattleCameraScriptState Copy(Ff7BattleCameraScriptState state) => state with { Tracks = (Ff7BattleCameraTrack[])state.Tracks.Clone(), Callbacks = (Ff7BattleCameraCallback?[])state.Callbacks.Clone(), TargetRows = state.TargetRows?.ToArray() };
 
     public static void Validate(Ff7BattleCameraScriptState state, Func<short, byte, int, Ff7BattleCameraComponent, ReadOnlyMemory<byte>> script)
     {
@@ -39,6 +42,10 @@ public static class Ff7NativeBattleCameraScripts
         if (state.Tracks is null || state.Tracks.Length != 8 || state.Tracks.Any(track => track is null) || state.Callbacks is null || state.Callbacks.Length != 16 || state.IdleCamera >= 3 || (uint)state.SelectedTrack >= 4 || state.ActiveAction is < 0 or > 1)
         {
             throw new InvalidDataException("FFVII camera snapshot has invalid native track, callback or selector owners.");
+        }
+        if (state.TargetRows is { } rows && (rows.Length > 78 || rows.Any(row => (uint)row >= 10)))
+        {
+            throw new InvalidDataException("FFVII camera snapshot contains invalid indexed target rows.");
         }
         for (int index = 0; index < state.Tracks.Length; index++)
         {
@@ -96,7 +103,7 @@ public static class Ff7NativeBattleCameraScripts
         {
             return state;
         }
-        return state with { CameraId = cameraId, Tracks = state.Tracks.Select(track => track with { Pc = 255 }).ToArray(), Callbacks = new Ff7BattleCameraCallback?[16], SelectedTrack = Ff7NativeBattleCamera.SelectTrack(state.SelectedTrack, state.PresentationCounter) };
+        return state with { CameraId = cameraId, Tracks = state.Tracks.Select(track => track with { Pc = 255 }).ToArray(), Callbacks = new Ff7BattleCameraCallback?[16], TargetRows = null, SelectedTrack = Ff7NativeBattleCamera.SelectTrack(state.SelectedTrack, state.PresentationCounter) };
     }
 
     public static Ff7BattleCameraScriptUpdate Advance(Ff7BattleCameraScriptState state, bool live, bool suspended, Func<short, byte, int, Ff7BattleCameraComponent, ReadOnlyMemory<byte>> script, IReadOnlyList<SceneCameraPlacement> idle, SceneCameraPlacement displayed, Func<int, int> cosine, Ff7BattleCameraActors? actors = null)
@@ -190,6 +197,7 @@ public static class Ff7NativeBattleCameraScripts
             ReadOnlyMemory<byte> bytes = script(state.CameraId, state.InitialCamera, index % 4, component);
             int budget = 4096;
             bool running = true;
+            bool groundFocus = false;
             while (running && budget-- > 0)
             {
                 state.Tracks[index] = current;
@@ -264,13 +272,25 @@ public static class Ff7NativeBattleCameraScripts
                         Ff7BattleCameraPoint destination = Vector();
                         Move(destination, unchecked((sbyte)Byte()));
                         break;
+                    case 0xD8:
                     case 0xE4:
                     case 0xE5:
                         int movingActor = opcode == 0xE4 ? RequireActors().Attacker : target;
+                        if (opcode == 0xD8)
+                        {
+                            int row = unchecked((sbyte)Byte());
+                            if (state.TargetRows is not { } rows || (uint)row >= rows.Length || (uint)rows[row] >= 10)
+                            {
+                                throw new InvalidDataException($"FFVII camera references missing physical target row {row}.");
+                            }
+                            movingActor = rows[row];
+                            groundFocus = component == Ff7BattleCameraComponent.Focus;
+                        }
                         int movingBone = Bone(movingActor);
                         Ff7BattleCameraPoint movingOffset = Vector();
                         short movingDuration = Byte();
-                        Move(Relative(movingActor, movingBone, movingOffset, index, opcode == 0xE5, component == Ff7BattleCameraComponent.Focus, true), movingDuration);
+                        Ff7BattleCameraPoint movingDestination = Relative(movingActor, movingBone, movingOffset, index, opcode != 0xE4, component == Ff7BattleCameraComponent.Focus, true);
+                        Move(groundFocus ? movingDestination with { Y = 0 } : movingDestination, movingDuration);
                         break;
                     case 0xE7 when component == Ff7BattleCameraComponent.Position:
                     case 0xE9 when component == Ff7BattleCameraComponent.Position:

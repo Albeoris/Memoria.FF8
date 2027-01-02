@@ -21,7 +21,7 @@ internal sealed partial class LauncherWindow
 {
     private Control? CreateLauncherModPreview(ModPackageView? installed, ModLibraryJob? job)
     {
-        if (launcherModLibrary is not { } library || installations.SelectedItem is not GameInstallation game)
+        if (launcherModLibrary is not { } library || SelectedModLocationOwner is not string directory)
         {
             return null;
         }
@@ -30,10 +30,19 @@ internal sealed partial class LauncherWindow
         {
             return null;
         }
-        ModPreviewResourcesProfile profile = CatalogPreviewPresentation.CreateProfile(game.Directory, selectedModelSourceDirectory, SelectedResourceLanguage);
         Button button = new() { Content = Ui.Get("Mods.PreviewChanges"), Margin = new Thickness(0, 0, 8, 0) };
-        button.Click += async (_, _) => await ShowLauncherModPreviewAsync(library, entry, installed?.Package, profile);
+        button.Click += async (_, _) => await ShowLauncherModPreviewAsync(library, entry, installed?.Package, CreateLauncherPreviewProfile(directory));
         return button;
+    }
+
+    internal ModPreviewResourcesProfile CreateLauncherPreviewProfile(string gameDirectory)
+    {
+        return CatalogPreviewPresentation.CreateProfile(gameDirectory, selectedModelSourceDirectory, SelectedResourceLanguage) with
+        {
+            Ff7GameDirectory = selectedFf7GameDirectory,
+            Ff7ResourceLanguage = effectiveFf7ResourceLanguage,
+            Ff9ResourceLanguage = SelectedFf9Language
+        };
     }
 
     private async Task ShowLauncherModPreviewAsync(IModLibraryService library, RemoteModEntry? entry, ModPackage? installed, ModPreviewResourcesProfile profile)
@@ -194,6 +203,7 @@ internal sealed partial class LauncherWindow
         ModPreviewDocument? previewDocument = null;
         try
         {
+            await launcherModWork.WaitAsync(lifetime.Token);
             ModPreviewDocument document = await library.OpenPreviewAsync(entry, installed, lifetime.Token);
             previewDocument = document;
             if (lifetime.IsCancellationRequested)

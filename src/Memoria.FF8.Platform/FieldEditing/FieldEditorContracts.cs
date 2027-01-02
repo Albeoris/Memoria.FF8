@@ -1,5 +1,20 @@
 namespace Memoria.FF8.Platform.FieldEditing;
 
+public class FieldEditorSaveException : InvalidOperationException
+{
+    internal FieldEditorSaveException(string message, Exception? inner = null) : base(message, inner)
+    {
+    }
+}
+
+/// <summary>The selected save was read successfully, but this profile requires a fresh field entry.</summary>
+public sealed class FieldEditorContinuationException : FieldEditorSaveException
+{
+    internal FieldEditorContinuationException(string message) : base(message)
+    {
+    }
+}
+
 public enum FieldEditorSaveMode
 {
     ExactContinuation,

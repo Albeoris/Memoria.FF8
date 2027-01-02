@@ -6,6 +6,7 @@ public sealed record NativeBattlePandemona291Resources(NativeBattleEffectHeapAll
 {
     public System.Collections.Immutable.ImmutableArray<NativeBattlePandemona291Animation>? AnimationSources { get; init; }
     public NativeVibrationBank? Vibration { get; init; }
+    internal bool UsesRemasteredWorkspace => Vibration?.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash;
     public System.Collections.Immutable.ImmutableArray<NativeBattleEffectFileAsset> Files { get; init; } = [];
     public uint? OpeningSound { get; init; }
     public uint? BodySound { get; init; }

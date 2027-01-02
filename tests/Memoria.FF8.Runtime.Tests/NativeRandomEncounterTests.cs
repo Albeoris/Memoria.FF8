@@ -47,6 +47,61 @@ public sealed class NativeRandomEncounterTests
         Assert.Equal((ushort)34, result.Formation);
     }
 
+    [Theory]
+    [InlineData(2, 255)]
+    [InlineData(2, 128)]
+    [InlineData(3, 0)]
+    [InlineData(3, 255)]
+    [InlineData(4, 0)]
+    [Trait("Category", "GameplayRegression")]
+    public void FadesCountStepsAndDeferOnlySuccessfulEncounterRolls(ushort mode, short counter)
+    {
+        NativeFieldEncounterInput input = new(true, 1348, 0, false, false, 0, mode, FadeCounter: counter);
+        NativeRandomEncounterState source = NativeRandomEncounterState.FromColdProcess() with { FieldStep = 252, FieldIndex = 255, FieldOffset = 254 };
+        byte[] random = new byte[256];
+        NativeRandomEncounterResult accumulated = NativeRandomEncounter.AdvanceField(source, Field, random, input);
+        Assert.Equal(source with { FieldStep = 256 }, accumulated.State);
+        NativeRandomEncounterResult missed = NativeRandomEncounter.AdvanceField(accumulated.State, Field, random, input);
+        Assert.Equal(source with { FieldStep = 4, FieldDanger = 1, FieldIndex = 0, FieldOffset = 11 }, missed.State);
+        Assert.Null(missed.Formation);
+
+        NativeRandomEncounterState ready = accumulated.State with { FieldDanger = 11 };
+        NativeRandomEncounterResult held = NativeRandomEncounter.AdvanceField(ready, Field, random, input);
+        Assert.Null(held.Formation);
+        Assert.Equal(ready with { FieldDanger = 12 }, held.State);
+        NativeRandomEncounterResult blocked = NativeRandomEncounter.AdvanceField(held.State, Field, random, input with { AcceptedMovement = false });
+        Assert.Equal(held, blocked);
+        NativeRandomEncounterResult released = NativeRandomEncounter.AdvanceField(held.State, Field, random, input with { FieldMode = 0 });
+        Assert.Equal((ushort)34, released.Formation);
+        Assert.Equal(missed.State with { FieldDanger = 0, FieldFormationIndex = 1, LastFieldFormation = 34 }, released.State);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void MenuReturnWaitsEightFadeCallbacksAndRestoresTheHeldRoll()
+    {
+        NativeFieldFadeState fade = NativeFieldFadeState.FromColdProcess().ResumeKind6();
+        NativeRandomEncounterState state = NativeRandomEncounterState.FromColdProcess() with { FieldStep = 256 };
+        byte[] random = new byte[256];
+        NativeFieldEncounterInput input = new(true, 1348, 0, false, false, 0, 2);
+        for (int callback = 0; callback < 8; callback++)
+        {
+            Assert.Equal(2, fade.Physical.Mode);
+            NativeRandomEncounterResult held = NativeRandomEncounter.AdvanceField(state, Field, random, input with { FadeCounter = fade.Physical.Counter });
+            Assert.Null(held.Formation);
+            Assert.Equal(state with { FieldDanger = (ushort)(callback + 1) }, held.State);
+            state = held.State;
+            fade = fade.AdvanceCallback();
+        }
+        Assert.Equal(127, fade.Physical.Counter);
+        string snapshot = System.Text.Json.JsonSerializer.Serialize(state);
+        NativeRandomEncounterState restored = System.Text.Json.JsonSerializer.Deserialize<NativeRandomEncounterState>(snapshot)!;
+        NativeRandomEncounterResult released = NativeRandomEncounter.AdvanceField(restored, Field, random, input with { FadeCounter = fade.Physical.Counter });
+        Assert.Equal((ushort)34, released.Formation);
+        Assert.Equal((byte)1, released.State.FieldIndex);
+        Assert.Equal((byte)1, released.State.FieldFormationIndex);
+    }
+
     [Fact]
     public void WorldChecksEverySeventeenthMovingCallbackAndRerollsOneRepeatedFormation()
     {

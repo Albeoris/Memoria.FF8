@@ -74,7 +74,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         this.fieldScriptContentLanguage = fieldScriptContentLanguage;
         source = GameDataSourceFactory.Open(gameDirectory, modelSourceDirectory, this.resourceLanguage);
         Resources = new ResourceService(source, this.resourceLanguage);
-        Mods = new ModRuntime(applicationBaseDirectory ?? ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(source.Descriptor.Edition, format), PrepareWithLooseData, watch, additionalBaseDirectories: modLocations is null ? [gameDirectory] : null, modsDirectory: modsDirectory, junctionPackageAllowed: CanReadJunctionPackage, nativeRootUnavailable: NativeRootUnavailable, edition: source.Descriptor.Edition.ToString(), language: this.resourceLanguage ?? source.Descriptor.Language, obsoleteBundledPackage: path => Path.GetFileName(path) == OfficialModCatalog.LegacyGirlNextDoorSettingsKey && GirlNextDoorMigration.IsComplete(Mods!.LegacyModsDirectory), modLocations: modLocations, remasteredGameDirectory: source.Descriptor.Edition == GameDataEdition.Remastered ? gameDirectory : null, useReadGenerations: true, ownsDiscoveryCapture: root => holdingStartupCaptures && modLibraryLeases.ContainsKey(root), compatibilityCatalogDirectory: compatibilityCatalogDirectory);
+        Mods = new ModRuntime(applicationBaseDirectory ?? ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(source.Descriptor.Edition, format), PrepareWithLooseData, watch, additionalBaseDirectories: modLocations is null ? [gameDirectory] : null, modsDirectory: modsDirectory, junctionPackageAllowed: CanReadJunctionPackage, nativeRootUnavailable: NativeRootUnavailable, edition: source.Descriptor.Edition.ToString(), language: this.resourceLanguage ?? source.Descriptor.Language, obsoleteBundledPackage: path => Path.GetFileName(path) == OfficialModCatalog.LegacyGirlNextDoorSettingsKey && GirlNextDoorMigration.IsComplete(Mods!.LegacyModsDirectory), modLocations: modLocations, remasteredGameDirectory: source.Descriptor.Edition == GameDataEdition.Remastered ? gameDirectory : null, useReadGenerations: true, ownsDiscoveryCapture: root => holdingStartupCaptures && modLibraryLeases.ContainsKey(root), compatibilityCatalogDirectory: compatibilityCatalogDirectory, classicGameDirectory: source.Descriptor.Edition == GameDataEdition.Classic ? gameDirectory : null);
         Resources.ReplacementFailed += (key, exception) =>
         {
             ModTextureLoadException? rejected = exception as ModTextureLoadException;
@@ -445,7 +445,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: textDiagnostics);
         }
-        foreach (StaticTextResource text in textResources.Where(text => text.Key != StaticTextResource.CardNames && text.Key != StaticTextResource.BattleScans && text.Key != StaticTextResource.DrawPointMessages))
+        foreach (StaticTextResource text in textResources.Where(text => text.Key != StaticTextResource.NewGameNames && text.Key != StaticTextResource.CardNames && text.Key != StaticTextResource.BattleScans && text.Key != StaticTextResource.DrawPointMessages))
         {
             if (text.Key == StaticTextResource.CardTexts)
             {
@@ -690,6 +690,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             usable.Add(ModRuntime.Ff7EnemyIntegrationPackageId);
         }
+        usable.AddRange(catalog.FindAll(ModFormat.Memoria, Ff7EnemyExtensionMods.GuestBalancePath).Select(file => file.PackageId));
         List<ModDiagnostic> shellDiagnostics = [];
         if (ShellArtworkMods.Prepare(catalog, Resources.GetSource<RemasteredGameDataSource>(), shellDiagnostics) is { } shell)
         {

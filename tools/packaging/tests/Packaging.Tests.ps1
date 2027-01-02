@@ -19,6 +19,7 @@ function Invoke-Checker([string[]]$Arguments, [switch]$ExpectFailure, [string]$E
     $global:LASTEXITCODE = 0
 }
 try {
+    & (Join-Path $PSScriptRoot 'DistributionCleanup.Tests.ps1') -TemporaryDirectory $temporary
     [xml]$iconInfo = Get-Content -LiteralPath (Join-Path $product 'tools/packaging/Info.plist') -Raw
     if ($iconInfo.SelectSingleNode('/plist/dict/key[text()="CFBundleIconFile"]/following-sibling::string[1]').InnerText -cne 'application.icns') {
         throw 'The macOS bundle must declare its packaged application icon.'

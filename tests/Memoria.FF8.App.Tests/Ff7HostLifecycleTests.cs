@@ -44,16 +44,15 @@ public sealed class Ff7HostLifecycleTests : IDisposable
         Assert.Empty(Directory.GetFiles(directory));
     }
 
-    [Fact]
-    public void Invalid_combined_save_keeps_current_host_without_starting_transfer()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Invalid_combined_save_keeps_current_host_without_starting_transfer(bool openTitle)
     {
         Ff7Game game = (Ff7Game)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Game));
         CombinedSessionSave candidate = new() { Version = 0 };
-        MethodInfo request = typeof(Ff7Game).GetMethod("RequestCrossover", BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-        TargetInvocationException exception = Assert.Throws<TargetInvocationException>(() => request.Invoke(game, [candidate]));
-
-        Assert.IsType<InvalidDataException>(exception.InnerException);
+        var request = typeof(Ff7Game).GetMethod("RequestCrossover", BindingFlags.NonPublic | BindingFlags.Instance)!.CreateDelegate<Action<CombinedSessionSave, bool>>(game);
+        Assert.Throws<InvalidDataException>(() => request(candidate, openTitle));
         Assert.Null(typeof(Ff7Game).GetField("worldTransfer", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game));
         Assert.Null(WorldProcessHandoff.Current);
     }

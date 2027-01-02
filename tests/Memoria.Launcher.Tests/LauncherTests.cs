@@ -30,6 +30,32 @@ public sealed class LauncherTests : IDisposable
         Assert.True(debug.RedirectStandardOutput && debug.RedirectStandardError);
         Assert.Throws<ArgumentException>(() => GameInstallationSelection.CreateStartInfo(directory, directory, ff7Debug: true));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ff7CanStartAloneWithNoInheritedFf8Selection(bool redirectOutput)
+    {
+        string ff7 = Path.Combine(directory, "English Steam 2013");
+        ProcessStartInfo start = GameInstallationSelection.CreateStartInfo(directory, null, resourceLanguage: "de", modelSourceDirectory: Path.Combine(directory, "stale"), redirectOutput: redirectOutput, ff7GameDirectory: ff7, ff7Debug: true, ff7ResourceLanguage: "en");
+
+        Assert.Equal(Path.Combine(directory, "Data"), start.WorkingDirectory);
+        Assert.Equal(redirectOutput, start.RedirectStandardOutput);
+        Assert.Equal(redirectOutput, start.RedirectStandardError);
+        Assert.Contains("--ff7-debug", start.ArgumentList);
+        Assert.Equal(ff7, start.ArgumentList[start.ArgumentList.IndexOf("--ff7-game-dir") + 1]);
+        Assert.Equal("en", start.ArgumentList[start.ArgumentList.IndexOf("--ff7-resource-language") + 1]);
+        Assert.DoesNotContain("--game-dir", start.ArgumentList);
+        Assert.DoesNotContain("--resource-language", start.ArgumentList);
+        Assert.DoesNotContain("--model-source-dir", start.ArgumentList);
+        Assert.DoesNotContain("--ff7-new-game", start.ArgumentList);
+        Assert.False(start.Environment.ContainsKey("MEMORIA_FF8_GAME_DIR"));
+        Assert.False(start.Environment.ContainsKey("FF8_GAME_DIRECTORY"));
+        Assert.False(start.Environment.ContainsKey("MEMORIA_FF8_MODEL_SOURCE_DIR"));
+        Assert.Throws<ArgumentNullException>(() => GameInstallationSelection.CreateStartInfo(directory, null, ff7GameDirectory: ff7));
+        Assert.Throws<ArgumentException>(() => GameInstallationSelection.CreateStartInfo(directory, null, ff7Debug: true));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

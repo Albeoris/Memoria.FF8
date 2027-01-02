@@ -51,6 +51,7 @@ public sealed class Ff7BattlePresentationSettingsTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
     public void TargetRowsDrawKnownDefensesAndKeepUnknownValuesConcealed()
     {
         var profile = ((ushort)1, Ff7NativeBattleActionResolver.Poison);
@@ -66,10 +67,56 @@ public sealed class Ff7BattlePresentationSettingsTests
         BattleUiTests.TestCanvas canvas = new();
         Ff7Scene.DrawBattleTargetChoices(canvas, new UiTheme(), layout, 1, [new(4, "Known", ResistanceBadges: known), new(5, "Unknown", ResistanceBadges: unknown)], 0, false);
 
+        Assert.DoesNotContain(canvas.Images, draw => draw.Source.Kind == UiImageKind.Icon);
+        Assert.All(known, badge => Assert.Equal(2, canvas.TextDraws.Count(draw => draw.Text == badge.Label)));
         Assert.Contains(canvas.TextDraws, draw => draw.Text == known[0].Value);
         Assert.Contains(canvas.TextDraws, draw => draw.Text == known[1].Value);
         Assert.Equal(2, canvas.TextDraws.Count(draw => draw.Text == "??"));
         Assert.Contains(canvas.TextDraws, draw => draw.Text == "Unknown");
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void StandaloneModelHintsAndSenseDrawResistanceNamesWithoutFf8Artwork()
+    {
+        Ff7TargetScan scan = Scan(4, -100, Ff7NativeBattleActionResolver.Poison);
+        BattleResistanceBadge[] badges = Ff7Scene.Ff7ResistanceBadges((1, Ff7NativeBattleActionResolver.Poison), scan);
+        BattleHudLayout layout = new(new(0, 0, 960, 672));
+        VectorUiTheme theme = new();
+        BattleUiTests.TestCanvas model = new();
+        BattleHudElement.DrawModelResistanceHint(model, theme, 1, 1, layout.Bounds, new(400, 200, 80, 120), [], badges);
+        BattleUiTests.TestCanvas sense = new();
+        Ff7Scene.DrawScanResult(sense, theme, layout, 1, scan, default);
+
+        foreach (BattleUiTests.TestCanvas canvas in new[] { model, sense })
+        {
+            Assert.DoesNotContain(canvas.Images, draw => draw.Source.Kind == UiImageKind.Icon);
+            Assert.Contains("Fire", canvas.Texts);
+            Assert.Contains("Poison", canvas.Texts);
+            Assert.Contains(canvas.TextDraws, draw => draw.Text == TargetScanScreen.Percent(-100) && draw.Color == BattleResistanceTone.Favorable.Color(theme));
+            Assert.Contains(canvas.TextDraws, draw => draw.Text == TargetScanScreen.Percent(100) && draw.Color == BattleResistanceTone.Immune.Color(theme));
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void SharedFf8ArtworkKeepsMappedIconsAndTextOnlyGravity()
+    {
+        Ff7Scene.Ff7ScanPresentation presentation = new(UseFf8Icons: true);
+        Ff7TargetScan scan = Scan(4, -100, Ff7NativeBattleActionResolver.Poison);
+        BattleResistanceBadge[] badges = Ff7Scene.Ff7ResistanceBadges((0x21, Ff7NativeBattleActionResolver.Poison), scan, presentation);
+        BattleHudLayout layout = new(new(0, 0, 960, 672));
+        BattleUiTests.TestCanvas targets = new();
+        Ff7Scene.DrawBattleTargetChoices(targets, new UiTheme(), layout, 1, [new(4, "Known", ResistanceBadges: badges)], 0, false);
+        BattleUiTests.TestCanvas sense = new();
+        Ff7Scene.DrawScanResult(sense, new UiTheme(), layout, 1, scan, presentation);
+
+        foreach (BattleUiTests.TestCanvas canvas in new[] { targets, sense })
+        {
+            Assert.Contains(canvas.Images, draw => draw.Source == new UiImageSource(UiImageKind.Icon, 288));
+            Assert.Contains(canvas.Images, draw => draw.Source == new UiImageSource(UiImageKind.Icon, 273));
+            Assert.Contains("Gravity", canvas.Texts);
+        }
     }
 
     [Fact]

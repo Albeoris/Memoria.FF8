@@ -22,7 +22,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleGraphicsDefinition definition = this.resources.NativeGraphics ?? throw new NotSupportedException("Native Choco requires original graphics rules.");
         NativeBattleSummonColors colors = definition.Rules.SummonColors ?? throw new NotSupportedException("Native Choco requires its depth-cue constants.");
         NativeBattleChoco100Frame frame = new(NativeEffectMemory ?? throw new NotSupportedException("Native Choco requires retained effect memory."), effect, nativeCrtRandom ?? throw new NotSupportedException("Native Choco requires retained CRT random state."));
-        frame = NativeBattleChoco100Controller.Advance70EB00(frame, new(nativeActionPackets, view, actor => graphics.ActorModels.Get(actor), actor => NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Native Choco requires the selected actor pose source."), DrawModel, AdvanceProgram, AdvanceNodes, AdvanceAux, AdvanceSecondary, AdvanceSmall, StartVibration, Execute, () => graphics.ActorModels.Enemies), resources);
+        frame = NativeBattleChoco100Controller.Advance70EB00(frame, new(nativeActionPackets, view, actor => graphics.ActorModels.Get(actor), actor => NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Native Choco requires the selected actor pose source."), DrawModel, AdvanceProgram, AdvanceNodes, AdvanceAux, AdvanceSecondary, AdvanceSmall, StartVibration, Execute, () => graphics.ActorModels.Enemies) { ReadForeign = actor => ReadNativeGraphicsForeignTarget(graphics, actor) }, resources);
         NativeEffectMemory = frame.Memory;
         nativeCrtRandom = frame.Random;
         return graphics with { OriginalEffect = frame.Effect };
@@ -140,12 +140,9 @@ public sealed partial class BattlePresentationProcess
             {
                 NativeBattleGraphicsModel actor = secondary.Actor;
                 graphics = graphics with { ActorModels = graphics.ActorModels.Set(owner, actor) };
-                NativeBattleGraphicsResource resource = NativeGraphicsPoseResource(graphics, owner);
-                NativeBattlePoseSource source = resource.PoseSource ?? throw new NotSupportedException("Native Choco actor drawing requires its actual skeleton.");
-                NativeBattleSequenceState sequence = actor.SequenceState ?? throw new NotSupportedException("Native Choco actor drawing requires its current body pose.");
-                NativeBattleDecodedPose pose = source.Sample(sequence.Pose ?? throw new NotSupportedException("Native Choco actor drawing requires its selected pose."), sequence.PoseFrame114 ?? throw new NotSupportedException("Native Choco actor drawing requires its current pose frame."), sequence.PoseFlags109);
-                ImmutableArray<NativeBattleActionMatrix> bones = NativeBattlePoseMatrices.StageBoneMatrices(source, pose);
-                NativeBattleActionMatrix world = actor.GeometryWorldMatrix ?? throw new NotSupportedException("Native Choco actor drawing requires its already published world matrix.");
+                NativeBattleForeignModelGeometry? foreign = ReadNativeGraphicsForeignModel(graphics, owner);
+                NativeBattleGraphicsResource? resource = foreign is null ? NativeGraphicsPoseResource(graphics, owner) : null;
+                NativeBattleActionMatrix world = foreign?.World ?? actor.GeometryWorldMatrix ?? throw new NotSupportedException("Native Choco actor drawing requires its already published world matrix.");
                 (int x, int y, int z) = NativeBattleGfMatrices.RotateLong56C600(view, world.X, world.Y, world.Z);
                 NativeBattleActionMatrix camera = NativeBattlePoseMatrices.MultiplyGteRotation45E470(view, world) with { X = unchecked(view.X + x), Y = unchecked(view.Y + y), Z = unchecked(view.Z + z) };
                 NativeBattleModulePoolTask drawnTask = secondary.Task;
@@ -154,7 +151,7 @@ public sealed partial class BattlePresentationProcess
                 NativeEffectMemory = current.Memory;
                 NativeBattlePrimitiveProcess shadowStart = NativeEffectMemory!.PrimitiveProcess!;
                 int shadowCursor = shadowStart.ByteCursor!.Value;
-                graphics = SubmitNativeShadowPackets5088A0(graphics, owner, actor, projection with { View = view }, 4112, false, callerPilotIdentity: NativeBattlePilotVisualLifetimes.Identity(100, task, 1) with { ModelOwner = owner, ResourceGeneration = NativeBattlePilotVisualLifetimes.EpochFor(resource) });
+                graphics = SubmitNativeShadowPackets5088A0(graphics, owner, actor, projection with { View = view }, 4112, false, callerPilotIdentity: NativeBattlePilotVisualLifetimes.Identity(100, task, 1) with { ModelOwner = owner, ResourceGeneration = resource is null ? 0 : NativeBattlePilotVisualLifetimes.EpochFor(resource) });
                 int shadowEnd = NativeEffectMemory!.PrimitiveProcess!.ByteCursor!.Value;
                 current = current with { Effect = current.Effect with { PresentationPackets = current.Effect.PresentationPackets.AddRange(graphics.PrimitiveFrame!.Pending.Packets.Select(packet => packet.Reference).Where(reference => reference.Bank == shadowStart.PacketBank && reference.Buffer == shadowStart.PacketBuffer && reference.ByteOffset >= shadowCursor && reference.ByteOffset < shadowEnd)) } };
                 current = current with { Memory = NativeEffectMemory ?? throw new NotSupportedException("Native Choco shadow lost its retained packet memory.") };
@@ -162,6 +159,24 @@ public sealed partial class BattlePresentationProcess
                 NativeBattleEffectArena arena = current.Memory.Arena ?? throw new NotSupportedException("Native Choco actor drawing requires its current TIM work arena.");
                 (int offset, bool wideProjection) = NativeBattleChoco100Controller.ActorWork(current.Effect, arena, resources.LoadedModel.Model.Address, io.BufferAddress, settings.WorkAddress());
                 NativeBattleChoco100Wave wave = new(unchecked((short)drawnTask.ReadWord(0xC2)), drawnTask.ReadWord(0xC4), drawnTask.ReadWord(0xC6), drawnTask.ReadWord(0xC8), drawnTask.ReadWord(0xC0));
+                if (foreign is not null)
+                {
+                    NativeBattlePilotVisualIdentity identity = NativeBattlePilotVisualLifetimes.Identity(100, task, 2) with { ModelOwner = owner };
+                    NativeBattleGfGeometryBatch batch = NativeBattleForeignModelDrawing.DeformLocal(foreign, projection with { View = view }, static point => point, EmitForeign, identity);
+                    current = AppendCommon(current with { Memory = current.Memory with { Arena = arena } }, batch);
+                    return secondary with { Task = drawnTask };
+
+                    NativeBattleGfGeometryBatch EmitForeign(NativeBattleRawMesh mesh, NativeBattleActionMatrix basis, NativeBattlePilotVisualIdentity selected)
+                    {
+                        NativeBattleChoco100ActorDraw drawn = NativeBattleChoco100ActorPackets.Emit716DD0(mesh, [NativeBattleForeignModelGeometry.Identity], basis, projection, actor.Color40 ?? throw new NotSupportedException("Native Choco actor drawing requires its actual body color."), wave, arena, offset, pilotIdentity: selected);
+                        arena = drawn.Arena;
+                        return drawn.Packets;
+                    }
+                }
+                NativeBattlePoseSource source = resource!.PoseSource ?? throw new NotSupportedException("Native Choco actor drawing requires its actual skeleton.");
+                NativeBattleSequenceState sequence = actor.SequenceState ?? throw new NotSupportedException("Native Choco actor drawing requires its current body pose.");
+                NativeBattleDecodedPose pose = source.Sample(sequence.Pose ?? throw new NotSupportedException("Native Choco actor drawing requires its selected pose."), sequence.PoseFrame114 ?? throw new NotSupportedException("Native Choco actor drawing requires its current pose frame."), sequence.PoseFlags109);
+                ImmutableArray<NativeBattleActionMatrix> bones = NativeBattlePoseMatrices.StageBoneMatrices(source, pose);
                 NativeEffectMemory = current.Memory;
                 NativeBattleModelTextureOwner? material = PrepareNativeActorMaterials(graphics, owner, resource);
                 current = current with { Memory = NativeEffectMemory! };

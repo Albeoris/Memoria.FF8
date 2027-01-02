@@ -30,10 +30,7 @@ internal sealed class VisualFrameRate : IDisposable
     {
         this.device = device;
         batch = new SpriteBatch(device);
-        using Stream stream = typeof(VisualFrameRate).Assembly.GetManifestResourceStream("Memoria.FF8.Shaders.FrameDifference.mgfxo") ?? throw new InvalidOperationException("The visual frame comparison effect resource is missing.");
-        using MemoryStream bytes = new();
-        stream.CopyTo(bytes);
-        difference = new Effect(device, bytes.ToArray());
+        difference = EmbeddedEffect.Load(device, "FrameDifference");
         device.DeviceReset += OnDeviceReset;
     }
 

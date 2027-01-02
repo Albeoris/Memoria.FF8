@@ -1,6 +1,6 @@
 # GF ability ownership and original-save conversion
 
-The supported gameplay-payload path is Classic. The ability catalog remains the installed game's existing catalog; this feature does not add global ability IDs, effects, junctionable GFs, character command slots or character passive slots.
+For adding or replacing GFs, see [Guardian Force definitions](../modding/gf-definitions.md). The supported gameplay-payload path is Classic. The ability catalog remains the installed game's existing catalog; this feature does not add global ability IDs, effects, junctionable GFs, character command slots or character passive slots.
 
 ## Managed definitions and progression
 

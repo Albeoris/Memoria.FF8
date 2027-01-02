@@ -78,6 +78,10 @@ internal sealed partial class PlayerSaveStore
 
     internal IReadOnlyList<PlayerSaveEntry> ReadRecentEntries()
     {
+        if (Game == Memoria.FF7.Runtime.SessionGame.Ff9)
+        {
+            return File.Exists(GetPath(0)) ? [ReadFf9Entry(0)] : [];
+        }
         return ReadQuickEntries().Concat(ReadAutoEntries(AutoSaveKind.Location)).Concat(ReadAutoEntries(AutoSaveKind.Interval)).OrderByDescending(entry => entry.SavedAtUtc).ToArray();
     }
 

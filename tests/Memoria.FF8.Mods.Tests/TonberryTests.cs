@@ -64,7 +64,7 @@ public sealed class TonberryTests
     }
 
     [Fact]
-    public void RemasteredAndEmptyCatalogsDoNotReadTablesOrOriginalPixels()
+    public void UnsupportedLayoutsAndEmptyCatalogsDoNotReadTablesOrOriginalPixels()
     {
         bool read = false;
         ModFile table = new("Tonberry/test", ModFormat.Tonberry, "hash1map.csv", 1, () =>
@@ -73,27 +73,30 @@ public sealed class TonberryTests
             throw new InvalidOperationException();
         });
         TonberryRecognitionCache cache = new();
-        Assert.Null(TonberryTextureResolver.Create(Classic with { Edition = GameDataEdition.Remastered }, Catalog(table), out _, cache));
+        Assert.Null(TonberryTextureResolver.Create(Classic with { Layouts = ["classic-field-tile"] }, Catalog(table), out _, cache));
         Assert.Null(TonberryTextureResolver.Create(Classic, Catalog(), out _, cache));
         Assert.False(read);
         Assert.Equal(0, cache.CalculationCount);
     }
 
-    [Fact]
-    public void CatalogChangesReuseSourceSignaturesAndUnsupportedLayoutsDoNotRecognize()
+    [Theory]
+    [InlineData(GameDataEdition.Classic)]
+    [InlineData(GameDataEdition.Remastered)]
+    public void CatalogChangesReuseSourceSignaturesAndUnsupportedLayoutsDoNotRecognize(GameDataEdition edition)
     {
+        ResourceSourceDescriptor source = Classic with { Edition = edition };
         ulong hash = ulong.MaxValue;
         TonberryRecognitionCache cache = new();
         ModFile[] files = [Table("hash1map.csv", $"exists_13,{hash}"), Image("textures/ex/exists/exists_13.png")];
-        TonberryTextureResolver resolver = Assert.IsType<TonberryTextureResolver>(TonberryTextureResolver.Create(Classic, Catalog(files), out _, cache));
-        TextureBuildContext context = new(new TextureKey(new ResourceKey("world/texl.obj"), "texl/0"), Classic, 1, "tonberry-classic-page", 256, 256, () => new PixelImage(256, 256));
+        TonberryTextureResolver resolver = Assert.IsType<TonberryTextureResolver>(TonberryTextureResolver.Create(source, Catalog(files), out _, cache));
+        TextureBuildContext context = new(new TextureKey(new ResourceKey("world/texl.obj"), "texl/0"), source, 1, "tonberry-classic-page", 256, 256, () => new PixelImage(256, 256));
         Assert.NotNull(resolver.Resolve(context));
         Assert.NotNull(resolver.Resolve(context));
         Assert.Equal(1, cache.CalculationCount);
-        TonberryTextureResolver reloaded = Assert.IsType<TonberryTextureResolver>(TonberryTextureResolver.Create(Classic, new ModCatalogSnapshot(2, [], files), out _, cache));
+        TonberryTextureResolver reloaded = Assert.IsType<TonberryTextureResolver>(TonberryTextureResolver.Create(source, new ModCatalogSnapshot(2, [], files), out _, cache));
         Assert.NotNull(reloaded.Resolve(context));
         Assert.Equal(1, cache.CalculationCount);
-        TextureBuildContext unsupported = new(context.Key, Classic, 2, "classic-field-tile", 16, 16, () => throw new InvalidOperationException("Unsupported layout must stay lazy."));
+        TextureBuildContext unsupported = new(context.Key, source, 2, "classic-field-tile", 16, 16, () => throw new InvalidOperationException("Unsupported layout must stay lazy."));
         Assert.Null(reloaded.Resolve(unsupported));
         Assert.Equal(1, cache.CalculationCount);
     }

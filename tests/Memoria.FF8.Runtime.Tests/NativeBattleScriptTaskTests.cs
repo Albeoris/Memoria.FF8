@@ -86,14 +86,16 @@ public sealed class NativeBattleScriptTaskTests
     {
         BattleSession battle = Create([26, 0, 34, 1, 2, 0]);
         Assert.DoesNotContain(battle.Events, entry => entry.Kind == "NativeText");
-        battle.Tick();
+        NativeBattleLogicalHostFixture.StepHosted(battle);
         Assert.Equal("Immediate", Assert.Single(battle.Events, entry => entry.Kind == "NativeText").Message);
-        BattleSession restored = BattleSession.Restore(battle.Capture());
-        battle.Tick();
-        restored.Tick();
+        BattleSession restored = NativeBattleLogicalHostFixture.RestoreHosted(battle.CaptureForContinuation());
+        Assert.Equal((ushort)1, restored.NativeScriptState.Tasks.Slots[1].ReadWord(8));
+        NativeBattleLogicalHostFixture.StepHosted(battle);
+        NativeBattleLogicalHostFixture.StepHosted(restored);
         Assert.Single(battle.Events, entry => entry.Kind == "NativeText");
-        battle.Tick();
-        restored.Tick();
+        Assert.Single(restored.Events, entry => entry.Kind == "NativeText");
+        NativeBattleLogicalHostFixture.StepHosted(battle);
+        NativeBattleLogicalHostFixture.StepHosted(restored);
         Assert.Equal(new[] { "Immediate", "Delayed" }, battle.Events.Where(entry => entry.Kind == "NativeText").Select(entry => entry.Message));
         Assert.Equal(new long[] { 1, 3 }, battle.Events.Where(entry => entry.Kind == "NativeText").Select(entry => entry.Frame));
         Assert.Equal((ushort)65535, battle.Capture().NativeScriptState.Tasks.Slots[1].ReadWord(8));
@@ -104,14 +106,15 @@ public sealed class NativeBattleScriptTaskTests
     public void WaitCallbacksShareDfdAndTheLastCallbackWriteWins()
     {
         BattleSession battle = Create([32, 1, 32, 0, 0]);
-        battle.Tick();
+        NativeBattleLogicalHostFixture.StepHosted(battle);
         Assert.False(battle.NativeScriptState.AllocationControl!.PauseGate);
         Assert.Equal(new ushort[] { 14 }, battle.NativeScriptState.WaitCounters);
-        battle.Tick();
+        NativeBattleLogicalHostFixture.StepHosted(battle);
         Assert.True(battle.NativeScriptState.AllocationControl!.PauseGate);
         Assert.Equal(new ushort[] { 13 }, battle.NativeScriptState.WaitCounters);
         int atb = battle.Combatants[0].Atb;
-        battle.Tick();
+        Assert.True(atb > 0);
+        NativeBattleLogicalHostFixture.StepHosted(battle);
         Assert.Equal(atb, battle.Combatants[0].Atb);
         Assert.Equal(new ushort[] { 12 }, battle.NativeScriptState.WaitCounters);
     }
@@ -119,6 +122,6 @@ public sealed class NativeBattleScriptTaskTests
     private static BattleSession Create(byte[] init)
     {
         NativeBattleAiDefinition ai = new([init, [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, ["Immediate", "Delayed"]);
-        return new(new() { Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, Speed = 1 }, new() { Id = "enemy", Name = "Enemy", NativeAi = ai, Speed = 1 }] }, BattleAtbMode.Normal);
+        return NativeBattleLogicalHostFixture.CreateHosted(new() { Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, Speed = 1 }, new() { Id = "enemy", Name = "Enemy", NativeAi = ai, Speed = 1 }] }, BattleAtbMode.Normal);
     }
 }

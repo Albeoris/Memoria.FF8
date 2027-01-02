@@ -46,10 +46,9 @@ public sealed class GameResourceHostLivePackageTests : IDisposable
 
         ModFile updatedGeneration = Movie(first);
         string previousPhysicalFile = BackingMovie(first);
-        string logicalFile = Path.Combine(installed.Destination, Video);
-        DateTime previousTimestamp = File.GetLastWriteTimeUtc(logicalFile);
+        // Keep the version and length unchanged. Editing a published timestamp would invalidate the installation inventory.
         Publish(update, "repair", reinstall: true);
-        File.SetLastWriteTimeUtc(logicalFile, previousTimestamp);
+        Assert.Equal(new FileInfo(previousPhysicalFile).Length, new FileInfo(Path.Combine(installed.Destination, Video)).Length);
         PumpUntil(first, () => ReadMovie(first) == "repair" && ObserveInstallState(writer => writer.ReadPendingLiveApplications().Count == 0));
         PumpUntil(second, () => ReadMovie(second) == "repair");
         Assert.Equal(customSettings, File.ReadAllText(settings));

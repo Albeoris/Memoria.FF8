@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Memoria.FF8.Mods.Localization;
 using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.Mods;
@@ -89,7 +90,7 @@ public sealed partial class ModPackageInstaller
         return true;
     }
 
-    private ModPackageInstallPlan InspectNative(string archivePath, RemoteModEntry entry, CancellationToken cancellationToken)
+    private void ValidateNativeEntry(RemoteModEntry entry)
     {
         OfficialModComponent component = entry.Official ?? throw new InvalidDataException("Missing official component metadata.");
         OfficialModRelease release = component.Latest ?? throw new InvalidDataException("Missing official release metadata.");
@@ -102,6 +103,22 @@ public sealed partial class ModPackageInstaller
         {
             throw new NotSupportedException(unavailable);
         }
+    }
+
+    private string NativeDestination(RemoteModEntry entry)
+    {
+        OfficialModComponent component = entry.Official!;
+        Receipt? previous = Read<Receipt>(ReceiptPath(ManagedName(entry)));
+        string name = previous is not null && CanUseInstalledDestination(component, previous) && !IsPayloadMissing(previous)
+            ? previous.DestinationName
+            : component.RuntimePackageId["Memoria/".Length..];
+        return Destination(entry.SourceId, name);
+    }
+
+    private ModPackageInstallPlan InspectNative(string archivePath, RemoteModEntry entry, CancellationToken cancellationToken, InspectionProgress? progress)
+    {
+        OfficialModComponent component = entry.Official!;
+        OfficialModRelease release = component.Latest!;
         using (FileStream file = File.OpenRead(archivePath))
         {
             Span<byte> signature = stackalloc byte[4];
@@ -119,7 +136,8 @@ public sealed partial class ModPackageInstaller
         {
             string extracted = Path.Combine(root, "outer");
             Directory.CreateDirectory(extracted);
-            ExtractWrapper(archivePath, extracted, cancellationToken, release.Artifact.UnpackedSize);
+            ExtractWrapper(archivePath, extracted, cancellationToken, release.Artifact.UnpackedSize, progress: progress);
+            progress?.Start(ModPackageInspectionStage.Validating);
             string payload = Path.Combine(extracted, "payload");
             if (!Directory.Exists(payload) || SafeFiles(extracted).Any(file => !IsWithin(file, payload) && file != Path.Combine(extracted, "mod.manifest.json") && file != Path.Combine(extracted, "NOTICE.md")))
             {
@@ -149,16 +167,10 @@ public sealed partial class ModPackageInstaller
             Directory.Delete(extracted, true);
             long bytes = PayloadBytes(stable);
             CheckSpace(bytes);
-            string hash = Fingerprint(stable, false, cancellationToken);
+            progress?.Start(ModPackageInspectionStage.Hashing, bytes);
+            string hash = Fingerprint(stable, false, cancellationToken, progress);
             prepared.Add(token, new(root, stable, hash, bytes, entry, owner) { NativeFiles = manifest.Files });
-            string name = component.RuntimePackageId["Memoria/".Length..];
-            Receipt? previous = Read<Receipt>(ReceiptPath(ManagedName(entry)));
-            if (previous is not null && CanUseInstalledDestination(component, previous) && !IsPayloadMissing(previous))
-            {
-                name = previous.DestinationName;
-            }
-            string destination = Destination(entry.SourceId, name);
-            return new(this, token, entry, targetProfile, component.RuntimePackageId, release.Version, destination, bytes);
+            return new(this, token, entry, targetProfile, component.RuntimePackageId, release.Version, NativeDestination(entry), bytes);
         }
         catch
         {
@@ -236,6 +248,16 @@ public sealed partial class ModPackageInstaller
         }
 
         ModPackage package = new(packageId, descriptor.Name, ModFormat.Memoria, null, true, ModEffectiveStatus.Active, payload) { Descriptor = descriptor };
+        if (LanguagePackages.LanguageEntry(component.ToEntry()) is { } provider && provider.LanguageOffers.Any(offer => offer.NativeVariants.Any(variant => variant.Edition == ModLibraryProfile.Ff7Edition)))
+        {
+            List<ModDiagnostic> localizationErrors = [];
+            ModPackage translation = Ff7Localization.Describe(package, localizationErrors);
+            if (localizationErrors.Count != 0 || provider.LanguageOffers.Any(offer => LanguagePackages.DisplayTag(offer.Locale) != LanguagePackages.DisplayTag(translation.Ff7TargetLanguage)
+                || offer.NativeVariants.Any(variant => LanguagePackages.DisplayTag(variant.Language) != LanguagePackages.DisplayTag(translation.Ff7SourceLanguage))))
+            {
+                throw new InvalidDataException("The FFVII translation manifest does not match the catalog language offer.");
+            }
+        }
         ModCatalogSnapshot catalog = new(0, [package], inventory.Select(FileFromInventory));
         if (UiAppearancePresetMods.Prepare(catalog) is { Success: false, Diagnostics: [var appearanceError, ..] })
         {
@@ -278,7 +300,7 @@ public sealed partial class ModPackageInstaller
     {
         if (entry.SourceId != OfficialModCatalog.SourceId)
         {
-            return junctionSupported ? null : "Junction downloads require Classic English game data.";
+            return CatalogSourceError(entry);
         }
         if (entry.Official is not { } component)
         {
@@ -415,7 +437,7 @@ public sealed partial class ModPackageInstaller
 
     private void VerifyNativeCompatibility(Receipt receipt)
     {
-        if (!ValidNativeReceipt(receipt) || receipt.EngineVersionRange is null || !OfficialModCatalog.TargetMatches(receipt.Official!.Target, edition, language))
+        if (!ValidNativeReceipt(receipt) || receipt.EngineVersionRange is null || !OfficialModCatalog.TargetMatches(receipt.Official!, edition, language))
         {
             throw new NotSupportedException("This native package is unavailable for the selected game edition or language.");
         }
@@ -427,6 +449,6 @@ public sealed partial class ModPackageInstaller
 
     private bool MatchesTarget(Receipt receipt)
     {
-        return receipt.Official is { } official ? OfficialModCatalog.TargetMatches(official.Target, edition, language) : receipt.Target == targetProfile;
+        return receipt.Official is { } official ? OfficialModCatalog.TargetMatches(official, edition, language) : MatchesReceiptTarget(receipt.SourceId, receipt.Target);
     }
 }

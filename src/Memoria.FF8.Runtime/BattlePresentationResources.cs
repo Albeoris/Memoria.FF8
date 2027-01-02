@@ -7,6 +7,7 @@ public sealed class BattlePresentationResources
 {
     private readonly ImmutableHashSet<byte> nativeWeaponCommandVariants;
     private readonly NativeBattleCommandVariant? repeatedWeaponAttack;
+    private readonly ImmutableArray<BattleNativeRenzokukenResource> selectedTriggerSequences;
 
     public BattlePresentationResources(BattleDefinition source, NativeBattleGraphicsDefinition? graphics, Func<NativeBattleEffectBinding, NativeBattleCinematicModelOperands>? readCinematicModelOperands = null, NativeBattleColdPresentationTemplate? coldTemplate = null)
     {
@@ -21,9 +22,9 @@ public sealed class BattlePresentationResources
         NativeDefensiveResources = source.NativeDefensiveResources;
         NativeActionCameraRules = source.NativeActionCameraRules;
         GuardianBoost = source.ActionDefinitions.Where(action => action.Ability == BattleAbility.GuardianForce &&
-                action.Id is >= 0 and < 16 && action.NativeGuardianBoostAvailable.HasValue &&
-                action.NativeAction is { KernelSection: 2, RawRecord.Length: 132 } native && native.KernelIndex == action.Id)
-            .ToImmutableDictionary(action => checked((ushort)(action.Id + 64)), action => (action.NativeAction!.RawRecord[128], action.NativeAction.RawRecord[129], action.NativeGuardianBoostAvailable!.Value));
+                action.Id is >= 0 and < NativeCharacterVitals.MaximumGuardianForceCount && action.NativeGuardianBoostAvailable.HasValue &&
+                (action.GuardianSummon is not null || action.NativeAction is { KernelSection: 2, RawRecord.Length: 132 } native && native.KernelIndex == action.Id))
+            .ToImmutableDictionary(action => checked((ushort)(action.Id + 64)));
         GuardianBoostProfile = source.GuardianBoostProfile;
         EncounterId = source.EncounterId;
         StageId = source.StageId;
@@ -31,6 +32,7 @@ public sealed class BattlePresentationResources
         RevealScanAffinities = source.Tuning.RevealScanAffinities;
         ScanHiddenHpModel = source.Tuning.ScanHiddenHpModel;
         UseExpandedEnemyTypes = source.Tuning.UseExpandedEnemyTypes;
+        DevourTeaching = source.DevourRules?.Teaching;
         EncounterElevation = source.EncounterMod?.Camera?.ElevationDegrees;
         GuardianFormsEnabled = source.GuardianFormsEnabled;
         NativeGraphics = graphics;
@@ -46,6 +48,10 @@ public sealed class BattlePresentationResources
         NativeStageCameraControl = source.NativeStageCameraControl;
         NativeInputButtonMap = source.NativeInputButtonMap;
         NativeRenzokukenResources = source.NativeRenzokukenResources;
+        if (graphics?.Rules.GunbladeTriggers is { } profile && !NativeRenzokukenResources.IsDefaultOrEmpty)
+        {
+            selectedTriggerSequences = NativeRenzokukenResources.Select(profile.BindContactFrames).ToImmutableArray();
+        }
         NativeGlobalMessages = source.NativeGlobalMessages.ToImmutableArray();
         NativeScanNames = source.NativeScanNames.ToImmutableDictionary(pair => pair.Key, pair => (byte[])pair.Value.Clone());
         NativeScanActorNames = source.NativeScanActorNames.ToImmutableDictionary(pair => pair.Key, pair => (byte[])pair.Value.Clone(), StringComparer.Ordinal);
@@ -115,7 +121,7 @@ public sealed class BattlePresentationResources
     internal ImmutableDictionary<int, ushort> GuardianCinematics { get; }
     internal ImmutableArray<NativeBattleDefensiveResource> NativeDefensiveResources { get; }
     internal NativeBattleActionCameraRules? NativeActionCameraRules { get; }
-    internal ImmutableDictionary<ushort, (byte First, byte Second, bool Enabled)> GuardianBoost { get; }
+    internal ImmutableDictionary<ushort, BattleActionDefinition> GuardianBoost { get; }
     internal NativeGuardianBoostProfile? GuardianBoostProfile { get; }
     internal int? EncounterId { get; }
     internal double? EncounterElevation { get; }
@@ -124,6 +130,7 @@ public sealed class BattlePresentationResources
     internal bool RevealScanAffinities { get; }
     internal byte? ScanHiddenHpModel { get; }
     internal bool UseExpandedEnemyTypes { get; }
+    internal NativeDevourTeaching? DevourTeaching { get; }
     internal int? StageId { get; }
     internal NativeBattleGraphicsDefinition? NativeGraphics { get; }
     internal ImmutableArray<NativeBattleModuleResource> NativeModuleResources { get; }
@@ -138,6 +145,11 @@ public sealed class BattlePresentationResources
     internal ImmutableArray<byte> NativeStageCameraControl { get; }
     internal ImmutableArray<byte> NativeInputButtonMap { get; }
     internal ImmutableArray<BattleNativeRenzokukenResource> NativeRenzokukenResources { get; }
+    internal BattleNativeRenzokukenResource ReadTriggerSequence(byte? modelId, ushort magicId)
+    {
+        var sequences = !selectedTriggerSequences.IsDefault && NativeGraphics?.Rules.GunbladeTriggers?.ModelId == modelId ? selectedTriggerSequences : NativeRenzokukenResources;
+        return sequences.Single(resource => resource.MagicId == magicId);
+    }
     internal ImmutableArray<string?> NativeGlobalMessages { get; }
     internal ImmutableDictionary<byte, byte[]> NativeScanNames { get; }
     internal ImmutableDictionary<string, byte[]> NativeScanActorNames { get; }

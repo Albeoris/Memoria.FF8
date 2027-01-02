@@ -10,9 +10,15 @@ public sealed record BattleNativeRenzokukenBlock(byte ShowBar, ImmutableArray<by
 public static partial class NativeBattleRenzokukenRules
 {
     /// <summary>504BB0 AB scans the reached pose bytes through A1; A0 separates contact segments.</summary>
-    public static BattleNativeRenzokukenBlock ReadBlock(ReadOnlySpan<byte> program, int opcodeOffset, IReadOnlyList<byte> animationFrameCounts)
+    public static BattleNativeRenzokukenBlock ReadBlock(ReadOnlySpan<byte> program, int opcodeOffset, IReadOnlyList<byte> animationFrameCounts, int attackPoseDivisor = 1)
     {
         int end = ReadBlockEnd(program, opcodeOffset);
+        if (attackPoseDivisor is not (1 or 2))
+        {
+            throw new InvalidDataException("A gunblade attack pose requires native or double-rate animation frames.");
+        }
+        // 5094D0 reads each actor pose separately. Embedded Limit animations already supply native frame counts.
+        int divisor = program[opcodeOffset + 1] == 0 ? attackPoseDivisor : 1;
         List<byte> segments = [1];
         for (int position = opcodeOffset + 2; position < end - 1; position++)
         {
@@ -27,7 +33,8 @@ public static partial class NativeBattleRenzokukenRules
                 {
                     throw new InvalidDataException("Native AB pose selector lacks its BYTE animation frame count.");
                 }
-                segments[^1] = unchecked((byte)(segments[^1] + animationFrameCounts[opcode]));
+                int frames = (animationFrameCounts[opcode] + divisor - 1) / divisor;
+                segments[^1] = unchecked((byte)(segments[^1] + frames));
             }
         }
         ImmutableArray<byte> lengths = segments.ToImmutableArray();

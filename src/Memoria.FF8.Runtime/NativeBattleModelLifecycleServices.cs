@@ -4,6 +4,7 @@ namespace Memoria.FF8.Runtime;
 
 internal sealed record NativeBattleModelActorFacts(string ActorId, bool IsParty, int OriginalModelId, short DoomTimer, short PetrifyTimer)
 {
+    internal bool UsesWeaponTrigger { get; init; }
     internal IReadOnlyList<string>? EnemyMessages { get; init; }
     internal uint? RawBattleStatuses { get; init; }
     internal int? CurrentHp { get; init; }

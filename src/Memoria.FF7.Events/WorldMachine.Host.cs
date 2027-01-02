@@ -218,7 +218,8 @@ public sealed partial class WorldMachine
 
     private Entity RestoreEntity(WorldEntitySnapshot source)
     {
-        if (source is null || source.ProgramCounter < 0 || source.ProgramCounter >= program.WordCount || source.Priority > 3 || source.Calls is null || source.Calls.Length > 4 || source.CalledModel is < 0 or > 255)
+        // An active-context call can target the system node (-1) as well as a resident model.
+        if (source is null || source.ProgramCounter < 0 || source.ProgramCounter >= program.WordCount || source.Priority > 3 || source.Calls is null || source.Calls.Length > 4 || source.CalledModel is < -1 or > 255)
         {
             throw new InvalidDataException("FFVII world snapshot has an invalid script context.");
         }

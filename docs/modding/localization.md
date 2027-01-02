@@ -2,6 +2,8 @@
 
 [Documentation](../README.md) / Modding
 
+For FINAL FANTASY VII, see [the FFVII package layout and text controls](ff7-localization.md).
+
 Use [the creation and activation guide](../players/localization.md) to create a disabled project. This page describes its files, identities and editing rules. New-project source text and artwork are read from the user's original installed archives, independently of installed mods and the active profile; original game assets are not distributed with Memoria.
 
 ## Package files

@@ -1,18 +1,13 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 
 namespace Memoria.FF8.Rendering;
 
-/// <summary>Identifies one committed media frame within a single playback lifetime.</summary>
-public readonly record struct MovieFrameRevision(object Owner, long Revision);
-
 public sealed partial class FieldRenderer
 {
-    private PixelImage? movieImage;
-    private TextureRegionUpdates? movieUpdates;
-    private MovieFrameRevision? movieRevision;
+    private readonly MovieFrameTexture movieTexture = new();
+
     /// <summary>Composites the current original CAM/MSK and actors over the actual decoded movie pixels.</summary>
     public byte[] RenderMovieFrame(ReadOnlySpan<byte> moviePixels, int movieWidth, int movieHeight, FieldCamera movieCamera, IEnumerable<ActorVisual> actors, FieldMovieMask? mask)
     {
@@ -44,18 +39,7 @@ public sealed partial class FieldRenderer
         if (TriangleRenderer is not null)
         {
             TriangleRenderer.Begin(OutputWidth, OutputHeight, new Vector4(0, 0, 0, 1));
-            if (movieImage is null || movieImage.Width != movieWidth || movieImage.Height != movieHeight)
-            {
-                movieImage = new PixelImage(movieWidth, movieHeight);
-                movieUpdates = TextureRegionUpdates.Create(movieImage);
-                movieRevision = null;
-            }
-            if (revision is null || movieRevision is not { } current || !ReferenceEquals(current.Owner, revision.Value.Owner) || current.Revision != revision.Value.Revision)
-            {
-                MemoryMarshal.Cast<byte, Rgba32>(moviePixels).CopyTo(movieImage.Pixels);
-                movieUpdates!.PublishFull(movieImage);
-                movieRevision = revision;
-            }
+            PixelImage movieImage = movieTexture.Update(moviePixels, movieWidth, movieHeight, revision);
             TriangleMaterial material = GpuMaterial(movieImage, TriangleBlend.Replace, false, TriangleSamplingProfile.Video) with
             {
                 DepthComparison = TriangleDepthComparison.Always,

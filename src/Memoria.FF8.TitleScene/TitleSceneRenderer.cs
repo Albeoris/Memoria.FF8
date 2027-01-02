@@ -1,17 +1,20 @@
 using System.IO;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using SkiaSharp;
 
 namespace Memoria.FF8.TitleScene;
 
-/// <summary>Draws the animated, texture-free title backdrop. Use on the graphics thread before beginning the host SpriteBatch.</summary>
+/// <summary>Draws the animated title backdrop. Use on the graphics thread before beginning the host SpriteBatch.</summary>
 public sealed class TitleSceneRenderer : IDisposable
 {
     private const int MaximumSurfaceWidth = 1440;
     private const int MaximumSurfaceHeight = 1080;
     private readonly GraphicsDevice graphicsDevice;
     private readonly SpriteBatch spriteBatch;
-    private readonly Texture2D whitePixel;
+    private readonly Texture2D source;
+    private readonly PrimaVistaRenderer? ship;
+    private readonly CrystalRenderer? crystal;
     private readonly Effect effect;
     private readonly TitleSceneStyle style;
     private readonly Vector2[] meteorTailOffsets = new Vector2[MeteorMotion.TailSampleCount];
@@ -33,14 +36,80 @@ public sealed class TitleSceneRenderer : IDisposable
         }
 
         this.style = style;
-        string resource = style == TitleSceneStyle.FinalFantasyVII ? "MeteorScene" : "TitleScene";
+        string resource = style switch
+        {
+            TitleSceneStyle.FinalFantasyVII => "MeteorScene",
+            TitleSceneStyle.FinalFantasyIX => "MistScene",
+            _ => "TitleScene"
+        };
         using var stream = typeof(TitleSceneRenderer).Assembly.GetManifestResourceStream($"Memoria.FF8.TitleScene.{resource}.mgfxo") ?? throw new InvalidOperationException("The embedded title scene effect is missing.");
         using var buffer = new MemoryStream();
         stream.CopyTo(buffer);
         effect = new Effect(graphicsDevice, buffer.ToArray());
         spriteBatch = new SpriteBatch(graphicsDevice);
-        whitePixel = new Texture2D(graphicsDevice, 1, 1);
-        whitePixel.SetData(new[] { Color.White });
+        if (style == TitleSceneStyle.FinalFantasyIX)
+        {
+            // Only the skyline goes to the GPU. The rest of the painting is outside the sprite rectangle.
+            Rectangle skyline = new(1168, 48, 504, 488);
+            source = LoadArtwork(graphicsDevice, "Alexandria", skyline);
+            effect.Parameters["Skyline"].SetValue(new Vector4(skyline.X, skyline.Y, skyline.Width, skyline.Height));
+            ship = new PrimaVistaRenderer(graphicsDevice);
+            crystal = new CrystalRenderer(graphicsDevice);
+        }
+        else
+        {
+            source = new Texture2D(graphicsDevice, 1, 1);
+            source.SetData(new[] { Color.White });
+        }
+    }
+
+    internal static Texture2D LoadArtwork(GraphicsDevice device, string name, Rectangle? region = null)
+    {
+        using Stream stream = typeof(TitleSceneRenderer).Assembly.GetManifestResourceStream($"Memoria.FF8.TitleScene.{name}.png") ?? throw new InvalidDataException($"Missing title artwork {name}.");
+        using SKCodec codec = SKCodec.Create(stream) ?? throw new InvalidDataException($"Invalid title artwork {name}.");
+        SKImageInfo info = new(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using SKBitmap decoded = SKBitmap.Decode(codec, info) ?? throw new InvalidDataException($"Could not decode title artwork {name}.");
+        if (region is not Rectangle area)
+        {
+            return UploadTexture(device, decoded);
+        }
+
+        using SKBitmap sprite = new(info.WithSize(area.Width, area.Height));
+        using SKPixmap pixels = decoded.PeekPixels();
+        if (!pixels.ReadPixels(sprite.Info, sprite.GetPixels(), sprite.RowBytes, area.X, area.Y))
+        {
+            throw new InvalidDataException($"Invalid sprite region for {name}.");
+        }
+        return UploadTexture(device, sprite);
+    }
+
+    private static Texture2D UploadTexture(GraphicsDevice device, SKBitmap bitmap)
+    {
+        Texture2D texture = new(device, bitmap.Width, bitmap.Height, true, SurfaceFormat.Color);
+        SKBitmap? mip = null;
+        try
+        {
+            texture.SetData(0, null, bitmap.Bytes, 0, bitmap.Info.BytesSize);
+            for (int level = 1; level < texture.LevelCount; level++)
+            {
+                SKBitmap previous = mip ?? bitmap;
+                SKImageInfo info = previous.Info.WithSize(Math.Max(1, previous.Width / 2), Math.Max(1, previous.Height / 2));
+                SKBitmap next = previous.Resize(info, new SKSamplingOptions(SKFilterMode.Linear)) ?? throw new InvalidDataException("Could not generate the title texture mip chain.");
+                mip?.Dispose();
+                mip = next;
+                texture.SetData(level, null, mip.Bytes, 0, info.BytesSize);
+            }
+            return texture;
+        }
+        catch
+        {
+            texture.Dispose();
+            throw;
+        }
+        finally
+        {
+            mip?.Dispose();
+        }
     }
 
     /// <summary>Selects an authoring view for the FFVII meteor. Ignored by the FFVIII scene.</summary>
@@ -87,7 +156,18 @@ public sealed class TitleSceneRenderer : IDisposable
 
         try
         {
-            effect.Parameters["Time"].SetValue((float)(style == TitleSceneStyle.FinalFantasyVII ? seconds : TitleSceneAnimation.MotionSeconds(seconds)));
+            double time = style switch
+            {
+                TitleSceneStyle.FinalFantasyVIII => TitleSceneAnimation.MotionSeconds(seconds),
+                TitleSceneStyle.FinalFantasyIX => seconds % 1024.0,
+                _ => seconds
+            };
+            effect.Parameters["Time"].SetValue((float)time);
+            if (style == TitleSceneStyle.FinalFantasyIX)
+            {
+                effect.Parameters["Wave"].SetValue(PrimaVistaMotion.WaveCoefficients(seconds));
+                effect.Parameters["Frequency"].SetValue(new Vector2(MathF.Tau / PrimaVistaMotion.SwellLength, MathF.Tau / PrimaVistaMotion.RippleLength));
+            }
             if (style == TitleSceneStyle.FinalFantasyVIII)
             {
                 effect.Parameters["LightIntensity"].SetValue(TitleSceneAnimation.LightIntensity(seconds));
@@ -116,8 +196,10 @@ public sealed class TitleSceneRenderer : IDisposable
             graphicsDevice.SetRenderTarget(surface);
             effect.CurrentTechnique = effect.Techniques["Surface"];
             spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, effect);
-            spriteBatch.Draw(whitePixel, new Rectangle(0, 0, surface!.Width, surface.Height), Color.White);
+            Rectangle surfaceBounds = new(0, 0, surface!.Width, surface.Height);
+            spriteBatch.Draw(source, surfaceBounds, Color.White);
             spriteBatch.End();
+            ship?.Draw(surfaceBounds, seconds);
 
             graphicsDevice.SetRenderTargets(previousTargets);
             targetRestored = true;
@@ -126,6 +208,7 @@ public sealed class TitleSceneRenderer : IDisposable
             spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, effect);
             spriteBatch.Draw(surface, bounds, Color.White);
             spriteBatch.End();
+            crystal?.Draw(bounds, seconds);
         }
         finally
         {
@@ -151,7 +234,8 @@ public sealed class TitleSceneRenderer : IDisposable
 
     private void EnsureSurface(int width, int height)
     {
-        var scale = Math.Min(1.0, Math.Min((double)MaximumSurfaceWidth / width, (double)MaximumSurfaceHeight / height));
+        int widthCap = style == TitleSceneStyle.FinalFantasyIX ? 1920 : MaximumSurfaceWidth;
+        var scale = Math.Min(1.0, Math.Min((double)widthCap / width, (double)MaximumSurfaceHeight / height));
         var targetWidth = Math.Max(1, (int)Math.Ceiling(width * scale));
         var targetHeight = Math.Max(1, (int)Math.Ceiling(height * scale));
         if (surface?.Width == targetWidth && surface.Height == targetHeight)
@@ -172,7 +256,9 @@ public sealed class TitleSceneRenderer : IDisposable
 
         disposed = true;
         surface?.Dispose();
-        whitePixel.Dispose();
+        crystal?.Dispose();
+        ship?.Dispose();
+        source.Dispose();
         spriteBatch.Dispose();
         effect.Dispose();
     }

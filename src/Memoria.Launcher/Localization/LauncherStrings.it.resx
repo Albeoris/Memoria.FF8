@@ -81,6 +81,12 @@
   <data name="Core.Ff7Title" xml:space="preserve">
     <value>Memoria — FINAL FANTASY VII (sperimentale)</value>
   </data>
+  <data name="Core.Ff9Choice" xml:space="preserve">
+    <value>FINAL FANTASY IX · Sperimentale</value>
+  </data>
+  <data name="Core.Ff9Title" xml:space="preserve">
+    <value>Memoria — FINAL FANTASY IX (sperimentale)</value>
+  </data>
   <data name="Core.Ff8FilesRequired" xml:space="preserve">
     <value>Seleziona i file Steam (2013) in inglese con FF8_EN.exe e Data/lang-en, oppure i file Steam Remastered in inglese con main.zzz, other.zzz e FFVIII_EFIGS.dll. Il supporto per Remastered è parziale.</value>
   </data>
@@ -231,7 +237,7 @@ Conserva le informazioni su copyright, licenza e altri avvisi insieme agli strum
     <value>{0} non ha indicato una versione FFmpeg valida. Installa una coppia LGPL nativa {1} compatibile.</value>
   </data>
   <data name="Core.GameChoiceHelp" xml:space="preserve">
-    <value>Scegli il gioco da avviare. Entrambe le installazioni vengono conservate.</value>
+    <value>Scegli il gioco da avviare. Memoria ricorda la cartella di ciascun gioco.</value>
   </data>
   <data name="Core.GameInstallation" xml:space="preserve">
     <value>Installazione del gioco</value>
@@ -981,14 +987,8 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   <data name="Ff7.Scope" xml:space="preserve">
     <value>La modalità debug supporta il percorso iniziale e i salvataggi di transizione di Memoria. I salvataggi originali e il gioco completo non sono supportati. Avvia FFVII e scegli Nuova partita o Continua nel titolo originale.</value>
   </data>
-  <data name="Ff7.SelectFf8First" xml:space="preserve">
-    <value>Scegli FINAL FANTASY VIII e la sua installazione qui sopra prima di avviare il motore condiviso.</value>
-  </data>
   <data name="Ff7.SelectInstallation" xml:space="preserve">
     <value>Seleziona la cartella di installazione di FINAL FANTASY VII</value>
-  </data>
-  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
-    <value>Il motore condiviso richiede anche un’installazione di FINAL FANTASY VIII. Selezionala qui sopra prima di avviare FFVII.</value>
   </data>
   <data name="Ff7.StartDebug" xml:space="preserve">
     <value>Avvia FFVII in modalità debug</value>
@@ -1000,7 +1000,37 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
     <value>Le risorse configurate non sono disponibili: {0}</value>
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
-    <value>Cambia mondo dal menu di debug presso un punto di salvataggio compatibile.</value>
+    <value>Puoi giocare a FINAL FANTASY VII separatamente. Per cambiare mondo dal menu di debug in un punto di salvataggio, seleziona anche un’installazione di FINAL FANTASY VIII.</value>
+  </data>
+  <data name="Ff9.BrowseTitle" xml:space="preserve">
+    <value>Seleziona le risorse installate di FINAL FANTASY IX</value>
+  </data>
+  <data name="Ff9.Continue" xml:space="preserve">
+    <value>Continua dal salvataggio rapido di FFIX</value>
+  </data>
+  <data name="Ff9.Experimental" xml:space="preserve">
+    <value>SPERIMENTALE</value>
+  </data>
+  <data name="Ff9.MissingResource" xml:space="preserve">
+    <value>Nella cartella selezionata manca {0}. Scegli la cartella principale dell’installazione di FFIX.</value>
+  </data>
+  <data name="Ff9.NewGameLanguage" xml:space="preserve">
+    <value>Lingua della nuova partita</value>
+  </data>
+  <data name="Ff9.Platform" xml:space="preserve">
+    <value>FFIX richiede Windows x64.</value>
+  </data>
+  <data name="Ff9.Requirements" xml:space="preserve">
+    <value>Scegli l’installazione di Steam con il plugin originale a 64 bit per gli effetti di battaglia.</value>
+  </data>
+  <data name="Ff9.SaveError" xml:space="preserve">
+    <value>Impossibile leggere il salvataggio rapido di FFIX. Deseleziona l’opzione per continuare e avvia una nuova partita.</value>
+  </data>
+  <data name="Ff9.SaveHelp" xml:space="preserve">
+    <value>Salva fuori dalle battaglie per continuare nella stessa lingua. Una nuova partita conserva il salvataggio rapido precedente fino al prossimo salvataggio.</value>
+  </data>
+  <data name="Ff9.Scope" xml:space="preserve">
+    <value>Puoi giocare la parte iniziale del gioco. Le aree successive potrebbero essere incomplete.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Manutenzione, {0}</value>
@@ -1499,6 +1529,9 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   <data name="Mods.BrowseCustomLocation" xml:space="preserve">
     <value>Cerca una cartella personalizzata per le mod</value>
   </data>
+  <data name="Mods.CalculatingChecksum" xml:space="preserve">
+    <value>Calcolo della somma di controllo</value>
+  </data>
   <data name="Mods.Cancel" xml:space="preserve">
     <value>Annulla</value>
   </data>
@@ -1668,6 +1701,9 @@ Origine: {4}</value>
   <data name="Mods.ExpandDetails" xml:space="preserve">
     <value>Espandi dettagli</value>
   </data>
+  <data name="Mods.ExtractingPackage" xml:space="preserve">
+    <value>Estrazione del pacchetto</value>
+  </data>
   <data name="Mods.Failed" xml:space="preserve">
     <value>Non riuscito</value>
   </data>
@@ -1763,9 +1799,6 @@ Origine: {4}</value>
   </data>
   <data name="Mods.LanguageHelp" xml:space="preserve">
     <value>Scegli un’edizione originale o una traduzione per l’installazione selezionata.</value>
-  </data>
-  <data name="Mods.LanguageJunctionBase" xml:space="preserve">
-    <value>Al momento i pacchetti Junction richiedono i dati di gioco Classic in inglese.</value>
   </data>
   <data name="Mods.LanguageKiB" xml:space="preserve">
     <value>{0:N1} KiB</value>

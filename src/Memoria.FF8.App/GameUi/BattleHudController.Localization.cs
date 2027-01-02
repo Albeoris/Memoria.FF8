@@ -61,6 +61,10 @@ public sealed partial class BattleHudController
 
     internal string CombatantDisplayName(BattleCombatant actor)
     {
+        if (actor.MagicPoints is not null)
+        {
+            return actor.Name;
+        }
         string name = battleLocalization?.CombatantName(actor) ?? actor.Name;
         return !actor.IsPlayer && name.Contains('{') ? FormatBattleText(name) : name;
     }

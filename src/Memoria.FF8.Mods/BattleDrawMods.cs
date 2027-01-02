@@ -7,6 +7,7 @@ namespace Memoria.FF8.Mods;
 public sealed record BattleDrawMods(BattleDrawPolicy? Policy, IReadOnlySet<string> PackageIds, int? JunctionFullStockAt = null, bool RequireFieldMagicForSpell = false, bool CapStatJunctionStockAtLevel = false)
 {
     internal const string Contract = "native-battle-draw-v1";
+    internal const string FixedRollCapability = "native-battle-draw-fixed-roll-v1";
     public const string PayloadPath = "gameplay/battle-draw.json";
     internal const string InvalidDocument = "Memoria.InvalidBattleDrawRules";
     private const int MaximumDocumentSize = 32 * 1024;

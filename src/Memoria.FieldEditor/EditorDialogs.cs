@@ -27,6 +27,19 @@ internal static class EditorDialogs
         return await window.ShowDialog<bool>(owner);
     }
 
+    public static Task<bool?> PendingSourceAsync(Window owner, EditorText text)
+    {
+        Button apply = new() { Content = text.Get("Apply and continue", "Применить и перейти"), IsDefault = true };
+        Button discard = new() { Content = text.Get("Discard text", "Сбросить текст") };
+        Button cancel = new() { Content = text.Get("Cancel", "Отмена"), IsCancel = true };
+        TextBlock message = new() { Text = text.Get("Apply the edited source to this field before switching?", "Применить правки кода к текущему полю перед переходом?"), TextWrapping = TextWrapping.Wrap, MaxWidth = 480 };
+        Window window = Create(text.Get("Unapplied source", "Неприменённый исходник"), message, apply, discard, cancel);
+        apply.Click += (_, _) => window.Close(true);
+        discard.Click += (_, _) => window.Close(false);
+        cancel.Click += (_, _) => window.Close();
+        return window.ShowDialog<bool?>(owner);
+    }
+
     public static async Task<bool?> SaveChangesAsync(Window owner, EditorText text, string fields)
     {
         Button save = new() { Content = text.Get("Save all", "Сохранить всё"), IsDefault = true };
@@ -39,9 +52,9 @@ internal static class EditorDialogs
         return await window.ShowDialog<bool?>(owner);
     }
 
-    public static async Task<bool> FormAsync(Window owner, EditorText text, string title, Control fields, Func<bool> validate)
+    public static async Task<bool> FormAsync(Window owner, EditorText text, string title, Control fields, Func<bool> validate, string? action = null)
     {
-        Button confirm = new() { Content = text.Get("OK", "OK"), IsDefault = true };
+        Button confirm = new() { Content = action ?? text.Get("OK", "OK"), IsDefault = true };
         Button cancel = new() { Content = text.Get("Cancel", "Отмена"), IsCancel = true };
         Window window = Create(title, fields, confirm, cancel);
         confirm.Click += (_, _) =>

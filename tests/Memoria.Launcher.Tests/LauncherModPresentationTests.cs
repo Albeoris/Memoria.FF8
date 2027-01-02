@@ -13,14 +13,77 @@ using Avalonia.Themes.Fluent;
 using Avalonia.VisualTree;
 using Memoria.FF8;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Mods.Tests;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Tests;
 
 namespace Memoria.Launcher.Tests;
 
 [Collection("Incident dialog UI")]
 public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture)
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SlowCatalogRefreshKeepsTheDispatcherFreeAndPublishesOnlyForTheCurrentGame(bool switchGame)
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = Directory.CreateTempSubdirectory("launcher-refresh-").FullName;
+            string modsRoot = Path.Combine(root, "Mods");
+            LauncherWindow window = new();
+            using ManualResetEventSlim release = new(false);
+            try
+            {
+                int owner = Environment.CurrentManagedThreadId;
+                TaskCompletionSource<int> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot, prepare: _ =>
+                {
+                    started.SetResult(Environment.CurrentManagedThreadId);
+                    if (Environment.CurrentManagedThreadId != owner)
+                    {
+                        Assert.True(release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+                    }
+                    return ModPreparationResult.Accepted;
+                });
+                int? committed = null;
+                using IDisposable subscription = mods.Subscribe(_ => committed = Environment.CurrentManagedThreadId);
+                ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(modsRoot), modsRoot, "Classic/en/test");
+                await using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", true);
+                await library.StopAsync();
+                Set(window, "launcherMods", mods);
+                Set(window, "launcherModLibrary", library);
+                Task refresh = window.PollLauncherModsAsync();
+                try
+                {
+                    Assert.NotEqual(owner, await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+                    Assert.Same(refresh, window.PollLauncherModsAsync());
+                    Get<TabControl>(window, "launcherModTabs").SelectedIndex = 1;
+                    if (switchGame)
+                    {
+                        Set(window, "officialModChecksStarted", true);
+                        Get<ComboBox>(window, "selectedGame").SelectedIndex = (int)LauncherGame.Ff7;
+                    }
+                    Assert.False(refresh.IsCompleted);
+                    Assert.Null(committed);
+                }
+                finally
+                {
+                    release.Set();
+                    await refresh;
+                }
+                Assert.Equal(switchGame ? null : owner, committed);
+                return true;
+            }
+            finally
+            {
+                window.Close();
+                Directory.Delete(root, true);
+            }
+        }, TestContext.Current.CancellationToken);
+    }
+
     [Theory]
     [InlineData("1", "Reinstall")]
     [InlineData("2", "Update")]
@@ -136,8 +199,121 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri == SeventhHeavenCatalog.QhimmFeed || request.RequestUri == SeventhHeavenCatalog.SegaFeed)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<Catalog><Mods /></Catalog>") });
+            }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload(request)) });
         }
+    }
+
+    [Fact]
+    public async Task Ff7PlayDownloadsAndAppliesTranslationsWithoutChangingNativeResourcesOrFf8()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            using Ff7LanguageFixture language = new();
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
+            GameLanguageOffer russian = await language.RussianAsync(deadline.Token);
+            Assert.True(russian.RequiresAcquisition);
+            string? managedData = Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA");
+            Environment.SetEnvironmentVariable("RECOMPLAUNCHER_DATA", Path.Combine(language.Directory, "launcher-data"));
+            try
+            {
+                Application.Current!.Styles.Add(new FluentTheme());
+                LauncherWindow window = new();
+                window.Opened -= window.InitializeOnOpen;
+                try
+                {
+                    window.Show();
+                    ComboBox game = Get<ComboBox>(window, "selectedGame");
+                    LauncherWindow.GameLanguageControl ff7 = Get<LauncherWindow.GameLanguageControl>(window, "ff7GameLanguage");
+                    LauncherWindow.GameLanguageControl ff8 = Get<LauncherWindow.GameLanguageControl>(window, "gameLanguage");
+                    game.SelectedIndex = 1;
+                    Assert.False(ff7.Selector.IsEnabled);
+                    Set(window, "selectedFf7GameDirectory", language.Directory);
+                    Set(window, "effectiveFf7ResourceLanguage", "en");
+                    Set(window, "launcherMods", language.Mods);
+                    Set(window, "launcherModLibrary", language.Library);
+                    Set(window, "launcherModTarget", (language.Directory, new GameLanguageProfile(ModLibraryProfile.Ff7Edition, "en")));
+                    ModDirectories locations = ApplicationInstallation.ResolveModDirectories(AppContext.BaseDirectory, language.Directory, ApplicationPaths.Current, LauncherSettings.Load(LauncherSettings.DefaultPath));
+                    string target = ModLibraryProfile.Identity(locations.LegacyDefault, language.Directory, ModLibraryProfile.Ff7Edition, "en");
+                    Set(window, "launcherModIdentity", string.Join('\0', locations.Discovery.Prepend(locations.Primary).Prepend(target)));
+                    typeof(LauncherWindow).GetMethod("SetBusy", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [false]);
+                    Assert.True(ff7.Selector.IsEffectivelyVisible);
+                    Assert.False(ff8.Selector.IsEffectivelyVisible);
+                    Assert.True(Get<ComboBox>(window, "ff7ResourceLanguage").IsEffectivelyVisible);
+                    Assert.Equal("English…", AutomationProperties.GetName(ff7.Selector));
+
+                    await SelectAsync("ru", "Mods.DownloadAndSelect");
+                    Assert.Equal(1, language.Downloads);
+                    ModPackage package = Assert.Single(language.Mods.InstalledPackages, Ff7LanguageSelection.IsTranslation);
+                    Assert.True(language.Mods.Catalog.HasFf7Translation(package.Id));
+                    Assert.Equal("Russian…", AutomationProperties.GetName(ff7.Selector));
+                    Assert.Equal("en", window.SelectedModProfile?.Language);
+                    Assert.False(File.Exists(LauncherSettings.DefaultPath));
+
+                    game.SelectedIndex = 0;
+                    Assert.False(ff7.Selector.IsEffectivelyVisible);
+                    Assert.True(ff8.Selector.IsEffectivelyVisible);
+                    Assert.False(ff8.Selector.IsEnabled);
+                    Assert.Equal(Ui.Get("Mods.ChooseLanguage"), AutomationProperties.GetName(ff8.Selector));
+                    game.SelectedIndex = 1;
+                    Assert.Equal("Russian…", AutomationProperties.GetName(ff7.Selector));
+                    await SelectAsync("en", "Mods.SelectLanguage");
+                    Assert.False(language.Mods.Catalog.HasFf7Translation(package.Id));
+                    Assert.Equal("English…", AutomationProperties.GetName(ff7.Selector));
+                    await SelectAsync("ru", "Mods.SelectLanguage");
+                    Assert.True(language.Mods.Catalog.HasFf7Translation(package.Id));
+                    Assert.Equal(1, language.Downloads);
+                    Assert.False(File.Exists(LauncherSettings.DefaultPath));
+
+                    async Task SelectAsync(string tag, string action)
+                    {
+                        Click(ff7.Selector);
+                        Click(ff7.Selector);
+                        while (window.OwnedWindows.Count == 0)
+                        {
+                            await Task.Delay(20, deadline.Token);
+                        }
+                        Window dialog = Assert.Single(window.OwnedWindows);
+                        Assert.Equal(Ui.Get("Mods.GameLanguage"), dialog.Title);
+                        Expander branch = Assert.Single(dialog.GetLogicalDescendants().OfType<Expander>(), item => Equals(item.Tag, tag));
+                        branch.IsExpanded = true;
+                        Click(Assert.Single(branch.GetLogicalDescendants().OfType<Button>(), item => Equals(item.Content, Ui.Get(action))));
+                        Window confirmation = Assert.Single(dialog.OwnedWindows);
+                        Assert.Equal(Ui.Get("Mods.ReviewLanguageChange"), confirmation.Title);
+                        Assert.Contains(confirmation.GetLogicalDescendants().OfType<TextBlock>(), text => text.Text?.Contains("FFVII English", StringComparison.Ordinal) == true);
+                        Click(Assert.Single(confirmation.GetLogicalDescendants().OfType<Button>(), item => Equals(item.Content, Ui.Get("Dialogs.Continue"))));
+                        while (dialog.IsVisible)
+                        {
+                            if (dialog.OwnedWindows.FirstOrDefault(child => child.Title == Ui.Get("Mods.LanguageChangeFailed")) is { } failure)
+                            {
+                                Assert.Fail(string.Join(Environment.NewLine, failure.GetLogicalDescendants().OfType<TextBlock>().Select(block => block.Text)));
+                            }
+                            await Task.Delay(20, deadline.Token);
+                        }
+                    }
+
+                    static void Click(Button button)
+                    {
+                        Assert.True(button.IsEnabled);
+                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    }
+                }
+                finally
+                {
+                    Set(window, "launcherModsStopped", true);
+                    window.Close();
+                }
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER_DATA", managedData);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -192,8 +368,9 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                 installations.SelectedItem = first;
                 Set(window, "resourceLanguageInstallationDirectory", first.Directory);
 
-                Button language = Get<Button>(window, "gameLanguage");
-                TextBlock update = Get<TextBlock>(window, "gameLanguageUpdate");
+                LauncherWindow.GameLanguageControl control = Get<LauncherWindow.GameLanguageControl>(window, "gameLanguage");
+                Button language = control.Selector;
+                TextBlock update = control.Update;
                 TabItem[] tabs = Get<TabControl>(window, "launcherPages").Items.OfType<TabItem>().ToArray();
                 Control playPage = (Control)tabs.Single(tab => Equals(tab.Header, "Play")).Content!;
                 Control settingsPage = (Control)tabs.Single(tab => Equals(tab.Header, "Settings")).Content!;
@@ -205,37 +382,137 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                 Assert.Contains("Русский", interfaceLanguage.Items.Select(item => item?.ToString()));
                 Assert.Equal("Interface language", AutomationProperties.GetName(interfaceLanguage));
 
-                void PublishCatalog(long revision, string version)
+                async Task PublishCatalogAsync(long revision, string version)
                 {
                     RemoteModEntry entry = new(RemoteModCatalogAdapter.SourceId, id, "ILP", version) { Tags = ["language", "French"] };
                     ModLibrarySnapshot snapshot = new(revision, new([entry], null, false, false, null), [], "Classic/en/test", true) { LanguageEntries = [entry] };
                     typeof(ModLibraryService).GetField("view", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(library, snapshot);
-                    typeof(LauncherWindow).GetMethod("PollLauncherMods", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                    await window.PollLauncherModsAsync();
                 }
 
-                PublishCatalog(1, "1.8");
+                await PublishCatalogAsync(1, "1.8");
                 Assert.Equal("French…", AutomationProperties.GetName(language));
                 Assert.False(update.IsVisible);
 
-                PublishCatalog(2, "1.9");
+                await PublishCatalogAsync(2, "1.9");
                 Assert.Equal("French… Update to 1.9", AutomationProperties.GetName(language));
                 Assert.True(update.IsVisible);
 
                 Set(window, "selectedLanguageChoice", new GameLanguageChoice("en", "original", null, profile, null));
-                PublishCatalog(3, "1.9");
+                await PublishCatalogAsync(3, "1.9");
                 Assert.Equal("English…", AutomationProperties.GetName(language));
                 Assert.False(update.IsVisible);
 
                 installations.SelectedItem = second;
                 Set(window, "resourceLanguageInstallationDirectory", second.Directory);
                 Set(window, "selectedLanguageChoice", offer.ToChoice(package.Id));
-                PublishCatalog(4, "1.9");
+                await PublishCatalogAsync(4, "1.9");
                 Assert.Equal("French…", AutomationProperties.GetName(language));
                 Assert.False(update.IsVisible);
             }
             finally
             {
                 window.Close();
+                Directory.Delete(root, true);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task JunctionArchiveWithAnUndeclaredLibraryInAnInactiveFolderInstallsButRequiresAnAdapter()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = DistributionPaths.GetFullPath(Path.Combine(Path.GetTempPath(), "launcher-junction-" + Guid.NewGuid().ToString("N")));
+            string modsRoot = Path.Combine(root, "Mods");
+            Directory.CreateDirectory(root);
+            try
+            {
+                Guid dependency = Guid.NewGuid();
+                RemoteModEntry entry = new(RemoteModCatalogAdapter.SourceId, Guid.NewGuid(), "Example", "2.0") { Links = ["iroj://Url/https$example.test/package.iroj"] };
+                string manifest = $"""
+                    <ModInfo>
+                        <ID>{entry.Id}</ID><Name>{entry.Name}</Name><Version>{entry.Version}</Version>
+                        <LoadLibrary>Content/Extension.dll</LoadLibrary>
+                        <ModFolder Folder="Content"/>
+                        <ModFolder Folder="Optional"><ActiveWhen><Option>extras = 1</Option></ActiveWhen></ModFolder>
+                        <ConfigOption><Type>Bool</Type><ID>extras</ID><Default>0</Default><Option Value="0"/><Option Value="1"/></ConfigOption>
+                        <Compatibility><Require ModID="{dependency}" MinVersion="1.2">Dependency</Require></Compatibility>
+                    </ModInfo>
+                    """;
+                string archive = Path.Combine(root, "package.iroj");
+                IrosArchiveFixture.WriteArchive(archive, 0x10002,
+                    ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)),
+                    ("Content/Extension.dll", 0, [1]),
+                    ("Content/example.bin", 0, [2]),
+                    ("Optional/Extra.dll", 0, [3]));
+                byte[] payload = File.ReadAllBytes(archive);
+                using HttpClient client = new(new LivePackageHandler(_ => payload));
+                using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot);
+                Assert.True(mods.SetAutoEnableNewMods(true).Success);
+                ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(modsRoot), modsRoot, "Classic/en/test");
+                await using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", true, client);
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
+                async Task<ModLibraryJob> WaitForJob(Func<ModLibraryJob, bool> ready)
+                {
+                    while (true)
+                    {
+                        if (library.View.Jobs.SingleOrDefault() is { } job)
+                        {
+                            Assert.Null(job.Error);
+                            if (ready(job))
+                            {
+                                return job;
+                            }
+                        }
+                        await Task.Delay(25, deadline.Token);
+                    }
+                }
+
+                library.Queue(entry);
+                ModLibraryJob checkedJob = await WaitForJob(job => job.CanInstall);
+                Assert.Contains("compatibility adapter", checkedJob.Details);
+                using (ModPreviewDocument preview = await library.OpenPreviewAsync(entry, null, deadline.Token))
+                {
+                    Assert.Equal("example.bin", Assert.Single(preview.PackageCatalog.Files).RelativePath);
+                }
+                Assert.Null(installer.GetStatus(entry));
+                library.Install(checkedJob.Id);
+                await WaitForJob(job => job.Phase == "Waiting to apply");
+                await library.StopAsync();
+                ModPackageInstallResult result = Assert.Single(installer.RecoverAndApply());
+                Assert.Null(result.Error);
+                mods.Refresh();
+                mods.PreparePending(true);
+                mods.CommitPending();
+                ModPackageView installed = Assert.Single(mods.View.Packages);
+                Assert.Equal(entry.Id, installed.Package.JunctionMetadata?.Id);
+                Assert.Equal(dependency, Assert.Single(installed.Package.JunctionMetadata!.RequiredMods));
+                Assert.Equal(ModEffectiveStatus.JunctionCompatibilityBlocked, installed.CommittedStatus);
+                Assert.Empty(mods.Catalog.Files);
+                Assert.Equal(result.PackageId, installed.Package.Id);
+                Assert.Null(Assert.Single(installer.CompleteStartupApplications([installed.Package.Id])).Error);
+                Assert.True(installer.GetStatus(entry)!.Installed);
+
+                LauncherWindow window = new();
+                try
+                {
+                    Set(window, "launcherMods", mods);
+                    Set(window, "launcherModLibrary", library);
+                    Get<TabControl>(window, "launcherModTabs").SelectedIndex = 0;
+                    Render(window);
+                    StackPanel details = Get<StackPanel>(window, "launcherModDetails");
+                    Assert.Contains(details.GetLogicalDescendants().OfType<TextBlock>(), text => text.Text?.Contains("compatibility adapter", StringComparison.OrdinalIgnoreCase) == true);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+            finally
+            {
                 Directory.Delete(root, true);
             }
             return true;
@@ -255,23 +532,8 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
             {
                 string archive = Path.Combine(wrapper, "Local.iroj");
                 RemoteModEntry entry = new("external", Guid.NewGuid(), "Local archive", "1");
-                using (BinaryWriter writer = new(File.Create(archive)))
-                {
-                    byte[] name = Encoding.Unicode.GetBytes("mod.xml");
-                    byte[] manifest = Encoding.UTF8.GetBytes($"<ModInfo><ID>{entry.Id}</ID><Name>{entry.Name}</Name><Version>1</Version></ModInfo>");
-                    writer.Write(0x534f5249);
-                    writer.Write(0x10002);
-                    writer.Write(0);
-                    writer.Write(16);
-                    writer.Write(1);
-                    writer.Write((ushort)(20 + name.Length));
-                    writer.Write((ushort)name.Length);
-                    writer.Write(name);
-                    writer.Write(0);
-                    writer.Write(40L + name.Length);
-                    writer.Write(manifest.Length);
-                    writer.Write(manifest);
-                }
+                byte[] manifest = Encoding.UTF8.GetBytes($"<ModInfo><ID>{entry.Id}</ID><Name>{entry.Name}</Name><Version>1</Version></ModInfo>");
+                IrosArchiveFixture.WriteArchive(archive, 0x10002, ("mod.xml", 0, manifest));
                 string metadata = Path.Combine(wrapper, "download.json");
                 File.WriteAllText(metadata, "{}");
                 string settings = archive + ".ini";
@@ -323,6 +585,31 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
     }
 
     [Fact]
+    public async Task PreviewProfileUsesTheCurrentFf7InstallationAndLanguageWithoutReplacingFf8()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            LauncherWindow window = new();
+            try
+            {
+                Set(window, "selectedFf7GameDirectory", "first");
+                Set(window, "effectiveFf7ResourceLanguage", "en");
+                ModPreviewResourcesProfile first = window.CreateLauncherPreviewProfile("main");
+                Set(window, "selectedFf7GameDirectory", "second");
+                Set(window, "effectiveFf7ResourceLanguage", "fr");
+                ModPreviewResourcesProfile next = window.CreateLauncherPreviewProfile("main");
+                Assert.Equal(("main", "first", "en"), (first.GameDirectory, first.Ff7GameDirectory, first.Ff7ResourceLanguage));
+                Assert.Equal(("main", "second", "fr"), (next.GameDirectory, next.Ff7GameDirectory, next.Ff7ResourceLanguage));
+            }
+            finally
+            {
+                window.Close();
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task InstalledDemasterPackageGetsThePreviewAction()
     {
         await fixture.Session.Dispatch(async () =>
@@ -348,6 +635,83 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                     var method = typeof(LauncherWindow).GetMethod("CreateLauncherModPreview", BindingFlags.Instance | BindingFlags.NonPublic)!;
                     Button button = Assert.IsType<Button>(method.Invoke(window, [installed, null]));
                     Assert.Equal("Preview changes", button.Content);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Ff9CatalogAndDownloadsShowInspectionProgressIndependentlyOfTransfer(int tab)
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), "launcher-inspection-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                const string profile = "FFIX/US/test";
+                RemoteModEntry entry = new(Ff9ModCatalog.SourceId, Guid.NewGuid(), "Fixture", "1") { Links = ["https://example.invalid/mod.zip"] };
+                using ModRuntime mods = new(root, watch: false, edition: ModLibraryProfile.Ff9Edition, language: "US");
+                ModPackageInstaller installer = new(Path.Combine(root, "state"), Path.Combine(root, "Mods"), profile, junctionSupported: false);
+                using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, profile, false);
+                await library.StopAsync();
+                LauncherWindow window = new();
+                try
+                {
+                    Get<ComboBox>(window, "selectedGame").SelectedIndex = (int)LauncherGame.Ff9;
+                    Set(window, "launcherMods", mods);
+                    Set(window, "launcherModLibrary", library);
+                    Get<TabControl>(window, "launcherModTabs").SelectedIndex = tab;
+                    StackPanel details = Get<StackPanel>(window, "launcherModDetails");
+                    ModLibraryJob inspecting = new(Guid.NewGuid(), entry, "Inspecting package", 100, 100, 0, null, null, false, false, true, false, false);
+                    Show(inspecting with { Phase = "Downloading", CanPause = true, ReceivedBytes = 75 }, "Downloading | 75%");
+                    AssertProgress(75);
+                    Show(inspecting with { Phase = "Checking download" }, "Checking download");
+                    Show(inspecting, "Inspecting package");
+                    AssertProgress(null);
+                    Button cancel = Assert.Single(details.GetLogicalDescendants().OfType<Button>(), button => Equals(button.Content, "Cancel"));
+                    Show(inspecting with { InspectionProgress = new(ModPackageInspectionStage.Extracting, 1, null) }, "Extracting package");
+                    AssertProgress(null);
+                    Show(inspecting with { InspectionProgress = new(ModPackageInspectionStage.Extracting, 2, 8) }, "Extracting package | 25%");
+                    AssertProgress(25);
+                    Show(inspecting with { InspectionProgress = new(ModPackageInspectionStage.Validating, 8, 8) }, "Inspecting package");
+                    AssertProgress(null);
+                    Show(inspecting with { InspectionProgress = new(ModPackageInspectionStage.Hashing, 3, 8) }, "Calculating checksum | 37%");
+                    AssertProgress(37.5);
+                    Assert.Same(cancel, Assert.Single(details.GetLogicalDescendants().OfType<Button>(), button => Equals(button.Content, "Cancel")));
+                    Assert.True(cancel.IsEnabled);
+                    Show(inspecting with { Phase = "Ready to install", CanInstall = true }, "Ready to install");
+                    Assert.Empty(details.GetLogicalDescendants().OfType<ProgressBar>());
+                    Assert.Contains(details.GetLogicalDescendants().OfType<Button>(), button => Equals(button.Content, "Install"));
+
+                    void Show(ModLibraryJob job, string expected)
+                    {
+                        ModLibrarySnapshot snapshot = new(library.View.Revision + 1, new([entry], null, false, false, null), [job], profile, false);
+                        typeof(ModLibraryService).GetField("view", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(library, snapshot);
+                        Render(window);
+                        ListBoxItem row = Assert.IsType<ListBoxItem>(Get<ListBox>(window, "launcherModRows").SelectedItem);
+                        Assert.Contains(Assert.IsType<StackPanel>(row.Content).Children.OfType<TextBlock>(), block => block.Text == expected);
+                        Assert.Contains(details.GetLogicalDescendants().OfType<TextBlock>(), block => block.Text == expected);
+                        Assert.Contains(expected, Get<string>(window, "launcherModDetailText").Split("\n\n"));
+                    }
+
+                    void AssertProgress(double? value)
+                    {
+                        ProgressBar bar = Assert.Single(details.GetLogicalDescendants().OfType<ProgressBar>());
+                        Assert.Equal(!value.HasValue, bar.IsIndeterminate);
+                        Assert.Equal(value ?? 0, bar.Value);
+                    }
                 }
                 finally
                 {
@@ -507,6 +871,81 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                 finally
                 {
                     host.Close();
+                    window.Close();
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task GameSelectionChangesInstalledCatalogAndDownloadsWithoutChangingTheSharedLibrary()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), "launcher-mod-games-" + Guid.NewGuid().ToString("N"));
+            string modsRoot = Path.Combine(root, "Mods");
+            try
+            {
+                Guid id = Guid.NewGuid();
+                foreach ((string folder, string name) in new[] { ("SeventhHeaven", "Seven"), ("Junction", "Eight") })
+                {
+                    string path = Directory.CreateDirectory(Path.Combine(modsRoot, folder, name)).FullName;
+                    File.WriteAllText(Path.Combine(path, "mod.xml"), $"<ModInfo><Name>{name}</Name><ID>{id}</ID><Version>1</Version></ModInfo>");
+                }
+                using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot);
+                mods.PreparePending(force: true);
+                mods.CommitPending();
+                Assert.Equal(2, mods.InstalledPackages.Count);
+                ModPackageInstaller installer = new(Path.Combine(root, "state"), modsRoot, "Classic/en/test");
+                using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", true);
+                await library.StopAsync();
+                RemoteModEntry ff8 = new(RemoteModCatalogAdapter.SourceId, id, "Eight", "1") { Category = "Fields" };
+                RemoteModEntry ff7 = new(SeventhHeavenCatalog.SourceId, id, "Seven", "1") { Category = "Models" };
+                ModLibraryJob eight = new(Guid.NewGuid(), ff8, "Downloading", 0, null, 0, null, null, false, false, false, false, false);
+                ModLibraryJob seven = eight with { Id = Guid.NewGuid(), Entry = ff7 };
+                ModLibrarySnapshot snapshot = new(1, new([ff7, ff8], null, false, false, null), [seven, eight], "Classic/en/test", true, null);
+                typeof(ModLibraryService).GetField("view", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(library, snapshot);
+                LauncherWindow window = new();
+                try
+                {
+                    Set(window, "launcherMods", mods);
+                    Set(window, "launcherModLibrary", library);
+                    ComboBox game = Get<ComboBox>(window, "selectedGame");
+                    TabControl tabs = Get<TabControl>(window, "launcherModTabs");
+                    ListBox rows = Get<ListBox>(window, "launcherModRows");
+                    TextBox search = Get<TextBox>(window, "launcherModSearch");
+                    Render(window);
+                    Check("installed:Junction/Eight");
+                    tabs.SelectedIndex = 1;
+                    Check(ff8.SourceId + ":" + id);
+                    search.Text = "Eight";
+                    Render(window);
+                    game.SelectedIndex = 1;
+                    Assert.Empty(search.Text!);
+                    Check(ff7.SourceId + ":" + id);
+                    tabs.SelectedIndex = 0;
+                    Check("installed:SeventhHeaven/Seven");
+                    tabs.SelectedIndex = 2;
+                    Check("job:" + seven.Id);
+                    game.SelectedIndex = 0;
+                    Check("job:" + eight.Id);
+                    tabs.SelectedIndex = 1;
+                    Check(ff8.SourceId + ":" + id);
+                    Assert.Same(snapshot, library.View);
+
+                    void Check(string key)
+                    {
+                        Assert.Equal(key, Assert.Single(rows.Items.Cast<ListBoxItem>()).Tag);
+                        Assert.Equal(key, Assert.IsType<ListBoxItem>(rows.SelectedItem).Tag);
+                    }
+                }
+                finally
+                {
                     window.Close();
                 }
             }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
@@ -18,7 +19,7 @@ public readonly record struct Ff7BattleDamagePopup(Ff7BattleHit Hit, int Sequenc
 
 public sealed partial class Ff7BattleSession
 {
-    private const int MaximumContactsPerTarget = 13;
+    private const int MaximumContactsPerTarget = 18;
     private const int MaximumContactBatch = MaximumContactsPerTarget * 10;
     private List<Ff7BattleHit>? capturedDamageContacts;
 
@@ -62,6 +63,31 @@ public sealed partial class Ff7BattleSession
         return contacts is { Count: > 1 } ? [.. contacts] : null;
     }
 
+    private static ImmutableArray<byte> OrderedReactionTargets(Ff7BattleActionState action)
+    {
+        if (action.PendingDamagePopups is { } contacts)
+        {
+            ImmutableArray<byte>.Builder rows = ImmutableArray.CreateBuilder<byte>(contacts.Length);
+            foreach (Ff7BattleHit hit in contacts)
+            {
+                rows.Add(checked((byte)hit.Target));
+            }
+            return rows.MoveToImmutable();
+        }
+        return action.PendingDisplayHit is { } last ? [checked((byte)last.Target)] : [];
+    }
+
+    private Ff7BattleActionState ScheduleIndexedReactions(Ff7BattleActionState action, ReadOnlySpan<byte> operands)
+    {
+        ImmutableArray<byte> targets = OrderedReactionTargets(action);
+        if (targets.IsEmpty)
+        {
+            return action;
+        }
+        state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleIndexedReactions(EnsurePrimaryEffects(), targets, operands[0], operands[1]) };
+        return action with { PrimaryCallbacksRunning = true };
+    }
+
     private void PublishGuestDamagePopups()
     {
         List<Ff7BattleHit>? contacts = capturedDamageContacts;
@@ -82,9 +108,9 @@ public sealed partial class Ff7BattleSession
         PublishDamagePopups(targets.Values, targetMask);
     }
 
-    private Ff7BattleActionState ReleaseDamagePopups(Ff7BattleActionState action, int? target = null)
+    private Ff7BattleActionState ReleaseDamagePopups(Ff7BattleActionState action, int? target = null, ushort? attackId = null)
     {
-        if (action.PendingDamagePopups is not { } pending || target is int slot && !pending.Any(hit => hit.Target == slot))
+        if (action.PendingDamagePopups is not { } pending)
         {
             return action;
         }
@@ -94,13 +120,20 @@ public sealed partial class Ff7BattleSession
         order.Clear();
         foreach (Ff7BattleHit hit in pending)
         {
-            counts[hit.Target]++;
+            if (attackId is null || attackId == hit.AttackId)
+            {
+                counts[hit.Target]++;
+            }
+        }
+        if (target is int slot && counts[slot] == 0)
+        {
+            return action;
         }
         ImmutableArray<Ff7BattleHit>.Builder remaining = ImmutableArray.CreateBuilder<Ff7BattleHit>();
         ImmutableArray<Ff7BattleDamagePopup>.Builder released = ImmutableArray.CreateBuilder<Ff7BattleDamagePopup>();
         foreach (Ff7BattleHit hit in pending)
         {
-            if (target is null || target == hit.Target)
+            if ((target is null || target == hit.Target) && (attackId is null || attackId == hit.AttackId))
             {
                 released.Add(new(hit with { Tick = Tick }, order[hit.Target]++, counts[hit.Target] > 1));
             }
@@ -119,8 +152,35 @@ public sealed partial class Ff7BattleSession
         state = state with { ReleasedDamagePopups = [.. earlier.Where(popup => (popup.Staggered || (replaceUnstaggeredTargets & (1 << popup.Hit.Target)) == 0) && (!popup.HasExpired(Tick) || Tick - popup.Hit.Tick < LogicUpdatesPerSecond)).Concat(released).TakeLast(MaximumContactBatch * 2)] };
     }
 
-    private static void ValidateDamagePopupSnapshot(Ff7BattleSnapshot snapshot)
+    private void ValidateDamagePopupSnapshot(Ff7BattleSnapshot snapshot)
     {
+        if (snapshot.Action is { RemainingStrikes: { } strikes } sequence)
+        {
+            bool validSeries = (Ff7BattleCommand)sequence.Command.CommandId switch
+            {
+                Ff7BattleCommand.DoubleCut => sequence.Animation == 0x16 && strikes is { IsDefault: false, Length: 1 },
+                Ff7BattleCommand.FourCut => sequence.Animation is >= 0x18 and < 0x1B && !strikes.IsDefaultOrEmpty && strikes.Length <= 0x1B - sequence.Animation,
+                Ff7BattleCommand.Limit when IsTifaStrike(sequence.Command) => !strikes.IsDefaultOrEmpty && strikes.Length <= 6,
+                _ => false
+            };
+            if (!sequence.Applied || !validSeries || strikes.Any(hit => !ValidHit(hit) || hit.Source != sequence.Command.ActorSlot))
+            {
+                throw new InvalidDataException("FFVII battle snapshot contains invalid follow-up strikes.");
+            }
+            if (IsTifaStrike(sequence.Command))
+            {
+                IReadOnlyList<byte> learned = Ff7NativeBattleLimits.ReadTifaTechniques(characters[sequence.Command.ActorSlot]!, kernel);
+                int previous = sequence.Command.Argument;
+                foreach (Ff7BattleHit strike in strikes)
+                {
+                    if (strike.AttackId <= previous || strike.AttackId > 0x9B || !learned.Contains((byte)strike.AttackId))
+                    {
+                        throw new InvalidDataException("Invalid follow-up technique in Tifa's Limit.");
+                    }
+                    previous = strike.AttackId;
+                }
+            }
+        }
         if (snapshot.Action is { PendingDamagePopups: { } pending } action && (pending.IsDefaultOrEmpty || pending.Length > MaximumContactBatch || pending.Any(hit => !ValidHit(hit) || hit.Source != action.Command.ActorSlot) || pending.GroupBy(hit => hit.Target).Any(group => group.Count() > MaximumContactsPerTarget)) ||
             snapshot.ReleasedDamagePopups is { } released && (released.IsDefaultOrEmpty || released.Length > MaximumContactBatch * 2 || released.Any(popup => !ValidHit(popup.Hit) || popup.Sequence is < 0 or >= MaximumContactsPerTarget || !popup.Staggered && popup.Sequence != 0)))
         {

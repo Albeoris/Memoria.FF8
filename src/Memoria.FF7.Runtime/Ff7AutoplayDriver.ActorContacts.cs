@@ -154,21 +154,6 @@ public sealed partial class Ff7AutoplayDriver
             navigationActionProgress = true;
             return proved;
         }
-        string? previousContext = navigationTalkContactContext;
-        Func<Ff7Actor, bool>? previousGoal = navigationTalkContactGoal;
-        bool previousRequiresSearch = navigationTalkContactRequiresSearch;
-        navigationTalkContactContext = context;
-        navigationTalkContactGoal = actor => ReadActorPushInput(actor, target, run) is not null;
-        navigationTalkContactRequiresSearch = noWitness || player.Triangle == selected.Triangle;
-        try
-        {
-            return Approach(selected.Point, selected.Triangle, run);
-        }
-        finally
-        {
-            navigationTalkContactContext = previousContext;
-            navigationTalkContactGoal = previousGoal;
-            navigationTalkContactRequiresSearch = previousRequiresSearch;
-        }
+        return ApproachContact(selected.Point, selected.Triangle, run, context, actor => ReadActorPushInput(actor, target, run) is not null, noWitness || player.Triangle == selected.Triangle);
     }
 }

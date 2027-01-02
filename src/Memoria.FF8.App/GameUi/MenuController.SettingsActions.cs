@@ -123,10 +123,15 @@ public sealed partial class MenuController
         _view = null;
     }
 
-    private static bool TryGetSettingsModel(string id, out SettingsModelKind model)
+    private bool TryGetSettingsModel(string id, out SettingsModelKind model)
     {
-        model = id == "Anti-aliasing" ? SettingsModelKind.BattleSquall : SettingsModelKind.FieldSquall;
-        return id is "Anti-aliasing" or "Native field shadows";
+        if (id == "Anti-aliasing")
+        {
+            model = Ff7Settings ? SettingsModelKind.BattleCloud : SettingsModelKind.BattleSquall;
+            return true;
+        }
+        model = SettingsModelKind.FieldSquall;
+        return !Ff7Settings && id == "Native field shadows";
     }
 
     private bool SettingsModelAvailable(SettingsModelKind model) => DrawSettingsModel is not null && IsSettingsModelAvailable?.Invoke(model) != false;

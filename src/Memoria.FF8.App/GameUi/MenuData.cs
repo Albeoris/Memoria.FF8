@@ -19,6 +19,7 @@ public sealed class MenuData
 {
     public string SessionId { get; set; } = "";
     internal NativeMenuRules MenuRules { get; init; } = NativeMenuRules.Original;
+    internal List<MenuItem> BattleItemRows { get; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public MenuJunctionPlanner? JunctionPlanner { get; set; }
     internal Func<int, bool, string?>? ReadClassicJunctionText { get; init; }
@@ -69,6 +70,39 @@ public sealed class MenuData
 
 public sealed class MenuCharacter
 {
+    internal bool IsVisitor { get; private set; }
+
+    internal void DisplayVisitor(string name, int level, FieldRecoveryVitals vitals, long experience, int mp, int maximumMp, LiveMenuCatalog? catalog)
+    {
+        IsVisitor = true;
+        Name = name;
+        Level = level;
+        CurrentHp = vitals.Hp;
+        MaximumHp = vitals.Maximum;
+        HpDisplay = vitals.Hp.ToString(CultureInfo.InvariantCulture);
+        Experience = experience;
+        NextLevelExperience = null;
+        Stats["HP"] = vitals.Maximum;
+        Stats["MP"] = mp;
+        Stats["Max MP"] = maximumMp;
+        SavedStatuses = vitals.Status;
+        Conditions.Clear();
+        foreach (NativeStatusId status in Enum.GetValues<NativeStatusId>())
+        {
+            if ((int)status <= (int)NativeStatusId.Zombie && (vitals.Status & (1 << (int)status)) != 0)
+            {
+                string label = status == NativeStatusId.Ko ? "KO" : status.ToString();
+                Conditions.Add(catalog?.SystemText("battle.status." + label.ToLowerInvariant(), label) ?? label);
+            }
+        }
+    }
+
+    internal int? Ff7PartySlot { get; init; }
+    internal bool Ff7BackRow { get; init; }
+    internal byte? Ff7LevelProgress { get; set; }
+    internal byte? Ff7LimitLevel { get; set; }
+    internal byte? Ff7LimitGauge { get; set; }
+    public int? JunctionRank { get; init; }
     public UiImageSource? Portrait { get; set; }
     public bool NativeFieldItemTargetAllowed { get; set; }
     public string AttackMode { get; set; } = "PhysicalOnly";
@@ -82,17 +116,6 @@ public sealed class MenuCharacter
     public bool InclusiveLowHitPointThreshold { get; set; }
     public bool HasCriticalHitPoints => CurrentHp is > 0 && MaximumHp is > 0 && (InclusiveLowHitPointThreshold ? CurrentHp <= MaximumHp >> 2 : CurrentHp < MaximumHp >> 2);
     public int? MaximumHp { get; set; }
-    internal string? MagicPointsReadout
-    {
-        get
-        {
-            if (!Stats.TryGetValue("MP", out int current))
-            {
-                return null;
-            }
-            return Stats.TryGetValue("Max MP", out int maximum) ? $"MP {current}/{maximum}" : $"MP {current.ToString(CultureInfo.CurrentCulture)}";
-        }
-    }
     public long? Experience { get; set; }
     public int? NextLevelExperience { get; set; }
     public string Weapon { get; set; } = "Unavailable";
@@ -158,6 +181,10 @@ public sealed class MenuGuardianForce
     public string Id { get; set; } = "";
     public int? NativeId { get; set; }
     public string Name { get; set; } = "";
+    public int? Portrait { get; init; }
+    public int? PortraitId => Portrait ?? NativeId;
+    public ImmutableHashSet<string>? EligibleCharacters { get; init; }
+    public bool CanJunction(string? character) => EligibleCharacters is null || character is not null && EligibleCharacters.Contains(character);
     public MenuGuardianForceOwner? Owner { get; set; }
     public int? Level { get; set; }
     public int? CurrentHp { get; set; }
@@ -184,6 +211,8 @@ public sealed record MenuAbilityChoice(string Id, string Name, bool Learned = fa
 
 public sealed class MenuItem
 {
+    public int? EquippedQuantity { get; init; }
+    internal bool SupportsVisitorRecovery { get; init; }
     public UiColor? TextColor { get; init; }
     public int MaximumQuantity { get; set; } = 100;
     public bool CanSell { get; set; } = true;
@@ -194,6 +223,7 @@ public sealed class MenuItem
     public bool NativeFieldUseSupported { get; set; }
     public bool NativeFieldBattleUse { get; set; }
     public bool NativeFieldNameConfirmation { get; set; }
+    public bool NativeFieldRenamesGuardian { get; init; }
     public int? NativeFieldNameSubject { get; set; }
     public bool NativeFieldTargetsGuardianForce { get; set; }
     public bool NativeFieldQuistisOnly { get; set; }

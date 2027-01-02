@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using System.Collections.Immutable;
+using Memoria.Battle;
 
 namespace Memoria.FF8.Runtime;
 
@@ -47,6 +49,9 @@ public sealed record BattleEncounterTerminalResult(string Encounter, string Gene
 public sealed record BattlePartyResult([property: JsonRequired] byte Row, [property: JsonRequired] byte CharacterId, [property: JsonRequired] ushort HitPointsBefore, [property: JsonRequired] ushort HitPointsAfter, [property: JsonRequired] ushort StatusBefore, [property: JsonRequired] ushort StatusAfter, [property: JsonRequired] BattleMagicChange[] MagicChanges)
 {
     public NativeMagicStock[]? MagicInventoryAfter { get; init; }
+    [JsonIgnore]
+    public CombatGauge? GaugeAfter { get; init; }
+    public int? MagicPointsAfter { get; init; }
 }
 
 /// <summary>Observed persistent effects of a completed live encounter. Reward amounts are recomputed from current installed rules.</summary>
@@ -54,6 +59,7 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
 {
     public GameplayTuning Tuning { get; init; } = new();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<int, int> TechniqueDebits { get; init; } = ImmutableDictionary<int, int>.Empty;
     public GuardianForceGrowthRule? GuardianForceGrowth { get; init; }
     public bool SuppressCharacterExperience { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -94,6 +100,24 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
     public System.Collections.Immutable.ImmutableSortedDictionary<int, BattleEnemyRosterSource>? AddedEnemySources { get; init; }
     public System.Collections.Immutable.ImmutableArray<BattlePartyOccupancyChange> PartyOccupancyChanges { get; init; } = [];
 
+    [JsonIgnore]
+    public IReadOnlySet<byte> DepartedPartyRows
+    {
+        get
+        {
+            HashSet<byte> departed = [];
+            foreach (BattlePartyOccupancyChange change in PartyOccupancyChanges)
+            {
+                departed.Add(change.OutgoingRow);
+                if (change.IncomingRow is byte incoming)
+                {
+                    departed.Remove(incoming);
+                }
+            }
+            return departed;
+        }
+    }
+
     public void Validate()
     {
         if (Encounter is null)
@@ -101,6 +125,10 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
             throw new InvalidDataException("Battle outcome requires its observed encounter occurrence.");
         }
         Encounter.Validate();
+        if (TechniqueDebits is null || TechniqueDebits.Any(pair => pair.Key < 0 || pair.Value <= 0))
+        {
+            throw new InvalidDataException("A technique debit requires a valid inventory entry and a positive quantity.");
+        }
         if (EnemyVariants is { } variants)
         {
             if (variants.Selections is null || variants.Selections.Keys.Any(model => model is < 0 or > 239) || variants.Random is null)
@@ -174,11 +202,11 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
         {
             throw new InvalidDataException("Battle result requires its explicitly migrated ordered native reward bank when scripted item rewards occurred.");
         }
-        if (GuardianForceCompatibilityChanges is null || GuardianForceCompatibilityChanges.Any(change => change is null || Party is null || !Party.Any(member => member.Row == change.Row) || change.Before is not { Length: 16 } || change.After is not { Length: 16 } || change.Before.SequenceEqual(change.After)) || GuardianForceCompatibilityChanges.Select(change => change.Row).Distinct().Count() != GuardianForceCompatibilityChanges.Length)
+        if (GuardianForceCompatibilityChanges is null || GuardianForceCompatibilityChanges.Any(change => change is null || Party is null || !Party.Any(member => member.Row == change.Row) || change.Before is not { Length: >= 16 and <= NativeCharacterVitals.MaximumGuardianForceCount } || change.After is null || change.After.Length != change.Before.Length || change.Before.SequenceEqual(change.After)) || GuardianForceCompatibilityChanges.Select(change => change.Row).Distinct().Count() != GuardianForceCompatibilityChanges.Length)
         {
             throw new InvalidDataException("Battle GF compatibility changes require unique party rows and sixteen before/after WORDs.");
         }
-        if (GuardianForceChanges is null || GuardianForceChanges.Any(change => change is null || change.Id is < 0 or >= 16 || change.HitPointsBefore == change.HitPointsAfter) || GuardianForceChanges.Select(change => change.Id).Distinct().Count() != GuardianForceChanges.Length)
+        if (GuardianForceChanges is null || GuardianForceChanges.Any(change => change is null || change.Id is < 0 or >= NativeCharacterVitals.MaximumGuardianForceCount || change.HitPointsBefore == change.HitPointsAfter) || GuardianForceChanges.Select(change => change.Id).Distinct().Count() != GuardianForceChanges.Length)
         {
             throw new InvalidDataException("Battle GF HP changes require unique before/after owners.");
         }
@@ -199,20 +227,12 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
         {
             throw new InvalidDataException("Battle script item rewards require their observed native combat owner.");
         }
-        if (Outcome is not (BattleOutcome.Victory or BattleOutcome.Defeat or BattleOutcome.ScriptedExit or BattleOutcome.Escaped) || Party is null || Party.Length < 1 || Party.Length > NativeCharacterVitals.ExtendedRecordCount || Party.Any(member => member is null || member.Row >= NativeCharacterVitals.ExtendedRecordCount || member.CharacterId > 10 || member.MagicChanges is null || member.MagicChanges.Length > 64 || member.MagicChanges.Any(change => change is null || change.SpellId is 0 or >= 64 || change.CountBefore > 100 || change.Change == 0 || change.CountBefore + change.Change is < 0 or > 100) || member.MagicChanges.Select(change => change.SpellId).Distinct().Count() != member.MagicChanges.Length) || Party.Select(member => member.Row).Distinct().Count() != Party.Length || ItemConsumptions is null || ItemConsumptions.Any(item => item is null || item.ItemId == 0 || item.CountBefore is 0 or > 100 || item.Consumed == 0 || item.Consumed > item.CountBefore) || ItemConsumptions.Select(item => item.ItemId).Distinct().Count() != ItemConsumptions.Length || DefeatedEnemySlots is null || DefeatedEnemySlots.Any(slot => (uint)slot >= EnemySlotCount) || DefeatedEnemySlots.Distinct().Count() != DefeatedEnemySlots.Length || RewardEligibleGuardianForceIds is null || RewardEligibleGuardianForceIds.Any(id => id is < 0 or >= 16) || RewardEligibleGuardianForceIds.Distinct().Count() != RewardEligibleGuardianForceIds.Length || Outcome is not (BattleOutcome.Victory or BattleOutcome.Escaped) && RewardEligibleGuardianForceIds.Length != 0 || DebugVictory && (Outcome != BattleOutcome.Victory || RewardEligibleGuardianForceIds.Length != 0))
+        if (Outcome is not (BattleOutcome.Victory or BattleOutcome.Defeat or BattleOutcome.ScriptedExit or BattleOutcome.Escaped) || Party is null || Party.Length < 1 || Party.Length > NativeCharacterVitals.ExtendedRecordCount || Party.Any(member => member is null || member.Row >= NativeCharacterVitals.ExtendedRecordCount || member.CharacterId > 10 || member.MagicChanges is null || member.MagicChanges.Length > 64 || member.MagicChanges.Any(change => change is null || change.SpellId is 0 or >= 64 || change.CountBefore > 100 || change.Change == 0 || change.CountBefore + change.Change is < 0 or > 100) || member.MagicChanges.Select(change => change.SpellId).Distinct().Count() != member.MagicChanges.Length) || Party.Select(member => member.Row).Distinct().Count() != Party.Length || ItemConsumptions is null || ItemConsumptions.Any(item => item is null || item.ItemId == 0 || item.CountBefore is 0 or > 100 || item.Consumed == 0 || item.Consumed > item.CountBefore) || ItemConsumptions.Select(item => item.ItemId).Distinct().Count() != ItemConsumptions.Length || DefeatedEnemySlots is null || DefeatedEnemySlots.Any(slot => (uint)slot >= EnemySlotCount) || DefeatedEnemySlots.Distinct().Count() != DefeatedEnemySlots.Length || RewardEligibleGuardianForceIds is null || RewardEligibleGuardianForceIds.Any(id => id is < 0 or >= NativeCharacterVitals.MaximumGuardianForceCount) || RewardEligibleGuardianForceIds.Distinct().Count() != RewardEligibleGuardianForceIds.Length || Outcome is not (BattleOutcome.Victory or BattleOutcome.Escaped) && RewardEligibleGuardianForceIds.Length != 0 || DebugVictory && (Outcome != BattleOutcome.Victory || RewardEligibleGuardianForceIds.Length != 0))
         {
             throw new InvalidDataException("Invalid factual battle outcome or persistent effect operands.");
         }
         EncounterTerminal?.Validate(this);
-        HashSet<byte> departed = [];
-        foreach (BattlePartyOccupancyChange change in PartyOccupancyChanges)
-        {
-            departed.Add(change.OutgoingRow);
-            if (change.IncomingRow is byte incoming)
-            {
-                departed.Remove(incoming);
-            }
-        }
+        IReadOnlySet<byte> departed = DepartedPartyRows;
         bool partyCanAct = Party.Any(member => !departed.Contains(member.Row) && (member.StatusAfter & 5) == 0);
         if (Outcome == BattleOutcome.Victory && EncounterTerminal is null && !partyCanAct || Outcome == BattleOutcome.Defeat && partyCanAct)
         {

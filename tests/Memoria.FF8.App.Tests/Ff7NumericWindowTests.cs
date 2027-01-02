@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
@@ -51,7 +52,37 @@ public sealed class Ff7NumericWindowTests
     }
 
     [Fact]
-    public void OriginalFieldAtlasUsesMaskedOpaqueRgbAndNativeWrappedNegativeColumns()
+    [Trait("Category", "GameplayRegression")]
+    public void NumberAtlasUsesTheQuadPaletteAndOnlyReplacesTheReferenceAlphaMarker()
+    {
+        byte[] header = new byte[0xEC];
+        header[8] = 1;
+        header[0x4C] = 1;
+        header[0x50] = 8;
+        header[0xC4] = 0x7F;
+        byte[] indices = new byte[256 * 256];
+        indices[1] = 1;
+        indices[2] = 2;
+        indices[3] = 3;
+        indices[4] = 4;
+        uint[] first = [0xFFFFFFFF, 0xFFABCDEF, 0, 0, 0];
+        uint[] numbers = [0xFFFFFFFF, 0x11123456, 0xFD234567, 0xFE345678, 0x00FFFFFF];
+        var palettes = Enumerable.Repeat<IReadOnlyList<uint>>(first, 12).Append(numbers).ToArray();
+        PcTexture texture = new(256, 256, 1, palettes, indices, header);
+
+        Color[] colors = Ff7NumberWindowPresentation.AtlasColors(texture);
+        Assert.Equal(Color.Transparent, colors[0]);
+        Assert.Equal(new Color(0x12, 0x34, 0x56, 0x11), colors[1]);
+        Assert.Equal(new Color(0x23, 0x45, 0x67, 0xFD), colors[2]);
+        Assert.Equal(new Color(0x34, 0x56, 0x78, 0x7F), colors[3]);
+        Assert.Equal(Color.Transparent, colors[4]);
+
+        Color[] single = Ff7NumberWindowPresentation.AtlasColors(texture with { Palettes = [first] });
+        Assert.Equal(new Color(0xAB, 0xCD, 0xEF, 0xFF), single[1]);
+    }
+
+    [Fact]
+    public void OriginalFieldAtlasUsesQuadPaletteTwelveAndNativeWrappedNegativeColumns()
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original FFVII resources for the native numeric-window atlas.");
@@ -61,7 +92,9 @@ public sealed class Ff7NumericWindowTests
         Assert.Equal(256, atlas.Height);
         Assert.Equal(0U, atlas.RenderInfo.PaletteIndex);
         byte[] original = atlas.Pixels.ToArray();
-        var decoded = Ff7FieldRenderer.DecodeTexture(atlas, useColorKey: true);
+        Assert.True(atlas.Palettes.Count > 12);
+        Assert.Equal(255U, atlas.RenderInfo.ReferenceAlpha);
+        var decoded = Ff7FieldRenderer.DecodeTexture(atlas, useColorKey: true, paletteOverride: 12);
         Color[] colors = Ff7NumberWindowPresentation.AtlasColors(atlas);
         int transparent = Array.FindIndex(decoded.Pixels, pixel => pixel.A == 0);
         int marked = Array.FindIndex(decoded.Pixels, pixel => pixel.A == 254);
@@ -69,6 +102,7 @@ public sealed class Ff7NumericWindowTests
         Assert.Equal(Color.Transparent, colors[transparent]);
         Assert.Equal(new Color(decoded.Pixels[marked].R, decoded.Pixels[marked].G, decoded.Pixels[marked].B, (byte)255), colors[marked]);
         Assert.All(colors, color => Assert.True(color.A is 0 or 255));
+        Assert.Equal(decoded.Pixels.Select(pixel => pixel.A == 0 ? Color.Transparent : new Color(pixel.R, pixel.G, pixel.B, (byte)255)), colors);
         Assert.Equal(original, atlas.Pixels.ToArray());
         Ff7SpecialNumberGlyph negative = Layout(int.MinValue, 8)[0];
         Assert.Equal(-32, negative.SourceX);

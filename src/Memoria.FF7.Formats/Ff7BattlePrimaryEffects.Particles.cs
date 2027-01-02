@@ -16,10 +16,99 @@ public enum Ff7BattlePrimaryFamily
     EnergyBall,
     BeamGun,
     BigBomber,
-    LaserCannon
+    LaserCannon,
+    FlameThrower,
+    BigGuard,
+    Toad,
+    Mini,
+    Fire2,
+    Ice2,
+    Bolt2,
+    Barrier,
+    MBarrier,
+    Reflect,
+    Wall,
+    Stop,
+    Sleepel,
+    Silence,
+    Berserk,
+    DeBarrier,
+    DeSpell,
+    Esuna,
+    Resist,
+    Remedy,
+    Tranquilizer,
+    Demi,
+    WhiteWind,
+    Quake,
+    HpDrain,
+    MpDrain,
+    Needles,
+    Greens,
+    EchoScreen,
+    Bio,
+    Bio2,
+    Bio3,
+    Bio3Area,
+    Break,
+    Level5Death,
+    Demi2,
+    Demi3,
+    MagicHammer,
+    Level4Suicide,
+    Comet,
+    Tornado,
+    Napalm,
+    Fireball,
+    LightShell,
+    FlyingSickle,
+    SelfDestruct,
+    ColdBreath,
+    PoisonBreath,
+    Fascination,
+    Thunder,
+    EyeFlash,
+    RedEyeFlash,
+    BlueEyeFlash,
+    GrandSpark,
+    Pollen,
+    BoltBall,
+    Sandgun,
+    SmokeBullet,
+    Ultrasound,
+    PetrifiedFrog,
+    Harrier,
+    WaterWave,
+    StoneStare,
+    BadMouth,
+    Geyser,
+    RockToss,
+    WaterGun,
+    WLaser,
+    Aero3,
+    Waterball,
+    ColdSnap,
+    Vacuum,
+    TriangleAttack,
+    BombBlast,
+    ShieldThrow,
+    IcicleDrop,
+    Shot,
+    FallingRocks,
+    CrawlerBreath,
+    Oil,
+    Search,
+    Shower,
+    MagicExtinguish,
+    ConfuMissile,
+    Peacock,
+    Blaster,
+    AtomicRay,
+    BoostJump,
+    CidDragon
 }
 
-public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0, byte Variant = 0) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryCureController(int Target, Ff7BattleCureKind Kind, int PreviousBone = 0) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryCureParticle(Ff7BattleCureKind Kind, Ff7BattleCureParticle Particle) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryBoltController(int Target, Ff7BattleBoltStrike Strike) : Ff7BattlePrimaryCallback;
@@ -41,7 +130,7 @@ public static partial class Ff7BattlePrimaryEffects
         {
             throw new ArgumentOutOfRangeException(nameof(kind));
         }
-        int step = BitOperations.PopCount(targets) >= 5 ? 10 : 0;
+        int step = Ff7BattleCureEffect.TargetInterval(kind, BitOperations.PopCount(targets));
         return ScheduleGroup(state, new(Ff7BattlePrimaryFamily.Cure, targets, step, kind) { Owner = owner });
     }
 
@@ -70,17 +159,18 @@ public static partial class Ff7BattlePrimaryEffects
         switch (callback)
         {
             case Ff7BattlePrimaryTargetGroup group:
+                if ((group.Targets & ~0x03F7) != 0 || (uint)group.NextTarget >= 10 || (group.Targets >> group.NextTarget) == 0 || group.Step < 0 || (uint)group.Age >= Math.Max(1, group.Step))
+                {
+                    throw new InvalidDataException("FFVII primary target group has an invalid mask, cursor or dispatch interval.");
+                }
                 if (group.Age != 0)
                 {
                     return group with { Age = group.Age + 1 >= group.Step ? 0 : group.Age + 1 };
                 }
-                int next = group.NextTarget;
+                uint pending = (uint)group.Targets & (uint.MaxValue << group.NextTarget);
                 while (true)
                 {
-                    while ((group.Targets & (1 << next)) == 0)
-                    {
-                        next++;
-                    }
+                    int next = BitOperations.TrailingZeroCount(pending);
                     switch (group.Family)
                     {
                         case Ff7BattlePrimaryFamily.Cure:
@@ -106,8 +196,235 @@ public static partial class Ff7BattlePrimaryEffects
                         case Ff7BattlePrimaryFamily.BigBomber:
                             InitializeBigBomberTarget(group, next, pass, context);
                             break;
+                        case Ff7BattlePrimaryFamily.Fire2:
+                        case Ff7BattlePrimaryFamily.Ice2:
+                        case Ff7BattlePrimaryFamily.Bolt2:
+                            InitializeElementalMagicTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Sleepel:
+                        case Ff7BattlePrimaryFamily.Silence:
+                        case Ff7BattlePrimaryFamily.Berserk:
+                            InitializeStatusMagicTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Demi:
+                            InitializeDemiTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Quake:
+                            InitializeQuakeTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.HpDrain:
+                        case Ff7BattlePrimaryFamily.MpDrain:
+                            InitializeDrainTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Needles:
+                            InitializeNeedlesTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Greens:
+                            InitializeGreensTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.EchoScreen:
+                            InitializeEchoScreenTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Bio:
+                        case Ff7BattlePrimaryFamily.Bio2:
+                        case Ff7BattlePrimaryFamily.Bio3:
+                            InitializeBioTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Break:
+                            InitializeBreakTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Level5Death:
+                            InitializeLevel5Death(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Demi2:
+                        case Ff7BattlePrimaryFamily.Demi3:
+                            InitializeGreaterDemiTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.MagicHammer:
+                            InitializeMagicHammer(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Level4Suicide:
+                            InitializeLevel4Suicide(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Comet:
+                            InitializeCometTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Tornado:
+                            InitializeTornadoTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Napalm:
+                            InitializeNapalmTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Fireball:
+                            InitializeFireballTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.LightShell:
+                            InitializeLightShellTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.FlyingSickle:
+                            InitializeFlyingSickleTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.SelfDestruct:
+                            InitializeSelfDestructTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.ColdBreath:
+                            InitializeColdBreathTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.PoisonBreath:
+                            InitializePoisonBreathTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Fascination:
+                            InitializeFascinationTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Thunder:
+                            InitializeThunderTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.EyeFlash:
+                        case Ff7BattlePrimaryFamily.RedEyeFlash:
+                        case Ff7BattlePrimaryFamily.BlueEyeFlash:
+                            InitializeEyeFlashTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.GrandSpark:
+                            InitializeGrandSparkTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Pollen:
+                            InitializePollenTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BoltBall:
+                            InitializeGreaterDemiTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Sandgun:
+                            InitializeSandgunTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.SmokeBullet:
+                            InitializeSmokeBulletTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Ultrasound:
+                            InitializeUltrasoundTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.PetrifiedFrog:
+                            InitializePetrifiedFrogTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Harrier:
+                            InitializeHarrierTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.StoneStare:
+                            InitializeStoneStareTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BadMouth:
+                            InitializeBadMouthTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Geyser:
+                            InitializeGeyserTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.RockToss:
+                            InitializeRockTossTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.WaterGun:
+                            InitializeWaterGunTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.WLaser:
+                            InitializeWLaserTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Aero3:
+                            InitializeAero3Target(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Waterball:
+                            InitializeWaterballTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.ColdSnap:
+                            InitializeColdSnapTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Vacuum:
+                            InitializeVacuumTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.TriangleAttack:
+                            InitializeTriangleAttackTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BombBlast:
+                            InitializeBombBlastTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.ShieldThrow:
+                            InitializeShieldThrowTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.IcicleDrop:
+                            InitializeIcicleDropTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Shot:
+                            InitializeShotTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.FallingRocks:
+                            InitializeFallingRocksTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.CrawlerBreath:
+                            InitializeCrawlerBreathTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Oil:
+                            InitializeWaterGunTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Search:
+                            InitializeSearchTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Shower:
+                            InitializeShowerTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.MagicExtinguish:
+                            InitializeMagicExtinguishTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.ConfuMissile:
+                            InitializeConfuMissileTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Peacock:
+                            InitializePeacockTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Blaster:
+                            InitializeBlasterTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.AtomicRay:
+                            InitializeAtomicRayTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BoostJump:
+                            InitializeBoostJumpTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.CidDragon:
+                            InitializeCidDragonTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Tranquilizer:
+                            InitializeTranquilizerTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.DeBarrier:
+                        case Ff7BattlePrimaryFamily.DeSpell:
+                            InitializeDispelTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Esuna:
+                        case Ff7BattlePrimaryFamily.Resist:
+                        case Ff7BattlePrimaryFamily.Remedy:
+                            InitializeRecoveryTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Barrier:
+                        case Ff7BattlePrimaryFamily.MBarrier:
+                        case Ff7BattlePrimaryFamily.Reflect:
+                        case Ff7BattlePrimaryFamily.Wall:
+                            InitializeProtectionTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Stop:
+                            InitializeStopTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Toad:
+                        case Ff7BattlePrimaryFamily.Mini:
+                            InitializeTransformationTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BigGuard:
+                            InitializeBigGuardTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.FlameThrower:
+                            InitializeFlameThrowerTarget(group, next, pass, context);
+                            break;
                         case Ff7BattlePrimaryFamily.BeamGun:
                             InitializeBeamGunTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.WaterWave:
+                            InitializeWaveTarget(group.Source, next, group.Owner, pass, pass.Wave, water: true);
                             break;
                         case Ff7BattlePrimaryFamily.Wave:
                             InitializeWaveTarget(group.Source, next, group.Owner, pass, pass.Wave);
@@ -137,14 +454,14 @@ public static partial class Ff7BattlePrimaryEffects
                         default:
                             throw new NotSupportedException("FFVII primary target driver has an unsupported initializer.");
                     }
-                    next++;
-                    if (group.Targets < (1 << next))
+                    pending &= pending - 1;
+                    if (pending == 0)
                     {
                         return null;
                     }
                     if (group.Step != 0)
                     {
-                        return group with { NextTarget = next, Age = 1 };
+                        return group with { NextTarget = next + 1, Age = group.Step == 1 ? 0 : 1 };
                     }
                 }
             case Ff7BattlePrimaryCureController cure:
@@ -160,11 +477,16 @@ public static partial class Ff7BattlePrimaryEffects
                     byte atlasY = cure.Kind switch
                     {
                         Ff7BattleCureKind.Antidote => (byte)(0x20 + (context.NextCrt() & 1) * 0x60),
-                        Ff7BattleCureKind.PhoenixDown => 0x20,
+                        Ff7BattleCureKind.PhoenixDown or Ff7BattleCureKind.HiPotion or Ff7BattleCureKind.TurboEther => 0x20,
+                        Ff7BattleCureKind.XPotion => 0x40,
+                        Ff7BattleCureKind.Regen => 0x60,
+                        Ff7BattleCureKind.Elixir => (byte)(context.NextCrt() % 3 * 0x20),
                         _ => 0
                     };
+                    byte paletteIndex = cure.Kind == Ff7BattleCureKind.Elixir ? (byte)(context.NextCrt() % Ff7BattleCureEffect.ElixirPalettes.Length) : (byte)0;
                     int scale = (context.NextCrt() & 4095) + 4096;
-                    pass.Allocate(new Ff7BattlePrimaryCureParticle(cure.Kind, new(x, y, z, scale, AtlasY: atlasY)) { Owner = cure.Owner });
+                    Ff7BattleCureParticle particle = new(x, y, z, scale, AtlasY: atlasY) { PaletteIndex = paletteIndex };
+                    pass.Allocate(new Ff7BattlePrimaryCureParticle(cure.Kind, particle) { Owner = cure.Owner });
                 }
                 if (cure.Age == Ff7BattleCureEffect.ImpactFrame(cure.Kind))
                 {

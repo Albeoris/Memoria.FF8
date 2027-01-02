@@ -10,6 +10,38 @@ public sealed class Ff7NativeCachedSoundTests
     private const string Fingerprint = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
     [Fact]
+    public void Live_and_finished_channels_need_no_temporary_voice_collections()
+    {
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff7SoundChannels channels = new();
+        channels.PlayCached(output, Pcm(100), 44100, 1, 0, 0, 371, fingerprint: Fingerprint);
+        channels.PlayCached(output, Pcm(200), 44100, 1, 0, 0, 124, fingerprint: Fingerprint);
+        channels.Play(output, Pcm(300), 44100, 1, false, 0, 0, 250, fingerprint: Fingerprint);
+        channels.Play(output, Pcm(400), 44100, 1, true, 0, 0, 296, fingerprint: Fingerprint);
+        Func<int, int> gain = static _ => 0;
+        Advance();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int tick = 0; tick < 128; tick++)
+        {
+            Advance();
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, allocated);
+        Assert.Equal(4, channels.Capture(0).Length);
+        mixer.Render(new short[4096]);
+        channels.RetireFinished(false);
+        Assert.Empty(channels.Capture(0));
+
+        void Advance()
+        {
+            channels.RefreshGains(gain);
+            channels.RetireFinished(false);
+            channels.NextHandoffSeconds();
+        }
+    }
+
+    [Fact]
     public void Distinct_cached_samples_overlap_and_replaying_the_same_id_restarts_only_that_buffer()
     {
         PcmMixer mixer = new();

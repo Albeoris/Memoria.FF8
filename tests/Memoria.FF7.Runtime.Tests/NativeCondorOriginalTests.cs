@@ -11,7 +11,8 @@ internal static class NativeCondorOriginalTests
         string path = Environment.GetEnvironmentVariable("MEMORIA_FF7_CONDOR_SAVE") ?? throw new InvalidOperationException("Select a native Condor departure fixture.");
         byte[] bytes = File.ReadAllBytes(path);
         using MemoryStream input = new(bytes, writable: false);
-        Ff7SessionSave source = CombinedSessionCodec.Read(input).Ff7!;
+        CombinedSessionSave envelope = CombinedSessionCodec.Read(input);
+        Ff7SessionSave source = envelope.Ff7!;
         Ff7Installation installation = Ff7Installation.Discover(Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR")!);
         Ff7CondorResources resources = Ff7CondorResources.Load(installation);
         foreach ((short x, short y, int expected) in new (short, short, int)[] { (288, 992, 241), (112, 662, 253), (304, 427, 184), (304, 426, 205), (304, 416, -1), (64, 992, 27) })
@@ -22,6 +23,7 @@ internal static class NativeCondorOriginalTests
                 throw new InvalidOperationException($"Native Condor terrain vector {x},{y}: expected {expected}, observed {actual}.");
             }
         }
+        NativeCondorPlayTests.Run(installation, envelope, resources);
         using Ff7Session session = Ff7Session.Restore(installation, source);
         if (!session.CanCaptureCheckpoint)
         {

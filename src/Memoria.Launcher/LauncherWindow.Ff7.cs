@@ -20,11 +20,23 @@ internal sealed partial class LauncherWindow
     private string? automaticFf7ResourceLanguage;
     private string? effectiveFf7ResourceLanguage;
     private bool updatingFf7Selection;
+    private string? SelectedFf8ForCrossover => selectedInstallationPlayable && SelectedResourceLanguage is not null ? (installations.SelectedItem as GameInstallation)?.Directory : null;
+
+    internal async Task<string?> ResolveFf8ForCrossoverAsync()
+    {
+        string? directory = SelectedFf8ForCrossover;
+        if (directory is not null && await Task.Run(() => GameInstallationSelection.ValidateForEngine(directory)) is not null)
+        {
+            selectedInstallationPlayable = false;
+            return null;
+        }
+        return directory;
+    }
 
     private Control CreateFf7Selection()
     {
         StackPanel panel = new() { Spacing = 18 };
-        panel.Children.Add(CreateGameHero("FINAL FANTASY VII", Ui.Get("Ff7.ExperimentalField"), Ui.Get("Ff7.NewWorld"), ff7: true));
+        panel.Children.Add(CreateGameHero(LauncherGame.Ff7, "FINAL FANTASY VII", Ui.Get("Ff7.ExperimentalField"), Ui.Get("Ff7.NewWorld")));
         StackPanel resources = new() { Spacing = 12 };
         resources.Children.Add(ff7Installations);
         WrapPanel actions = new();
@@ -35,12 +47,12 @@ internal sealed partial class LauncherWindow
         string languageLabel = Ui.Get("Ff7.ResourceLanguage");
         AutomationProperties.SetName(ff7ResourceLanguage, languageLabel);
         resources.Children.Add(new StackPanel { Spacing = 5, Children = { LauncherDescription(languageLabel), ff7ResourceLanguage } });
+        resources.Children.Add(ff7GameLanguage);
         resources.Children.Add(ff7Status);
         panel.Children.Add(LauncherCard(Ui.Get("Ff7.Installation"), Ui.Get("Ff7.SteamRequirements"), resources));
-        panel.Children.Add(LauncherDescription(Ui.Get("Ff7.SharedEngineRequirements")));
         panel.Children.Add(LauncherDescription(Ui.Get("Ff7.Scope")));
         panel.Children.Add(LauncherDescription(Ui.Get("Ff7.WorldSwitch")));
-        ff7Installations.SelectionChanged += (_, _) =>
+        ff7Installations.SelectionChanged += async (_, _) =>
         {
             if (updatingFf7Selection)
             {
@@ -51,9 +63,10 @@ internal sealed partial class LauncherWindow
             if (!busy)
             {
                 SaveFf7Selection();
+                await RecheckOfficialModSelectionAsync();
             }
         };
-        ff7ResourceLanguage.SelectionChanged += (_, _) =>
+        ff7ResourceLanguage.SelectionChanged += async (_, _) =>
         {
             if (updatingFf7Selection || ff7ResourceLanguage.SelectedItem is not LanguageOption)
             {
@@ -61,35 +74,24 @@ internal sealed partial class LauncherWindow
             }
             ValidateFf7Selection();
             SaveFf7Selection();
+            await RecheckOfficialModSelectionAsync();
         };
         selectFf7.Click += async (_, _) => await BrowseFf7Async();
         clearFf7.Click += (_, _) =>
         {
             ff7Installations.SelectedIndex = -1;
         };
-        startFf7.Click += async (_, _) =>
-        {
-            if (installations.SelectedItem is not GameInstallation)
-            {
-                ff7Status.Text = Ui.Get("Ff7.SelectFf8First");
-                status.Text = ff7Status.Text;
-                return;
-            }
-            await PlayAsync(ff7Debug: true);
-        };
+        startFf7.Click += async (_, _) => await PlayAsync(game: LauncherGame.Ff7);
         SetFf7GameDirectory(null);
         return panel;
     }
 
     private void PopulateFf7Installations(string? previous, IEnumerable<GameInstallation> found)
     {
-        GameInstallation[] discovered = found.ToArray();
-        IReadOnlyList<GameInstallation> choices = GameInstallationSelection.Order(previous, discovered);
         updatingFf7Selection = true;
         try
         {
-            ff7Installations.ItemsSource = choices.Select(choice => discovered.FirstOrDefault(candidate => LauncherCapabilities.PathComparer.Equals(GameInstallationSelection.Normalize(candidate.Directory), choice.Directory)) ?? choice).ToArray();
-            ff7Installations.SelectedIndex = choices.Count > 0 ? 0 : -1;
+            SetInstallationChoices(ff7Installations, InstallationChoices(previous, found));
         }
         finally
         {
@@ -175,7 +177,9 @@ internal sealed partial class LauncherWindow
         ff7ResourceLanguage.IsEnabled = !busy && automaticFf7ResourceLanguage is not null;
         selectFf7.IsEnabled = !busy;
         clearFf7.IsEnabled = !busy && selectedFf7GameDirectory is not null;
-        startFf7.IsEnabled = !busy && selectedInstallationPlayable && !ResourceLanguageDiscoveryPending && SelectedResourceLanguage is not null && effectiveFf7ResourceLanguage is not null && LauncherCapabilities.CanLaunchGame;
+        startFf7.IsEnabled = !busy && selectedFf7GameDirectory is not null && effectiveFf7ResourceLanguage is not null && LauncherCapabilities.CanLaunchGame;
+        UpdateGameLanguageControl();
+        UpdateManageModsAvailability();
     }
 
     private void SaveFf7Selection()
@@ -206,6 +210,8 @@ internal sealed partial class LauncherWindow
             Ff7PcExecutableData.LoadForPlay(installation);
             PopulateFf7Installations(installation.RootDirectory, ff7Installations.Items.Cast<GameInstallation>().ToArray());
             SaveFf7Selection();
+            QueueMaintenanceRefresh();
+            await RecheckOfficialModSelectionAsync();
         }
         catch (Exception exception)
         {

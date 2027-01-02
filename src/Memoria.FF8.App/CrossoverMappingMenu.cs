@@ -28,6 +28,7 @@ internal sealed class CrossoverMappingMenu : IDisposable
     private readonly UiImageSource[] storyImages;
     private readonly UiImageSource[] appearanceImages;
     private readonly SessionGame destinationGame;
+    private readonly bool embedded;
     private readonly NativeCharacterVital[]? combatRecords;
     private readonly bool extendedRosterEnabled;
     private readonly Ff7Installation installation;
@@ -53,7 +54,7 @@ internal sealed class CrossoverMappingMenu : IDisposable
     private bool disposed;
     private string? notice;
 
-    public CrossoverMappingMenu(GraphicsDevice device, Ff7Installation installation, string ff8Directory, IEnumerable<CharacterAppearanceMapping> mappings, KeyboardState keys, MouseState mouse, SystemTextRenderer text, MonoGameUiCanvas canvas, Func<UiTheme> theme, SessionGame destinationGame, NativeCharacterVital[]? combatRecords, bool extendedRosterEnabled, Func<float>? textScale = null, Func<string, string, string>? localize = null)
+    public CrossoverMappingMenu(GraphicsDevice device, Ff7Installation installation, string ff8Directory, IEnumerable<CharacterAppearanceMapping> mappings, KeyboardState keys, MouseState mouse, SystemTextRenderer text, MonoGameUiCanvas canvas, Func<UiTheme> theme, SessionGame destinationGame, NativeCharacterVital[]? combatRecords, bool extendedRosterEnabled, Func<float>? textScale = null, Func<string, string, string>? localize = null, bool embedded = false)
     {
         NativeMenuArtwork artwork = NativeMenuArtwork.Load(ff8Directory);
         storyPortraits = Enumerable.Range(0, StoryNames.Length).Select(id => Texture(device, installation.GetMenuPortrait(id))).ToArray();
@@ -66,6 +67,7 @@ internal sealed class CrossoverMappingMenu : IDisposable
         storyImages = storyPortraits.Select(BorrowPortrait).ToArray();
         appearanceImages = appearancePortraits.Select(BorrowPortrait).ToArray();
         this.destinationGame = destinationGame;
+        this.embedded = embedded;
         this.combatRecords = combatRecords;
         this.extendedRosterEnabled = extendedRosterEnabled;
         this.installation = installation;
@@ -447,7 +449,8 @@ internal sealed class CrossoverMappingMenu : IDisposable
             }
             else
             {
-                label = index == StoryNames.Length ? MappingFormat("continue", "Continue in {0}", destination) : MappingText("cancel", "Cancel");
+                label = index != StoryNames.Length ? MappingText("cancel", "Cancel")
+                    : embedded ? localize("language.apply", "Apply") : MappingFormat("continue", "Continue in {0}", destination);
             }
 
             cards.Children.Add(CreateTile(label, detail, portrait, mapped, available, scale, () =>

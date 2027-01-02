@@ -11,14 +11,23 @@ internal sealed partial class Ff7Scene
     private Ff7MusicVoicePosition? musicSource;
     private bool legacyMusicPosition;
 
-    private (PcmAudio Pcm, bool Streamed, bool Loop, int LoopStart, int LoopEnd, string Fingerprint, int NativeRate, double? LoopDelay) DecodeSound(int soundId)
+    private readonly record struct DecodedSound(PcmAudio Pcm, bool Streamed, bool Loop, int LoopStart, int LoopEnd, string Fingerprint, int NativeRate, double? LoopDelay);
+
+    private DecodedSound DecodeSound(int soundId, Ff7SoundVoicePosition? saved = null)
     {
+        if (installation.ModOptions.ExternalSfx && SelectExternalSound(soundId, saved) is { } external)
+        {
+            Ff7SoundDescription source = Ff7SoundResources.Describe(installation, soundId - 1);
+            (PcmAudio audio, string fingerprint) = samples.Read(mediaToolsDirectory, external);
+            bool streamed = Ff7NativeBattleSound.SelectChannel(source.CompressedByteLength, source.Loop) == 0;
+            return new(audio, streamed, source.Loop, 0, source.Loop ? audio.Bytes.Length : 0, fingerprint, source.NativeSampleRate, null);
+        }
         if (!soundCache.TryGetValue(soundId - 1, out var decoded))
         {
             Ff7SoundSample sample = Ff7SoundResources.Read(installation, soundId - 1);
             PcmAudio pcm = PcmAudioDecoder.ReadWave(sample.WaveBytes);
             (int start, int end) = sample.Loop ? Ff7SoundChannels.ConvertLoopBounds(sample, pcm.SampleRate, pcm.Channels) : default;
-            decoded = (pcm, !sample.Loop && sample.CompressedByteLength > 0x20000, sample.Loop, start, end, Convert.ToHexString(SHA256.HashData(sample.WaveBytes)), sample.NativeSampleRate, sample.Loop && sample.LoopStartPcmByte != 0 ? Ff7NativeSoundFrequency.LoopDelayMilliseconds(sample.LoopStartPcmByte, sample.NativeSampleRate) / 1000d : null);
+            decoded = new(pcm, Ff7NativeBattleSound.SelectChannel(sample.CompressedByteLength, sample.Loop) == 0, sample.Loop, start, end, Convert.ToHexString(SHA256.HashData(sample.WaveBytes)), sample.NativeSampleRate, sample.Loop && sample.LoopStartPcmByte != 0 ? Ff7NativeSoundFrequency.LoopDelayMilliseconds(sample.LoopStartPcmByte, sample.NativeSampleRate) / 1000d : null);
             soundCache.Add(soundId - 1, decoded);
         }
         return decoded;
@@ -40,7 +49,7 @@ internal sealed partial class Ff7Scene
             {
                 (double positionFrames, bool repeating) = musicPlayback.CaptureFramePosition(queued);
                 long frames = (long)positionFrames;
-                if (frames >= source.LoopEndFrames)
+                if (!source.IsStreaming && frames >= source.LoopEndFrames)
                 {
                     if (musicRepeats)
                     {
@@ -55,7 +64,7 @@ internal sealed partial class Ff7Scene
                 }
                 music = source with { PositionFrames = frames, LoopStarted = repeating };
             }
-            return new() { Sounds = pendingSounds ?? soundChannels.Capture(queued), Music = music, GuestSoundPayload = CaptureGuestSounds(queued) };
+            return new() { Sounds = pendingSounds ?? samples.Capture(soundChannels.Capture(queued)), Music = music, GuestSoundPayload = CaptureGuestSounds(queued) };
         }
         return audioOutput.CapturePlaybackPosition(Capture);
     }
@@ -96,8 +105,9 @@ internal sealed partial class Ff7Scene
         {
             try
             {
-                var decoded = DecodeSound(position.SoundId);
-                if (!soundChannels.RestoreVoice(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, position.SoundId, decoded.Streamed, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, position, decoded.NativeRate, decoded.LoopDelay))
+                var decoded = DecodeSound(position.SoundId, position);
+                bool streamed = decoded.Streamed && position.Channel == 0;
+                if (!soundChannels.RestoreVoice(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, position.SoundId, streamed, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, position, decoded.NativeRate, decoded.LoopDelay))
                 {
                     Console.Error.WriteLine("FFVII compatibility: a saved SFX resource/format no longer matches the selected installation; that presentation voice was reset.");
                 }

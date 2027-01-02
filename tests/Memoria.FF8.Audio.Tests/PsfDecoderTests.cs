@@ -20,6 +20,17 @@ public sealed class PsfDecoderTests
     }
 
     [Fact]
+    public void RepeatedCommentsAreJoinedWithoutAllowingDuplicatePlaybackOrLibraryTags()
+    {
+        PsfDocument document = PsfDocument.Read(Container(Program(), "comment=first\nCOMMENT=second\n"));
+        Assert.Equal("first\nsecond", document.Metadata.Tags["comment"]);
+        foreach (string key in new[] { "length", "fade", "volume", "_lib", "_lib2", "_refresh" })
+        {
+            Assert.Throws<InvalidDataException>(() => PsfDocument.Read(Container(Program(), $"{key}=1\n{key}=2\n")));
+        }
+    }
+
+    [Fact]
     public void CorruptCrcAndInvalidRamAreRejected()
     {
         byte[] file = Container(Program(), "");

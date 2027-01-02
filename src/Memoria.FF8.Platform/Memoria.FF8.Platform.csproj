@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Memoria.FF8" />
+    <InternalsVisibleTo Include="Memoria.FF8.App.Tests" />
     <InternalsVisibleTo Include="Memoria.FF8.Platform.Tests" />
     <InternalsVisibleTo Include="Memoria.FF8.Assets" />
     <InternalsVisibleTo Include="Memoria.FF8.Mods" />

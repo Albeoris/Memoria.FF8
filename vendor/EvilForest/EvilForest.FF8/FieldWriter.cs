@@ -170,6 +170,7 @@ public sealed partial class FieldWriter
 {
     private readonly List<(GroupKind Kind, int? NativeBase)> _groups = [];
     private readonly List<Word> _code = [];
+    internal int OperationCount => _code.Count;
     private readonly List<(Group Group, ScriptPointer Pointer, int? EntryId)> _scripts = [];
     private readonly Dictionary<string, int> _labels = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _scriptNames = new(StringComparer.Ordinal);

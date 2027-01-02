@@ -4,14 +4,58 @@ namespace Memoria.FF8.Rendering;
 
 public sealed class Ff7ModelMaterialState
 {
-    public TriangleBlend Blend = TriangleBlend.Replace;
-    public int BlendMode = 4;
-    public bool DepthTest = true;
-    public bool DepthWrite = true;
+    public TriangleBlend Blend;
+    public int BlendMode;
+    public bool DepthTest;
+    public bool DepthWrite;
     public bool Cull;
-    public bool Gouraud = true;
-    public float AlphaReference = 1f / 255;
-    public TriangleSampler Sampler = TriangleSampler.PointWrap;
+    public bool Gouraud;
+    public float AlphaReference;
+    public TriangleSampler Sampler;
+
+    public Ff7ModelMaterialState()
+    {
+        Reset(false);
+    }
+
+    internal void Reset(bool cull)
+    {
+        Blend = TriangleBlend.Replace;
+        BlendMode = 4;
+        DepthTest = true;
+        DepthWrite = true;
+        Cull = cull;
+        Gouraud = true;
+        AlphaReference = 1f / 255;
+        Sampler = TriangleSampler.PointWrap;
+    }
+
+    // Magic archive descriptors override the source P material for each draw, including shared meshes.
+    public byte ApplyEffectBlend(int mode)
+    {
+        BlendMode = mode;
+        Blend = mode switch
+        {
+            0 => TriangleBlend.Alpha,
+            1 => TriangleBlend.Add,
+            3 => TriangleBlend.AlphaAdd,
+            4 => TriangleBlend.Replace,
+            _ => throw new NotSupportedException($"Unsupported FFVII effect blend mode {mode}.")
+        };
+        return EffectAlpha(Blend);
+    }
+
+    // The PC driver selects the first supported blend pair and its matching diffuse alpha.
+    internal static byte EffectAlpha(TriangleBlend blend)
+    {
+        return blend switch
+        {
+            TriangleBlend.Alpha => 128,
+            TriangleBlend.AlphaAdd => 64,
+            TriangleBlend.Add or TriangleBlend.Replace => 255,
+            _ => throw new NotSupportedException($"Unsupported FFVII effect blend {blend}.")
+        };
+    }
 
     public void Apply(PcRenderState state, bool forceAlphaBlend = false)
     {

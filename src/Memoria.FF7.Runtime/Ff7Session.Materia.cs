@@ -1,12 +1,34 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using Memoria.FF7.Events;
 
 namespace Memoria.FF7.Runtime;
 
-public sealed record Ff7EquippedMateriaSlot(int Slot, bool Linked, int MateriaId, uint AbilityPoints);
+public enum Ff7MateriaClass : byte
+{
+    Magic = 4,
+    Support = 5,
+    Command = 8,
+    Independent = 9,
+    Summon = 10
+}
+
+public sealed record Ff7EquippedMateriaSlot(int Slot, bool Linked, int MateriaId, uint AbilityPoints)
+{
+    public Ff7MateriaClass? MateriaClass { get; init; }
+}
 
 public sealed partial class Ff7Session
 {
+    public int? EnemySkillCount(int materiaId, uint abilityPoints)
+    {
+        if ((uint)materiaId >= materiaTypes.Length || abilityPoints > 0xFFFFFF)
+        {
+            throw new InvalidDataException("A materia progress display requires a valid record and its 24-bit value.");
+        }
+        return (materiaTypes[materiaId] & 15) == 7 ? BitOperations.PopCount(abilityPoints) : null;
+    }
+
     public IReadOnlyList<Ff7EquippedMateriaSlot> EquippedMateria(int characterId)
     {
         if (Ff7NativeCharacterIdentity.ActiveRecord(Progress, characterId) is not { } character)
@@ -30,7 +52,15 @@ public sealed partial class Ff7Session
             if (kind != 0)
             {
                 uint materia = BinaryPrimitives.ReadUInt32LittleEndian(record[(64 + slot * 4)..]);
-                slots.Add(new(slot, kind is 2 or 3, (byte)materia, materia >> 8));
+                byte id = (byte)materia;
+                if (id != byte.MaxValue && id >= materiaTypes.Length)
+                {
+                    throw new InvalidDataException("The equipped materia references an absent kernel record.");
+                }
+                slots.Add(new(slot, kind is 2 or 3, id, materia >> 8)
+                {
+                    MateriaClass = id == byte.MaxValue ? null : (Ff7MateriaClass)executable.NativeMateriaClasses[materiaTypes[id] & 15]
+                });
             }
         }
         return slots.AsReadOnly();
@@ -38,7 +68,7 @@ public sealed partial class Ff7Session
 
     public bool EquipMateria(int characterId, int equippedSlot, int? inventorySlot)
     {
-        if (Battle is not null || Host.Process.GlobalCommand != Ff7GlobalCommand.None || GuestFieldVitals?.StoryCharacters.Contains(characterId) == true)
+        if (!CanUsePlayerMenu || GuestFieldVitals?.StoryCharacters.Contains(characterId) == true)
         {
             return false;
         }
@@ -49,7 +79,7 @@ public sealed partial class Ff7Session
         }
         List<Ff7MateriaState> inventory = [.. Ff7NativeMateriaInventory.Normalize(Progress.Materia)];
         Ff7MateriaState? replacement = inventorySlot is int slot ? inventory.SingleOrDefault(materia => materia.NativeSlot == slot) : null;
-        if (inventorySlot.HasValue && replacement is null || replacement is null && (equipped.MateriaId == 255 || inventory.Count == 200))
+        if (replacement is null && (inventorySlot.HasValue || equipped.MateriaId == 255 || inventory.Count == Ff7NativeMateriaInventory.SlotCount))
         {
             return false;
         }
@@ -59,8 +89,7 @@ public sealed partial class Ff7Session
         }
         if (equipped.MateriaId != 255)
         {
-            int freeSlot = inventorySlot ?? Enumerable.Range(0, 200).First(slot => inventory.All(materia => materia.NativeSlot != slot));
-            inventory.Add(new(equipped.MateriaId, equipped.AbilityPoints, freeSlot));
+            inventory.Add(new(equipped.MateriaId, equipped.AbilityPoints, inventorySlot));
         }
         Ff7CharacterState[] characters = (Ff7CharacterState[])Progress.Characters.Clone();
         int recordId = Ff7NativeCharacterIdentity.RecordId(characterId);
@@ -77,7 +106,7 @@ public sealed partial class Ff7Session
 
     private FieldHostReply AcquireMateria(FieldMateriaCommand command)
     {
-        if (Progress.Materia.Length == 200)
+        if (Progress.Materia.Length == Ff7NativeMateriaInventory.SlotCount)
         {
             return new(true, unchecked((int)command.Encoded));
         }

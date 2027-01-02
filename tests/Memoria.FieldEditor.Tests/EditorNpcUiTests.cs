@@ -33,7 +33,7 @@ public sealed partial class EditorAuthoredRescueTests
                     ListBox fields = Member<ListBox>(window, "fields")!;
                     fields.SelectedItem = ItemWithId(fields.Items, 226);
                     await Invoke(window, "ChooseFieldAsync", []);
-                    EditorDocument draft = Member<EditorDocument>(window, "document")!;
+                    EditorDocument draft = window.Project.Current!;
                     EditorViewport viewport = Member<EditorViewport>(window, "viewport")!;
                     EditorViewportCamera camera = new(1.3, new(12, -9));
                     viewport.SetCamera(camera);
@@ -98,7 +98,7 @@ public sealed partial class EditorAuthoredRescueTests
                 {
                     await Until(() => Member<object>(window, "assets") is not null && !Member<bool>(window, "operationRunning"), deadline.Token, "open installed catalog");
                     await SelectFieldFromMenu(window, 226, deadline.Token);
-                    EditorDocument draft = Member<EditorDocument>(window, "document")!;
+                    EditorDocument draft = window.Project.Current!;
                     FieldEditorPick location = new(null, 186, new(1234, 76, -242));
                     Member<TextBox>(window, "navigationSearch")!.Text = "unrelated";
                     await Dialog(window, "CreateNpcAsync", [location], async form =>
@@ -170,7 +170,7 @@ public sealed partial class EditorAuthoredRescueTests
             dialog.Close();
         }
         await Invoke(window, "StopHostAsync", []);
-        while (Member<EditorDocument>(window, "document") is { IsDirty: true, CanUndo: true } draft)
+        while (window.Project.Current is { IsDirty: true, CanUndo: true } draft)
         {
             draft.Undo();
         }

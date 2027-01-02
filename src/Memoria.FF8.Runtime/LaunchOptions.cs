@@ -14,7 +14,10 @@ public sealed record LaunchOptions
             return string.IsNullOrWhiteSpace(directory) ? null : Path.GetFullPath(directory);
         }
     }
-    /// <summary>Optional independent FF7 resource root. This does not select FF7 gameplay or the FF8 resource source.</summary>
+    public string? Ff9GameDirectory { get; init; } = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+    public string? Ff9Language { get; init; }
+    public string? Ff9ResumePath { get; init; }
+    public string Ff9SavePath { get; init; } = ApplicationPaths.Current.Ff9QuickSave;
     public string? Ff7GameDirectory { get; init; } = ConfiguredFf7GameDirectory;
     public string? Ff7ResourceLanguage { get; init; }
     public bool Ff7Debug { get; init; }
@@ -84,10 +87,48 @@ public sealed record LaunchOptions
     public bool AchievementsLocalOnly { get; init; }
     public bool IsAchievementToolSession => FieldEditorSessionDirectory is not null || ValidateOnly || ControlDirectory is not null || CaptureFramePath is not null || ExitAfterSeconds is not null || ExitAfterFrames is not null || DebugUiScreen is not null || IsDiagnosticGraphicalHost;
 
+    public LaunchOptions? WithModArgument(string argument, Func<string> value)
+    {
+        return argument switch
+        {
+            "--mods-dir" => this with { ModsDirectory = Path.GetFullPath(value()) },
+            "--isolated-mods" => this with { IsolatedMods = true },
+            _ => null
+        };
+    }
+
+    public LaunchOptions WithIsolatedModLocations()
+    {
+        if (!IsolatedMods)
+        {
+            return this;
+        }
+        string root = ModsDirectory ?? throw new ArgumentException("--isolated-mods requires an explicit --mods-dir.");
+        return this with { ModLocations = new(root, [root], root, root) };
+    }
+
+    public LaunchOptions? WithPresentationArgument(string argument, Func<string> value)
+    {
+        return argument switch
+        {
+            "--media-tools" => this with { MediaToolsDirectory = Path.GetFullPath(value()) },
+            "--graphics-backend" => this with { RequestedGraphicsBackend = GraphicsBackendSelection.Parse(value()) },
+            "--exit-after" => this with { ExitAfterSeconds = double.Parse(value(), System.Globalization.CultureInfo.InvariantCulture) },
+            "--capture-frame" => this with { CaptureFramePath = Path.GetFullPath(value()) },
+            "--capture-after" => this with { CaptureAfterSeconds = double.Parse(value(), System.Globalization.CultureInfo.InvariantCulture) },
+            "--frames" => this with { ExitAfterFrames = int.Parse(value()) },
+            "--resolution" => SetResolution(this, value()),
+            "--mute-audio" => this with { MuteAudio = true },
+            "--settings-dir" => this with { SettingsDirectory = Path.GetFullPath(value()) },
+            _ => null
+        };
+    }
+
     public static LaunchOptions Parse(string[] args, Func<string, string, GameState>? loadState = null, Func<string, LaunchOptions, GameState>? loadConfiguredState = null)
     {
         const string gameDirectoryPrefix = "--game-dir=";
         const string ff7DebugPrefix = "--ff7-debug=";
+        const string ff7ResourceLanguagePrefix = "--ff7-resource-language=";
         var options = new LaunchOptions();
         bool ff7ResourceLanguageSpecified = false;
         bool ff7DebugRequested = args.Any(argument => argument is "--ff7-debug" or "--ff7-new-game" || argument.StartsWith(ff7DebugPrefix, StringComparison.Ordinal));
@@ -102,17 +143,20 @@ public sealed record LaunchOptions
                 }
                 return args[index];
             }
-            string? Ff7LanguageValue()
+            string? Ff7LanguageValue(string value)
             {
                 ff7ResourceLanguageSpecified = true;
-                return NormalizeFf7ResourceLanguage(Value());
+                return NormalizeFf7ResourceLanguage(value);
             }
             options = argument switch
             {
                 "--game-dir" => options with { GameDirectory = Path.GetFullPath(Value()) },
                 _ when argument.StartsWith(gameDirectoryPrefix, StringComparison.Ordinal) => options with { GameDirectory = Path.GetFullPath(argument[gameDirectoryPrefix.Length..]) },
+                "--ff9-game-dir" => options with { Ff9GameDirectory = Path.GetFullPath(Value()) },
+                "--ff9-resource-language" => options with { Ff9Language = Value() },
                 "--ff7-game-dir" => options with { Ff7GameDirectory = Path.GetFullPath(Value()) },
-                "--ff7-resource-language" => options with { Ff7ResourceLanguage = Ff7LanguageValue() },
+                "--ff7-resource-language" => options with { Ff7ResourceLanguage = Ff7LanguageValue(Value()) },
+                _ when argument.StartsWith(ff7ResourceLanguagePrefix, StringComparison.Ordinal) => options with { Ff7ResourceLanguage = Ff7LanguageValue(argument[ff7ResourceLanguagePrefix.Length..]) },
                 "--ff7-debug" => options with { Ff7Debug = true },
                 _ when argument.StartsWith(ff7DebugPrefix, StringComparison.Ordinal) => options with { Ff7Debug = true, Ff7GameDirectory = Path.GetFullPath(argument[ff7DebugPrefix.Length..]) },
                 "--ff7-new-game" => options with { Ff7Debug = true, Ff7StartNewGame = true },
@@ -121,25 +165,16 @@ public sealed record LaunchOptions
                 "--resource-language" => options with { ResourceLanguage = GameResourceLanguages.Normalize(Value()) },
                 "--model-source-dir" => options with { ModelSourceDirectory = Path.GetFullPath(Value()) },
                 "--achievements-local-only" => options with { AchievementsLocalOnly = true },
-                "--mods-dir" => options with { ModsDirectory = Path.GetFullPath(Value()) },
-                "--isolated-mods" => options with { IsolatedMods = true },
                 "--state" when ff7DebugRequested => options with { CrossoverStatePath = Path.GetFullPath(Value()) },
                 "--state" => options with { StatePath = Path.GetFullPath(Value()) },
                 "--save-state" => options with { SavePath = Path.GetFullPath(Value()) },
-                "--media-tools" => options with { MediaToolsDirectory = Path.GetFullPath(Value()) },
                 "--scene" => options with { InitialState = options.InitialState with { Scene = Enum.Parse<SceneKind>(Value(), true) } },
                 "--field" => SetField(options, Value()),
                 "--entry" => options with { InitialState = options.InitialState with { EntryPoint = int.Parse(Value()) } },
                 "--movie" => options with { InitialState = options.InitialState with { Scene = SceneKind.Movie, MovieIndex = int.Parse(Value()) } },
                 "--movie-time" => options with { InitialState = options.InitialState with { MovieSeconds = double.Parse(Value(), System.Globalization.CultureInfo.InvariantCulture) } },
-                "--exit-after" => options with { ExitAfterSeconds = double.Parse(Value(), System.Globalization.CultureInfo.InvariantCulture) },
                 "--open-mod-manager" => options with { OpenModManager = true },
                 "--validate" => options with { ValidateOnly = true },
-                "--graphics-backend" => options with { RequestedGraphicsBackend = GraphicsBackendSelection.Parse(Value()) },
-                "--capture-frame" => options with { CaptureFramePath = Path.GetFullPath(Value()) },
-                "--capture-after" => options with { CaptureAfterSeconds = double.Parse(Value(), System.Globalization.CultureInfo.InvariantCulture) },
-                "--frames" => options with { ExitAfterFrames = int.Parse(Value()) },
-                "--resolution" => SetResolution(options, Value()),
                 "--control-dir" => options with { ControlDirectory = Path.GetFullPath(Value()) },
                 "--control-exclusive" => options with { ControlExclusive = true },
                 "--update-control-dir" => options with { UpdateControlDirectory = Path.GetFullPath(Value()) },
@@ -149,15 +184,13 @@ public sealed record LaunchOptions
                 "--autoplay-goal-hints" => options with { AutoPlayGoalHintsPath = Path.GetFullPath(Value()) },
                 "--strategic-battle-mode" => options with { StrategicBattleAtbMode = ParseStrategicBattleMode(Value()) },
                 "--strategic-battle-speed" => options with { StrategicBattleSpeedMultiplier = ParseStrategicBattleSpeed(Value()) },
-                "--mute-audio" => options with { MuteAudio = true },
                 "--world-render-limit" => options with { WorldRenderLimit = int.Parse(Value()) },
                 "--software-renderer" => options with { SoftwareRenderer = true },
                 "--battle-test" => options with { BattleTestPath = Path.GetFullPath(Value()) },
                 "--effect-preview" => options with { EffectPreviewPath = Path.GetFullPath(Value()) },
-                "--settings-dir" => options with { SettingsDirectory = Path.GetFullPath(Value()) },
                 "--debug-room" => options with { DebugUiScreen = "debug-room" },
                 "--ui-screen" => options with { DebugUiScreen = Value() },
-                _ => throw new ArgumentException($"Unknown argument: {argument}")
+                _ => options.WithModArgument(argument, Value) ?? options.WithPresentationArgument(argument, Value) ?? throw new ArgumentException($"Unknown argument: {argument}")
             };
         }
         if (options.BattleTestPath is not null && options.EffectPreviewPath is not null)
@@ -206,30 +239,28 @@ public sealed record LaunchOptions
             applicationPaths = applicationPaths with { Configuration = settingsDirectory };
         }
         LauncherSettings launcherSettings = LauncherSettings.Load(applicationPaths.LauncherSettings);
-        if (options.IsolatedMods)
+        if (options.Ff9GameDirectory is null && launcherSettings.Ff9GameDirectory is { } ff9 && Path.IsPathFullyQualified(ff9))
         {
-            string root = options.ModsDirectory ?? throw new ArgumentException("--isolated-mods requires an explicit --mods-dir.");
-            options = options with { ModLocations = new(root, [root], root, root) };
+            options = options with { Ff9GameDirectory = ff9 };
         }
-        if (options.ModsDirectory is null && !options.IsDiagnosticGraphicalHost && !options.ControlExclusive && !string.IsNullOrWhiteSpace(options.GameDirectory))
+        options = options with { Ff9Language = options.Ff9Language ?? launcherSettings.Ff9ResourceLanguage };
+        if (options.Ff7GameDirectory is null && launcherSettings.Ff7GameDirectory is { } directory && Path.IsPathFullyQualified(directory))
+        {
+            options = options with { Ff7GameDirectory = directory };
+        }
+        options = options.WithIsolatedModLocations();
+        string? modGameDirectory = options.Ff7Debug && !Directory.Exists(options.GameDirectory) ? options.Ff7GameDirectory : options.GameDirectory;
+        if (options.ModsDirectory is null && !options.IsDiagnosticGraphicalHost && !options.ControlExclusive && !string.IsNullOrWhiteSpace(modGameDirectory))
         {
             string data = ApplicationInstallation.DataDirectory;
             string standalonePackage = ApplicationInstallation.ResolveModPackageDirectory(data);
             string package = applicationPaths.RecompLauncherData is null ? ApplicationInstallation.ConfiguredModPackageDirectory(standalonePackage) : standalonePackage;
-            ModDirectories locations = ApplicationInstallation.ResolveModDirectories(package, options.GameDirectory, applicationPaths, launcherSettings);
+            ModDirectories locations = ApplicationInstallation.ResolveModDirectories(package, modGameDirectory, applicationPaths, launcherSettings);
             if (!ApplicationInstallation.ModPathComparer.Equals(package, standalonePackage))
             {
                 locations = locations with { Discovery = locations.Discovery.Append(Path.Combine(standalonePackage, "Mods")).Distinct(ApplicationInstallation.ModPathComparer).ToArray() };
             }
             options = options with { ModLocations = locations };
-        }
-        if (options.Ff7GameDirectory is null)
-        {
-            string? directory = launcherSettings.Ff7GameDirectory;
-            if (!string.IsNullOrWhiteSpace(directory) && Path.IsPathFullyQualified(directory))
-            {
-                options = options with { Ff7GameDirectory = directory };
-            }
         }
         if (!ff7ResourceLanguageSpecified)
         {

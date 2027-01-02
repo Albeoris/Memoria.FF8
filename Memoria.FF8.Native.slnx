@@ -1,5 +1,7 @@
 <Solution>
   <Project Path="src/Memoria.AutoPlay/Memoria.AutoPlay.csproj" />
+  <Project Path="src/Memoria.Battle/Memoria.Battle.csproj" />
+  <Project Path="src/Memoria.Fields/Memoria.Fields.csproj" />
   <Project Path="tools/Memoria.FF8.LinuxTesting/Memoria.FF8.LinuxTesting.csproj" />
   <Project Path="tests/Memoria.FF8.LinuxTesting.Tests/Memoria.FF8.LinuxTesting.Tests.csproj" />
   <Project Path="tests/Memoria.FF8.Bootstrap.Tests/Memoria.FF8.Bootstrap.Tests.csproj" />
@@ -47,8 +49,14 @@
   <Project Path="src/Memoria.FF7.Resources/Memoria.FF7.Resources.csproj" />
   <Project Path="src/Memoria.FF7.Events/Memoria.FF7.Events.csproj" />
     <Project Path="src/Memoria.FF7.Runtime/Memoria.FF7.Runtime.csproj" />
+    <Project Path="src/Memoria.Unity.Formats/Memoria.Unity.Formats.csproj" />
+    <Project Path="src/Memoria.FF9.Events/Memoria.FF9.Events.csproj" />
+    <Project Path="src/Memoria.FF9.Formats/Memoria.FF9.Formats.csproj" />
+    <Project Path="src/Memoria.FF9.Resources/Memoria.FF9.Resources.csproj" />
+    <Project Path="src/Memoria.FF9.Runtime/Memoria.FF9.Runtime.csproj" />
   <Project Path="tests/Memoria.FF7.Resources.Tests/Memoria.FF7.Resources.Tests.csproj" />
   <Project Path="tests/Memoria.FF7.Events.Tests/Memoria.FF7.Events.Tests.csproj" />
     <Project Path="tests/Memoria.FF7.Runtime.Tests/Memoria.FF7.Runtime.Tests.csproj" />
+    <Project Path="tests/Memoria.FF9.Runtime.Tests/Memoria.FF9.Runtime.Tests.csproj" />
   <Project Path="tests/Memoria.AutoPlay.Tests/Memoria.AutoPlay.Tests.csproj" />
 </Solution>

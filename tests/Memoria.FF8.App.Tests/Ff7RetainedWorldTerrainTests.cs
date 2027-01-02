@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Rendering;
@@ -12,6 +13,35 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff7RetainedWorldTerrainTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void UnderwaterVertexLayoutUsesTheFarthestCornerWhenTheCameraMoves()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        Vector3 a = new(-1000, -1000, 15000);
+        Vector3 b = new(1000, -1000, 15400);
+        Vector3 c = new(0, 1000, 17536);
+        WorldTerrainMesh mesh = new([new(a, default, Vector3.UnitY), new(b, default, Vector3.UnitY), new(c, default, Vector3.UnitY)])
+        {
+            Ff7Triangles = new Ff7WorldTriangleMetadata[] { new(b, c, 0), new(c, a, 1), new(a, b, 2) }
+        };
+        PixelImage white = new(1, 1, [new Rgba32(255, 255, 255, 255)]);
+        TriangleMaterial material = new(white, TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual) { DepthMapping = TriangleDepthMapping.Positive, DepthScale = 1 };
+        foreach (int offset in new[] { 0, 2048 })
+        {
+            WorldTerrainView view = new(Matrix4x4.CreateTranslation(0, 0, offset), Vector3.Zero, 400, false) { Ff7 = new(32, int.MaxValue, null, Underwater: true) };
+            renderer.Begin(64, 64, Vector4.UnitW, 0);
+            renderer.DrawTerrain(mesh, view, material);
+            renderer.End();
+            Assert.Equal(offset == 0 ? 1 : 0, renderer.FrameTerrainUploads);
+            Color center = GpuTestDevice.Read(renderer.Target)[32 * 64 + 32];
+            Vector4 expected = Ff7WorldUnderwaterTerrain.Color(Vector3.UnitY, new(a.Z + offset, b.Z + offset, c.Z + offset), 0);
+            Assert.InRange(Math.Abs(center.R - expected.X * 255), 0, 1);
+            Assert.InRange(Math.Abs(center.G - expected.Y * 255), 0, 1);
+            Assert.InRange(Math.Abs(center.B - expected.Z * 255), 0, 1);
+        }
+    }
+
     [Fact]
     public void SnowWorldDrawsItsFourBlockTerrainMarkerAndBothOriginalWindLayers()
     {

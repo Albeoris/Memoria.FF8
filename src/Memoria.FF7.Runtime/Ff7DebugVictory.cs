@@ -8,15 +8,20 @@ public static class Ff7DebugVictory
 {
     public static Ff7Progress Apply(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null)
     {
+        return ApplyRequest(progress, formation, kernel, fieldGeneration, requestId, 0, dormantGuestStoryCharacter, guestStoryCharacters);
+    }
+
+    internal static Ff7Progress ApplyRequest(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, ushort requestFlags, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null)
+    {
         if (kernel.Count < 9)
         {
             throw new InvalidDataException("FFVII victory requires its original growth and equipment kernel sections.");
         }
         Ff7BattleRng random = new(kernel[2].Data.Span, Ff7BattleRng.BeginBattle(progress.BattleRng?.CrtSeed ?? 1));
-        return Project(progress, formation, kernel, fieldGeneration, requestId, random, dormantGuestStoryCharacter: dormantGuestStoryCharacter, guestStoryCharacters: guestStoryCharacters).Progress;
+        return Project(progress, formation, kernel, fieldGeneration, requestId, random, dormantGuestStoryCharacter: dormantGuestStoryCharacter, guestStoryCharacters: guestStoryCharacters, suppressRewards: Ff7BattleSession.RequestSuppressesRewards(requestFlags)).Progress;
     }
 
-    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null, short[]? capturedCardEnemyIds = null, Ff7MonsterCardReward[]? droppedMonsterCards = null)
+    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null, short[]? capturedCardEnemyIds = null, Ff7MonsterCardReward[]? droppedMonsterCards = null, Func<SceneEnemyInstance, byte>? ff8AbilityPoints = null, int removedCharacterMask = 0)
     {
         ArgumentNullException.ThrowIfNull(progress);
         ArgumentNullException.ThrowIfNull(formation);
@@ -41,11 +46,11 @@ public static class Ff7DebugVictory
         {
             throw new InvalidDataException("FFVII victory requires its original growth and equipment kernel sections.");
         }
-        Ff7BattleReward reward = ResolveRewards(formation, random, defeated, experienceReward, gilReward, suppressItemDrop, occurrenceReward) with { CapturedCardEnemyIds = capturedCardEnemyIds, DroppedMonsterCards = droppedMonsterCards };
+        Ff7BattleReward reward = ResolveRewards(formation, random, defeated, experienceReward, gilReward, suppressItemDrop, occurrenceReward, ff8AbilityPoints) with { CapturedCardEnemyIds = capturedCardEnemyIds, DroppedMonsterCards = droppedMonsterCards };
         Dictionary<int, Ff7EquipmentPassives> activePassives = [];
         foreach (int id in progress.Party)
         {
-            if (id == dormantGuestStoryCharacter || guestStoryCharacters?.Contains(id) == true || Ff7NativeCharacterIdentity.ActiveRecord(progress, id) is not { } resident)
+            if ((removedCharacterMask & (1 << id)) != 0 || id == dormantGuestStoryCharacter || guestStoryCharacters?.Contains(id) == true || Ff7NativeCharacterIdentity.ActiveRecord(progress, id) is not { } resident)
             {
                 continue;
             }
@@ -57,7 +62,8 @@ public static class Ff7DebugVictory
         Dictionary<int, Ff7CharacterState> changed = [];
         List<Ff7VictoryCharacterGrowth> characterGrowth = [];
         List<Ff7VictoryMateriaGrowth> materiaGrowth = [];
-        IEnumerable<int> ordered = progress.Party.Where(id => id != 255).Concat(progress.Characters.Where(character => !progress.Party.Contains(character.Id) && (progress.AvailableCharacters & 1 << character.Id) != 0).Select(character => character.Id));
+        bool IsActive(int id) => progress.Party.Contains(id) && (removedCharacterMask & (1 << id)) == 0;
+        IEnumerable<int> ordered = progress.Party.Where(id => id != 255 && IsActive(id)).Concat(progress.Characters.Where(character => !IsActive(character.Id) && (progress.AvailableCharacters & 1 << character.Id) != 0).Select(character => character.Id));
         foreach (int id in ordered)
         {
             if (id == dormantGuestStoryCharacter || guestStoryCharacters?.Contains(id) == true)
@@ -65,20 +71,13 @@ public static class Ff7DebugVictory
                 continue;
             }
             Ff7CharacterState character = progress.Characters.Single(character => character.Id == id);
-            bool active = progress.Party.Contains(id);
+            bool active = IsActive(id);
             if (active && (character.HitPoints == 0 || activePetrified?.Invoke(id) == true))
             {
                 continue;
             }
-            byte[] record = (byte[])character.NativeRecord.Clone();
-            if (active)
-            {
-                ApplyMateria(character, record, reward.AbilityPoints, kernel, materia, materiaGrowth);
-            }
             int experienceUnits = activePassives.GetValueOrDefault(id).ExperienceUnits;
-            uint experience = active ? ScaleReward(reward.Experience, experienceUnits == 0 ? 16 : experienceUnits) : reward.Experience / 2;
-            record = growth.Apply(record, experience, random, character.Level, maximumCharacterLevel, out int level);
-            Ff7CharacterState updated = character with { NativeRecord = record, Level = level, Experience = BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(60)), HitPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(44)), MagicPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(48)) };
+            Ff7CharacterState updated = AwardCharacter(character, active ? reward.Experience : reward.Experience / 2, active ? reward.AbilityPoints : null, experienceUnits, kernel, materia, materiaGrowth, growth, random, maximumCharacterLevel);
             changed.Add(id, updated);
             if (updated.Experience != character.Experience || updated.Level != character.Level)
             {
@@ -92,7 +91,7 @@ public static class Ff7DebugVictory
         {
             if (item.ItemId >= 384)
             {
-                int accepted = Math.Min(item.Quantity, 200 - materia.Count);
+                int accepted = Math.Min(item.Quantity, Ff7NativeMateriaInventory.SlotCount - materia.Count);
                 for (int count = 0; count < accepted; count++)
                 {
                     materia.Add(new(item.ItemId - 384, 0));
@@ -102,7 +101,7 @@ public static class Ff7DebugVictory
             }
             int index = inventory.FindIndex(slot => slot.ItemId == item.ItemId);
             int previousQuantity = index >= 0 ? inventory[index].Quantity : 0;
-            int acceptedQuantity = index >= 0 || inventory.Count < 320 ? Math.Min(Math.Max(0, 99 - previousQuantity), item.Quantity) : 0;
+            int acceptedQuantity = index >= 0 || inventory.Count < Ff7NativeInventory.SlotCount ? Math.Min(Math.Max(0, 99 - previousQuantity), item.Quantity) : 0;
             if (index >= 0)
             {
                 inventory[index] = inventory[index] with { Quantity = previousQuantity + acceptedQuantity };
@@ -120,13 +119,25 @@ public static class Ff7DebugVictory
 
     internal static Ff7BattleReward ApplyGilBonus(Ff7BattleReward reward, int bonusUnits) => reward with { Gil = ScaleReward(reward.Gil, Math.Min(32, 16 + bonusUnits)) };
 
+    internal static Ff7CharacterState AwardCharacter(Ff7CharacterState character, uint experience, uint? ap, int experienceUnits, IReadOnlyList<KernelSection> kernel, List<Ff7MateriaState> materia, List<Ff7VictoryMateriaGrowth> materiaGrowth, Ff7NativeGrowth growth, Ff7BattleRng random, int? maximumCharacterLevel)
+    {
+        byte[] record = character.NativeRecord.ToArray();
+        if (ap is uint points)
+        {
+            ApplyMateria(character, record, points, kernel, materia, materiaGrowth);
+        }
+        record = growth.Apply(record, ScaleReward(experience, experienceUnits == 0 ? 16 : experienceUnits), random, character.Level, maximumCharacterLevel, out int level);
+        return character with { NativeRecord = record, Level = level, Experience = BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(60)), HitPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(44)), MagicPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(48)) };
+    }
+
     private static uint ScaleReward(uint reward, int units) => (uint)Math.Min(uint.MaxValue, (ulong)reward * (uint)units / 16);
 
-    public static Ff7BattleReward ResolveRewards(SceneFormation formation, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null)
+    public static Ff7BattleReward ResolveRewards(SceneFormation formation, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<SceneEnemyInstance, byte>? ff8AbilityPoints = null)
     {
         ulong experience = 0;
         ulong gil = 0;
         uint ap = 0;
+        uint guardianAp = 0;
         List<Ff7RewardItem> items = [];
         foreach (SceneEnemyInstance instance in formation.Enemies.Where(enemy => enemy.EnemyId != -1 && (defeated is null || defeated(enemy))))
         {
@@ -134,6 +145,7 @@ public static class Ff7DebugVictory
             experience += experienceReward?.Invoke(instance) ?? enemy.Experience;
             gil += gilReward?.Invoke(instance) ?? enemy.Gil;
             ap = unchecked(ap + enemy.AbilityPoints);
+            guardianAp += ff8AbilityPoints?.Invoke(instance) ?? 0;
             if (suppressItemDrop?.Invoke(instance) == true)
             {
                 continue;
@@ -167,7 +179,7 @@ public static class Ff7DebugVictory
                 break;
             }
         }
-        return new((uint)Math.Min(gil, uint.MaxValue), (uint)Math.Min(experience, uint.MaxValue), ap, items.ToArray());
+        return new((uint)Math.Min(gil, uint.MaxValue), (uint)Math.Min(experience, uint.MaxValue), ap, items.ToArray()) { Ff8AbilityPoints = guardianAp };
     }
 
     private static void ApplyMateria(Ff7CharacterState character, byte[] record, uint ap, IReadOnlyList<KernelSection> kernel, List<Ff7MateriaState> inventory, List<Ff7VictoryMateriaGrowth> changes)
@@ -214,7 +226,7 @@ public static class Ff7DebugVictory
                 }
             }
             bool mastered = maximum > 0 && oldAp < maximum && updatedAp >= maximum;
-            bool offspringAdded = mastered && inventory.Count < 200;
+            bool offspringAdded = mastered && inventory.Count < Ff7NativeMateriaInventory.SlotCount;
             uint earnedAp = updatedAp;
             if (mastered)
             {

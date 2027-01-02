@@ -24,6 +24,8 @@ public sealed record NativeEconomy
     public SavedStockIdentity? ItemIdentities { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? ItemOrder { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? ExtendedBattleItemPositions { get; init; }
     [JsonRequired]
     public required uint Gil { get; init; }
     [JsonRequired]
@@ -54,6 +56,7 @@ public sealed record NativeEconomy
                 throw new InvalidDataException(invalidItems);
             }
         }
+        NativeBattleItemStockRules.ValidatePositions(ExtendedBattleItemPositions);
         if (ItemOrder is { } order && (order.Length != 32 || order.Any(rank => rank >= 32) || order.Distinct().Count() != 32))
         {
             throw new InvalidDataException("Native battle-item order requires its complete saved thirty-two-rank permutation.");
@@ -63,7 +66,7 @@ public sealed record NativeEconomy
     public NativeEconomy DeepCopy()
     {
         Validate();
-        return this with { Items = Items.ToArray(), ItemOrder = ItemOrder?.ToArray() };
+        return this with { Items = Items.ToArray(), ItemOrder = ItemOrder?.ToArray(), ExtendedBattleItemPositions = ExtendedBattleItemPositions?.ToArray() };
     }
 
     public NativeEconomy NormalizeExtendedInventory()

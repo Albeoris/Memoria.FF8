@@ -30,6 +30,15 @@ public static class LiveMenuData
     {
         ArgumentNullException.ThrowIfNull(state);
         string Text(string id, string original) => catalog?.SystemText(id, original) ?? original;
+        string? ExtensionText(NativeGuardianForceAbilityExtension? extension, bool help = false)
+        {
+            if (extension is null)
+            {
+                return null;
+            }
+            string? original = help ? extension.Description : extension.Name;
+            return original is not null && EngineGuardianAbilities.IsKnown(extension.Id) ? Text(extension.Id.Replace('/', '.') + (help ? ".help" : ".name"), original) : original;
+        }
         string Format(string id, string original, params object?[] values) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Format(Text(id, original), original, values);
         IReadOnlyDictionary<int, string> textNames = TextNames(state, names);
         catalog?.SetTextNames(textNames);
@@ -59,6 +68,10 @@ public static class LiveMenuData
             if (!itemSealed && state.Scene is SceneKind.Field or SceneKind.WorldMap)
             {
                 result.SupportedActions.Add("item-sort");
+                if (result.MenuRules.ArrangeExtendedBattleItems && economy.Items.Length == NativeEconomy.ExtendedItemSlotCount && catalog is not null)
+                {
+                    BattleItemArrangementMenu.Populate(result, economy, catalog.ExtendedBattleItems, catalog.ItemName, catalog.ItemIcon);
+                }
             }
             bool restAllowed = NativeFieldItemContext.AllowsRest(state.Scene, state.WorldControls?.Menu209);
             for (int slot = 0; slot < economy.Items.Length; slot++)
@@ -85,10 +98,12 @@ public static class LiveMenuData
                     Description = catalog?.ItemDescription(item.ItemId) ?? Text("projection.item.effect-unavailable", "Item effect unavailable; using, discarding and refining are unsupported."),
                     NativeFieldUseSupported = canUseInMenu && !revivalBlocked && definition is not null && (definition.SupportsNameUse && (definition.Type != 13 || state.PocketStation?.ChocoboName is not null || names?.ContainsKey(GameNames.BokoSubject) == true || SavedName(state, GameNames.BokoSubject) is not null) || definition.SupportsBattleUse && state.CharacterVitals?.DreamEnabled == false && !MenuBattleTimerBlocked(state) || definition.SupportsCharacterUse || definition.SupportsGuardianForceUse || definition.SupportsInventoryUse || definition.SupportsRestUse && restAllowed || definition.CanLearnBlueMagic(state.LimitProgress) && state.CharacterVitals?.DreamEnabled == false),
                     NativeFieldBattleUse = definition?.SupportsBattleUse == true,
+                    NativeFieldRenamesGuardian = definition?.Type == 11,
                     NativeFieldNameConfirmation = definition?.Type is 12 or 13,
                     NativeFieldNameSubject = definition?.Type switch { 12 => 2, 13 => GameNames.BokoSubject, _ => null },
                     NativeFieldTargetsGuardianForce = definition is not null && (definition.SupportsGuardianForceUse || definition.Type == 11),
                     NativeFieldQuistisOnly = definition?.SupportsBlueMagicUse == true,
+                    SupportsVisitorRecovery = definition?.SupportsRecovery == true,
                     NativeItemSlot = definition?.SupportsBlueMagicUse == true ? slot : null,
                     NativeFieldForgetsAbility = definition?.Type == 18,
                     NativeFieldInventoryTarget = definition is not null && (definition.SupportsInventoryUse || definition.SupportsRestUse),
@@ -203,7 +218,8 @@ public static class LiveMenuData
                         NativeId = native.CharacterId,
                         Name = CharacterName(state, native.CharacterId, names, catalog),
                         InParty = inParty,
-                        Level = vitals.CharacterLevel(native),
+                        Level = vitals.EffectiveStatLevel(native),
+                        JunctionRank = vitals.Definitions.FindStatPolicy(native.CharacterId)?.JunctionRank,
                         CurrentHp = native.HitPoints.Minimum == native.HitPoints.Maximum ? native.HitPoints.Minimum : null,
                         HpDisplay = native.HitPoints.Minimum == native.HitPoints.Maximum ? native.HitPoints.Minimum.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"{native.HitPoints.Minimum}..{native.HitPoints.Maximum}",
                         MaximumHp = vitals.GetMagicMaximumHitPoints(row),
@@ -240,18 +256,18 @@ public static class LiveMenuData
                         if (slot < 3)
                         {
                             character.CommandIds.Add(command.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                            character.Commands.Add(command == 0 ? "--" : NativeAbilityMenuMetadata.CommandName(command, catalog?.AbilityName(command) ?? Format("fallback.command-ability.name", "Command ability {0}", command), supportsSummon, Text));
+                            character.Commands.Add(command == 0 ? "--" : NativeAbilityMenuMetadata.CommandName(command, ExtensionText(vitals.MenuDefinitions.FindExtension(command)) ?? catalog?.AbilityName(command) ?? Format("fallback.command-ability.name", "Command ability {0}", command), supportsSummon, Text));
                         }
                         character.AbilityIds.Add(ability.ToString(System.Globalization.CultureInfo.InvariantCulture));
                         if (slot < vitals.JunctionAbilitySlots(row))
                         {
-                            character.Abilities.Add(ability == 0 ? "--" : catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability));
+                            character.Abilities.Add(ability == 0 ? "--" : ExtensionText(vitals.MenuDefinitions.FindExtension(ability)) ?? catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability));
                         }
                     }
                     character.AbilitySlots = vitals.JunctionAbilitySlots(row);
                     foreach (int ability in vitals.JunctionLearnedAbilities(row).Order())
                     {
-                        MenuAbilityChoice choice = new(ability.ToString(System.Globalization.CultureInfo.InvariantCulture), NativeAbilityMenuMetadata.CommandName(ability, catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability), supportsSummon, Text), true) { Icon = NativeAbilityMenuMetadata.Icon(ability), Description = catalog?.ReadBonusAbilityDescription(ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(ability)) == 0, character.Level) ?? Text("projection.ability.description-unavailable", "Ability description unavailable.") };
+                        MenuAbilityChoice choice = new(ability.ToString(System.Globalization.CultureInfo.InvariantCulture), NativeAbilityMenuMetadata.CommandName(ability, ExtensionText(vitals.MenuDefinitions.FindExtension(ability)) ?? catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability), supportsSummon, Text), true) { Icon = NativeAbilityMenuMetadata.Icon(ability, vitals.MenuDefinitions.FindExtension(ability)), Description = ExtensionText(vitals.MenuDefinitions.FindExtension(ability), help: true) ?? catalog?.ReadBonusAbilityDescription(ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(ability)) == 0, character.Level, vitals.Definitions.FindStatPolicy(native.CharacterId)) ?? Text("projection.ability.description-unavailable", "Ability description unavailable.") };
                         if (ability is >= 1 and <= 17)
                         {
                             character.AvailableMagicJunctionAbilities.Add(choice);
@@ -301,7 +317,7 @@ public static class LiveMenuData
                     }
                     for (int slot = 0; slot < 19; slot++)
                     {
-                        if (vitals.JunctionMagicSlotAvailable(row, slot))
+                        if (vitals.IsJunctionSlotEffective(row, slot))
                         {
                             character.AvailableJunctionSlots.Add(JunctionSlotName(slot));
                         }
@@ -373,17 +389,28 @@ public static class LiveMenuData
             for (int id = 0; !reuseGuardianForces && id < vitals.GuardianForces.Length; id++)
             {
                 NativeGuardianForceVital native = vitals.GuardianForces[id];
-                if ((native.Flags & 1) == 0)
+                if (!vitals.IsGuardianAvailable(id))
                 {
                     continue;
                 }
-                int ownerRow = Enumerable.Range(0, vitals.Records.Length).FirstOrDefault(row => (vitals.Records[row].Junction.GuardianForces & (1 << id)) != 0, -1);
+                GuardianDefinition? definition = vitals.GetGuardianDefinition(id);
+                int ownerRow = Enumerable.Range(0, vitals.Records.Length).FirstOrDefault(row => (vitals.Records[row].Junction.GuardianForces & (1u << id)) != 0, -1);
                 int level = NativeStatDefinitions.Level(native.Experience, vitals.Definitions.GuardianForces[id]);
-                string AbilityName(int ability, string original, string key) => NativeAbilityMenuMetadata.CommandName(ability, catalog?.AbilityName(ability) ?? Format(key, original, ability), NativeAbilityMenuMetadata.SupportsSummon(id, state.GameplayPreferences.GuardianFormsEnabled, catalog?.FindGuardianForm), Text);
+                string AbilityName(int ability, string original, string key) => ability is >= 257 and <= 260 ? Text("guardian.roster.passive." + ((GuardianAutoSummon)(ability - 256)).ToString().ToLowerInvariant(), vitals.GuardianPassiveName(ability)) : NativeAbilityMenuMetadata.CommandName(ability, ExtensionText(vitals.MenuDefinitions.FindExtension(ability)) ?? catalog?.AbilityName(ability) ?? Format(key, original, ability), NativeAbilityMenuMetadata.SupportsSummon(id, state.GameplayPreferences.GuardianFormsEnabled, catalog?.FindGuardianForm), Text);
+                string PassiveHelp()
+                {
+                    if (definition is { OncePerBattle: true, AutoSummon: GuardianAutoSummon.Phoenix })
+                    {
+                        return Text("guardian.roster.passive.phoenix.help", "Allow automatic revival. GF and auto-summon share one use per battle. Each Phoenix Pinion grants another summon.");
+                    }
+                    return Text("guardian.roster.passive.help", "Allow automatic support while this GF is conscious.");
+                }
                 MenuGuardianForce guardianForce = new()
                 {
                     Id = $"gf-{id}",
                     NativeId = id,
+                    Portrait = vitals.GuardianPortraitId(id),
+                    EligibleCharacters = definition?.Character is null ? null : Enumerable.Range(0, vitals.Records.Length).Where(row => vitals.CanAssignGuardian(row, id)).Select(row => $"character-{row}").ToImmutableHashSet(StringComparer.Ordinal),
                     Owner = ownerRow < 0 ? null : new MenuGuardianForceOwner($"character-{ownerRow}", vitals.Records[ownerRow].CharacterId, CharacterName(state, vitals.Records[ownerRow].CharacterId, names, catalog)),
                     Name = GuardianForceName(state, id, names, catalog),
                     Level = level,
@@ -395,14 +422,15 @@ public static class LiveMenuData
                     Learning = native.Learning == 0 ? "--" : AbilityName(native.Learning, "Ability {0}", "fallback.ability.name"),
                     LearningAbilityId = native.Learning == 0 ? null : native.Learning.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 };
-                int? ownerLevel = ownerRow < 0 ? null : vitals.CharacterLevel(vitals.Records[ownerRow]);
+                int? ownerLevel = ownerRow < 0 ? null : vitals.EffectiveStatLevel(vitals.Records[ownerRow]);
+                NativeCharacterStatPolicy? ownerPolicy = ownerRow < 0 ? null : vitals.Definitions.FindStatPolicy(vitals.Records[ownerRow].CharacterId);
                 foreach (NativeGuardianForceAbility entry in vitals.GuardianForceAbilities(id))
                 {
                     if (entry.Learned)
                     {
                         guardianForce.Abilities.Add(AbilityName(entry.Ability, "Learned ability {0}", "fallback.learned-ability.name"));
                     }
-                    guardianForce.LearningChoices.Add(new MenuAbilityChoice(entry.Ability.ToString(System.Globalization.CultureInfo.InvariantCulture), AbilityName(entry.Ability, "Ability {0}", "fallback.ability.name"), entry.Learned, entry.Progress, entry.RequiredPoints) { Icon = NativeAbilityMenuMetadata.Icon(entry.Ability), Description = catalog?.ReadBonusAbilityDescription(entry.Ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(entry.Ability)) == 0, ownerLevel) ?? Text("projection.ability.description-unavailable", "Ability description unavailable."), IsPassive = NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability), PassiveEnabled = entry.Learned && NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability) && vitals.GuardianForcePassiveAbilityEnabled(id, entry.Ability), PassiveAvailable = entry.Learned && native.HitPoints > 0 });
+                    guardianForce.LearningChoices.Add(new MenuAbilityChoice(entry.Ability.ToString(System.Globalization.CultureInfo.InvariantCulture), AbilityName(entry.Ability, "Ability {0}", "fallback.ability.name"), entry.Learned, entry.Progress, entry.RequiredPoints) { Icon = NativeAbilityMenuMetadata.Icon(entry.Ability, vitals.MenuDefinitions.FindExtension(entry.Ability)), Description = entry.Ability is >= 257 and <= 260 ? PassiveHelp() : ExtensionText(vitals.MenuDefinitions.FindExtension(entry.Ability), help: true) ?? catalog?.ReadBonusAbilityDescription(entry.Ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(entry.Ability)) == 0, ownerLevel, ownerPolicy) ?? Text("projection.ability.description-unavailable", "Ability description unavailable."), IsPassive = vitals.IsToggleableGuardianAbility(entry.Ability), PassiveEnabled = entry.Learned && vitals.IsToggleableGuardianAbility(entry.Ability) && vitals.GuardianForcePassiveAbilityEnabled(id, entry.Ability), PassiveAvailable = entry.Learned && native.HitPoints > 0 });
                     if (entry.Ability == native.Learning && !entry.Learned)
                     {
                         guardianForce.AbilityPoints = entry.Progress;
@@ -614,8 +642,25 @@ public static class LiveMenuData
         return named ?? Nonempty(catalog?.CharacterName(identity)) ?? GameNames.DefaultName(subject);
     }
 
+    internal static int GuardianPortraitId(this NativeCharacterVitals? vitals, int id)
+    {
+        GuardianDefinition? definition = vitals?.GetGuardianDefinition(id);
+        return definition?.Portrait ?? definition?.GrowthSource ?? (id < 16 ? id : 128);
+    }
+
     internal static string GuardianForceName(GameState state, int id, IReadOnlyDictionary<int, string>? names, LiveMenuCatalog? catalog)
     {
+        if (state.CharacterVitals?.GetGuardianDefinition(id) is { } definition)
+        {
+            if (id >= 16)
+            {
+                return state.CharacterVitals.GuardianForces[id].CustomName ?? (catalog is null ? definition.Name! : GuardianRosterText.Name(definition, catalog.SystemText));
+            }
+            if (!string.IsNullOrWhiteSpace(definition.Name))
+            {
+                return Nonempty(names?.GetValueOrDefault(GameNames.GuardianForceSubject(id))) ?? definition.Name;
+            }
+        }
         int subject = GameNames.GuardianForceSubject(id);
         return Nonempty(names?.GetValueOrDefault(subject)) ?? SavedName(state, subject) ?? catalog?.GuardianForceName(id) ?? GameNames.DefaultName(subject);
     }
@@ -660,6 +705,7 @@ public sealed partial class LiveMenuCatalog
 
     internal string StatRulesFingerprint { get; }
     private readonly KernelData kernel;
+    internal ImmutableArray<byte> ExtendedBattleItems { get; }
     private readonly ITextTermSource terms;
     private readonly BattlePlayerStatReader statistics;
     private readonly string[] guardianForceNames;
@@ -680,6 +726,7 @@ public sealed partial class LiveMenuCatalog
     {
         StatRulesFingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(kernelBytes));
         this.kernel = kernel;
+        ExtendedBattleItems = kernel.BattleItems.Count > NativeShopDefinitionReader.FirstFieldItemId ? BattleAssets.ReadExtendedBattleItemIds(kernelBytes) : [];
         this.terms = terms;
         statistics = new BattlePlayerStatReader(kernelBytes);
         this.guardianForceNames = guardianForceNames;
@@ -705,6 +752,10 @@ public sealed partial class LiveMenuCatalog
         System.Text.Encoding encoding = NativeTextEncoding.Create(assets.Resources.Source.Language);
         string[] guardianForceNames = Enumerable.Range(0, 16).Select(id =>
         {
+            if (assets.Resources.ReadText(StaticTextResource.NewGameNames, id) is { Length: > 0 } translated)
+            {
+                return translated;
+            }
             int start = id * 68;
             int end = Array.IndexOf(initial, (byte)0, start, 12);
             return encoding.GetString(initial, start, end < 0 ? 12 : end - start);
@@ -727,7 +778,7 @@ public sealed partial class LiveMenuCatalog
         catalog.fieldCastFlags = NativeMagicMenuTables.ReadFieldCastFlags(ReadMenu("mmagic.bin"));
         catalog.magicSortOrders = NativeMagicMenuTables.ReadSortOrders(ReadMenu("magsort.bin"));
         catalog.magicSortText = NativeMagicMenuTables.ReadSortText(textArchive.GetSection<MngrpStringTableGroupSection>(1), catalog.magicSortOrders);
-        catalog.angeloMoves = NativeAngeloTrainingDefinitionReader.Read(ReadMenu("pet_exp.bin"), ReadMenu("pet_exp.msg"), encoding);
+        catalog.angeloMoves = NativeAngeloTrainingDefinitionReader.Read(ReadMenu("pet_exp.bin"), ReadMenu("pet_exp.msg"), NativeTextEncoding.Create(assets.Resources.TextLanguage(new("menu/pet_exp.msg"))));
         catalog.ReadLocations(ReadMenu("areames.dc1"), encoding, WorldMapLocations.Read(assets.Resources));
         catalog.solomonRing = assets.ReadNativeSolomonRingDefinition();
         catalog.ReadMagazines(ReadMenu("mmag.bin"), textArchive.GetSection<MngrpStringTableSection>(87).Table, assets.ReadNativeWeaponShopDefinitions(), textArchive.GetSection<MngrpOpaqueSection>(7).Content, ReadMenu("magita.TEX"), itemIconKinds);

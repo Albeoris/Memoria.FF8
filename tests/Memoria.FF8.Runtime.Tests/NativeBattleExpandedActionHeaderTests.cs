@@ -17,7 +17,10 @@ public sealed class NativeBattleExpandedActionHeaderTests
 
         BattleModelOwner owner = new BattlePartyActorModel(new($"ally-{ally}"));
         Assert.False(session.ReadBattlePresentationPacketBindings().Aliases.TryEncodeExact(owner, out _));
-        NativeBattleActionHeaderPreparation expected = new(owner, 2, NativeBattleCommandSequenceFixture.Values[2], -1, 1, 2, new(0x47E970, 1, "Fire"));
+        NativeBattleActionHeaderPreparation expected = new(owner, 2, NativeBattleCommandSequenceFixture.Values[2], -1, 1, 2, new(0x47E970, 1, "Fire"))
+        {
+            PresentationData = new(0, 0, 0, 2, 0xCA)
+        };
         Assert.Equal(expected, session.BuildExpandedActionHeaderPreparation(command, Fire));
     }
 
@@ -32,7 +35,10 @@ public sealed class NativeBattleExpandedActionHeaderTests
         BattleActionPresentation command = new("enemy-4", "ally-0", BattleActionPhase.Windup, Request(new BattlePartyActorReference("ally-0")), BattleAbility.EnemyAbility, 9) { NativeSequence = 17 };
 
         NativeBattleActionDataReference? data = showTitle ? new(0x4950A0, 9, "Enemy attack") : null;
-        Assert.Equal(new NativeBattleActionHeaderPreparation(new BattleEnemyActorModel(new("enemy-4")), 8, 17, -2, 9, 44, data), session.BuildExpandedActionHeaderPreparation(command, attack));
+        Assert.Equal(new NativeBattleActionHeaderPreparation(new BattleEnemyActorModel(new("enemy-4")), 8, 17, -2, 9, 44, data)
+        {
+            PresentationData = new(0, 0, 0, 8)
+        }, session.BuildExpandedActionHeaderPreparation(command, attack));
     }
 
     [Fact]
@@ -41,7 +47,10 @@ public sealed class NativeBattleExpandedActionHeaderTests
         BattleSession session = Fixture();
         BattleActionPresentation command = Magic(3) with { NativeQueuedCommand = 247, NativeSequence = 0 };
 
-        Assert.Equal(new NativeBattleActionHeaderPreparation(new BattlePartyActorModel(new("ally-3")), 247, 11, -1, 1, 2, null), session.BuildExpandedActionHeaderPreparation(command, Fire with { Command = 247 }));
+        Assert.Equal(new NativeBattleActionHeaderPreparation(new BattlePartyActorModel(new("ally-3")), 247, 11, -1, 1, 2, null)
+        {
+            PresentationData = new(0, 0, 0, 247)
+        }, session.BuildExpandedActionHeaderPreparation(command, Fire with { Command = 247 }));
     }
 
     [Fact]
@@ -74,7 +83,10 @@ public sealed class NativeBattleExpandedActionHeaderTests
         NativeBattleActionHeaderPreparation header = session.BuildExpandedActionHeaderPreparation(command, Fire);
 
         NativeBattleActionDataReference data = cast ? new(0x495280, 0, "Cast Fire") : new(0x47EBD0, 6, "Draw");
-        NativeBattleActionHeaderPreparation expected = new(new BattlePartyActorModel(new("ally-3")), 6, NativeBattleCommandSequenceFixture.Values[cast ? 9 : 10], -1, 1, cast ? (ushort)2 : (ushort)15, data);
+        NativeBattleActionHeaderPreparation expected = new(new BattlePartyActorModel(new("ally-3")), 6, NativeBattleCommandSequenceFixture.Values[cast ? 9 : 10], -1, 1, cast ? (ushort)2 : (ushort)15, data)
+        {
+            PresentationData = new(0, 0, 0, 6, cast ? (byte)0xCA : null)
+        };
         Assert.Equal(expected, header);
         Assert.Equal(before, NativeBattleTestSnapshots.Json(session.Capture()));
     }
@@ -88,7 +100,10 @@ public sealed class NativeBattleExpandedActionHeaderTests
         BattleSession native = Fixture(expanded: false);
         BattleSession expanded = Fixture();
         BattleActionPresentation command = Magic(ally);
-        NativeBattleActionHeaderPreparation expected = new(new BattlePartyActorModel(new(command.ActorId)), 2, NativeBattleCommandSequenceFixture.Values[2], -1, 1, 2, new(0x47E970, 1, "Fire"));
+        NativeBattleActionHeaderPreparation expected = new(new BattlePartyActorModel(new(command.ActorId)), 2, NativeBattleCommandSequenceFixture.Values[2], -1, 1, 2, new(0x47E970, 1, "Fire"))
+        {
+            PresentationData = new(0, 0, 0, 2, 0xCA)
+        };
 
         Assert.Equal(expected, native.BuildExpandedActionHeaderPreparation(command, Fire));
         Assert.Equal(expected, expanded.BuildExpandedActionHeaderPreparation(command, Fire));

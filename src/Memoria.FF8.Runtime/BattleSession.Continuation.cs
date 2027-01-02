@@ -70,6 +70,7 @@ public sealed partial class BattleSession
             throw new InvalidDataException("Private diagnostic continuation changed its declared preview or scheduling owner.");
         }
         BattlePresentationProcess process = BattlePresentationProcess.Restore(resources, presentation, CreateBattlePresentationServices(), nativeEffectResourceResolver);
+        ValidateRestoredGuardianFormPresentation(process.Graphics);
         if (process.EntryReady && process.Graphics.UiServices is null)
         {
             throw new InvalidDataException("An entered battle continuation requires its current native UI clock services.");

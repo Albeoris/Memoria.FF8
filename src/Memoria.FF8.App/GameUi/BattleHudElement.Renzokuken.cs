@@ -32,7 +32,7 @@ internal sealed partial class BattleHudElement
             canvas.PopClip();
         }
 
-        string title = gauge.TriggerWindowOpen
+        string title = gauge.ShowTriggerPrompt
             ? controller.FormatSystemText("battle.ui.presentnativeshot.renzokuken.trigger.hit", "Renzokuken · {0}: Trigger · Hit {1}", ButtonPromptText.Mark(controller.GunbladeBindingHint), gauge.ContactIndex)
             : controller.SystemText("battle.ui.presentnativeshot.renzokuken", "Renzokuken");
         canvas.Text(title, 21 * Scale * controller.TextScale, Rect(45, 512, 870, 34), theme.Foreground, UiAlignment.Center, UiTextFlow.SingleLine);

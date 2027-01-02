@@ -7,6 +7,6 @@ public static class Ff7BattleGrenadeResources
     public static PcTexture Load(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        return PcTexture.Read(File.ReadAllBytes(Path.Combine(installation.DataDirectory, "battle", "seffect3.tex")));
+        return installation.ReadTexture("battle/seffect3.tex");
     }
 }

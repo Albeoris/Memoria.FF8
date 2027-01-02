@@ -76,10 +76,11 @@ public sealed partial class GameSession
         State = State with { CharacterVitals = vitals with { MenuDefinitions = vitals.MenuDefinitions with { AbilityPointCosts = costs, DrawPolicy = drawPolicy } } };
     }
 
-    public GuardianForceAbilityApplyPreview PreviewGuardianForceAbilities(ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates, GuardianForceAbilityProfile? profile = null, IEnumerable<GuardianForceAbilityReset>? resets = null, string sourceRevision = "", long modGeneration = 0)
+    public GuardianForceAbilityApplyPreview PreviewGuardianForceAbilities(ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates, GuardianForceAbilityProfile? profile = null, IEnumerable<GuardianForceAbilityReset>? resets = null, string sourceRevision = "", long modGeneration = 0, ImmutableArray<GuardianDefinition> roster = default)
     {
         NativeCharacterVitals source = State.CharacterVitals ?? throw new InvalidOperationException("GF editing requires an initialized playthrough.");
-        NativeCharacterVitals result = source.ApplyGuardianForceTemplates(templates) with
+        NativeCharacterVitals selected = !roster.IsDefaultOrEmpty ? source.WithGuardianRoster(roster).ReconcileGuardianUnlocks(State) : source;
+        NativeCharacterVitals result = selected.ApplyGuardianForceTemplates(templates) with
         {
             GuardianForceProfile = profile ?? source.GuardianForceProfile
         };
@@ -104,6 +105,10 @@ public sealed partial class GameSession
             };
         }
         result = result.ApplyGuardianForceTemplates(templates);
+        if (!roster.IsDefault && roster.IsEmpty && !result.GuardianDefinitions.IsEmpty)
+        {
+            result = result.WithGuardianRoster([]);
+        }
         NativeCharacterVitals priorProgress = source.ApplyGuardianForceTemplates(source.ResolveGuardianForceTemplates());
         List<GuardianForceAbilityText> consequences = [];
         for (int id = 0; id < 16; id++)

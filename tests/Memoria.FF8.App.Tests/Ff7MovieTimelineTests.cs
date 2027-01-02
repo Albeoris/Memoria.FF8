@@ -44,6 +44,24 @@ public sealed class Ff7MovieTimelineTests
     }
 
     [Theory]
+    [InlineData(18769, 1001, 36, 36, 1)]
+    [InlineData(29963, 799, 71, 36, 2)]
+    [InlineData(30, 1, 127, 64, 2)]
+    public void ReplacementMoviePreservesCameraIndicesAcrossSeek(int numerator, int denominator, int images, int cameras, int stride)
+    {
+        double fps = (double)numerator / denominator;
+        MovieInformation information = new(1280, 896, fps, images / fps, images);
+        (int count, double rate) = Ff7MovieSource.ReadTimeline(information, true, cameras);
+        Assert.Equal(cameras, count);
+        Assert.Equal(fps / stride, rate);
+        Ff7MovieSource source = new("clip.avi", information, count, rate);
+        int restored = cameras / 2;
+        Assert.Equal(restored * stride, MovieFrameTimeline.FrameAt(restored / rate, information));
+        MovieFrameTimeline timeline = new(source.NativeInformation, restored);
+        Assert.Equal(Enumerable.Range(restored, cameras - restored), timeline.AdvanceTo(information.DurationSeconds));
+    }
+
+    [Theory]
     [InlineData(24, 24)]
     [InlineData(29.97, 30)]
     [InlineData(60, 60)]

@@ -41,7 +41,7 @@ The original edition has 45 achievements. All 45 have condition handlers. The au
 | 28 | First salary | Implemented | Actual accepted salary payment in field or world gameplay. |
 | 29 | Choco loot | Implemented | A confirmed companion return or native import processes at least one new A–D find. |
 | 30 | Omega Destroyed | Implemented | Current tutorial availability bit 127 (Proof of Omega), including the accepted live original death-AI publication. Field victory alone cannot qualify. |
-| 31 | Obel Lake Secret | Implemented | Both required known saved world quest bits are set. |
+| 31 | Obel Lake Secret | Implemented | Both saved reward flags are known and set for Minde Isle and Mordred Plains (world event bits 32 and 33). |
 | 32 | UFO | Implemented | Saved PuPu completion flag observed on accepted victory. |
 | 33 | Cards Club Master | Implemented | Accepted card transfer gains a card from the final CC opponent. |
 | 34 | Loser | Implemented | Accepted card transfer loses a rare card. |
@@ -58,7 +58,9 @@ The original edition has 45 achievements. All 45 have condition handlers. The au
 
 ## Delivery and extension
 
-The original player host samples persistent owner predicates once per second and on flush, outside active encounter transactions. Battle completions, Stock Draw, draw-point writes, card transfers, movie requests and salary payments publish separate immutable facts at their accepted boundaries. Both event queues and their cursors survive checkpoint save/restore. Loading an older checkpoint retains already accepted pending delivery; missing legacy action ledgers do not reconstruct historical draws. Current persistent conditions can be observed after importing an existing save.
+The original player host samples persistent owner predicates once per second and on flush, outside active encounter transactions. Battle completions, Stock Draw, draw-point writes, card transfers, movie requests and salary payments publish separate immutable facts at their accepted boundaries. Both event queues and their cursors survive checkpoint save/restore. Loading an older checkpoint retains already accepted pending delivery. Missing legacy action ledgers do not reconstruct historical draws.
+
+Portable saves remove account identity. The first observation after loading offers the current unbound state receipt to the local profile even if the save records it as acknowledged. The profile ignores receipts it already holds, so loading a completed quest into another profile can unlock the achievement without repeating it on subsequent loads.
 
 Accepted native battle publications also observe their current GF, magic-vitals, item and card owners. A GF drawn during combat can therefore unlock before the result screen, and its accepted observation survives a later defeat or rollback. Diablos keeps its distinct original result-boundary rule. General state observations use accepted snapshots rather than reproducing the original asynchronous worker's exact scheduling.
 

@@ -64,6 +64,10 @@ public static partial class NativeTableMods
 
     private static string? Prescription(string path)
     {
+        if (path.StartsWith(CombatFormulaResources.Directory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return CombatFormulaResources.Contract;
+        }
         if (path.StartsWith(NativeActionFormulaResources.DamageStagesDirectory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
             return NativeActionFormulaResources.DamageStagesContract;
@@ -116,6 +120,7 @@ public static partial class NativeTableMods
             NativeStockIdentityResources.DocumentPath => NativeStockIdentityResources.Contract,
             NativeBattleStageMotionResources.DocumentPath => NativeBattleStageMotionResources.Contract,
             NativeBattlePresentationRateResources.DocumentPath => NativeBattlePresentationRateResources.Contract,
+            NativeGunbladeTriggerResources.DocumentPath => NativeGunbladeTriggerResources.Contract,
             _ => null
         };
     }
@@ -265,7 +270,7 @@ public static partial class NativeTableMods
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria))
         {
             string? contract = file.CompatibilityContract ?? Prescription(file.RelativePath);
-            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract or NativeEffectPresentationPolicies.Contract or NativeEffectProgramAliases.Contract or NativeCinematicProgramAliases.Contract or NativeBattleStageMotionResources.Contract or NativeBattlePresentationRateResources.Contract or NativeBattleStatusBarrierResources.Contract or NativeDamagePreparationResources.Contract or NativeEnemyFixedLevelResources.Contract or NativeStockIdentityResources.Contract or NativeBattleCommandVariantResources.Contract)
+            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or CombatFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract or NativeEffectPresentationPolicies.Contract or NativeEffectProgramAliases.Contract or NativeCinematicProgramAliases.Contract or NativeBattleStageMotionResources.Contract or NativeBattlePresentationRateResources.Contract or NativeGunbladeTriggerResources.Contract or NativeBattleStatusBarrierResources.Contract or NativeDamagePreparationResources.Contract or NativeEnemyFixedLevelResources.Contract or NativeStockIdentityResources.Contract or NativeBattleCommandVariantResources.Contract)
                 || !active.TryGetValue(file.PackageId, out ModPackage? package))
             {
                 continue;
@@ -294,9 +299,14 @@ public static partial class NativeTableMods
                     stockIdentities.Add((file, NativeStockIdentityResources.ReadDocument(input)));
                     continue;
                 }
-                if (contract is NativeActionFormulaResources.WeaponDamageContract or NativeActionFormulaResources.Contract)
+                if (contract is NativeActionFormulaResources.WeaponDamageContract or NativeActionFormulaResources.Contract or CombatFormulaResources.Contract)
                 {
-                    ResourceKey key = contract == NativeActionFormulaResources.Contract ? NativeActionFormulaResources.Key : NativeActionFormulaResources.ValidateWeaponDamage(input);
+                    ResourceKey key = contract switch
+                    {
+                        CombatFormulaResources.Contract => CombatFormulaResources.Key,
+                        NativeActionFormulaResources.Contract => NativeActionFormulaResources.Key,
+                        _ => NativeActionFormulaResources.ValidateWeaponDamage(input)
+                    };
                     if (!damageDocuments.TryGetValue(key, out List<(ModFile File, byte[] Bytes)>? contributions))
                     {
                         damageDocuments.Add(key, contributions = []);
@@ -320,6 +330,7 @@ public static partial class NativeTableMods
                     NativeBattleStageMotionResources.Contract => (NativeBattleStageMotionResources.Validate(input), input),
                     NativeBattleStatusBarrierResources.Contract => (NativeBattleStatusBarrierResources.Validate(input), input),
                     NativeBattlePresentationRateResources.Contract => (NativeBattlePresentationRateResources.Validate(input), input),
+                    NativeGunbladeTriggerResources.Contract => (NativeGunbladeTriggerResources.ValidateSelected(input, selected ?? throw new NotSupportedException("Gunblade trigger windows require the selected game resources.")), input),
                     NativeCinematicProgramAliases.Contract => (NativeCinematicProgramAliases.ValidateSelected(input, selected ?? throw new NotSupportedException("Cinematic aliases require selected trusted game resources.")), input),
                     NativeEffectProgramAliases.Contract => (NativeEffectProgramAliases.ValidateSelected(input, selected ?? throw new NotSupportedException("Native effect aliases require selected trusted game resources.")), input),
                     _ => (NativeBattleEffectScriptPolicies.Validate(input), input)
@@ -355,8 +366,9 @@ public static partial class NativeTableMods
             {
                 byte[][] documents = contributions.Select(item => item.Bytes).ToArray();
                 bool actionFormulas = key == NativeActionFormulaResources.Key;
-                byte[] bytes = actionFormulas ? NativeActionFormulaResources.ComposeFormulas(documents) : NativeActionFormulaResources.ComposeWeaponDamage(documents);
-                string contract = actionFormulas ? NativeActionFormulaResources.Contract : NativeActionFormulaResources.WeaponDamageContract;
+                bool combat = key == CombatFormulaResources.Key;
+                byte[] bytes = combat ? CombatFormulaResources.Compose(documents, selected.Read(new ResourceKey("main/kernel.bin"))) : actionFormulas ? NativeActionFormulaResources.ComposeFormulas(documents) : NativeActionFormulaResources.ComposeWeaponDamage(documents);
+                string contract = combat ? CombatFormulaResources.Contract : actionFormulas ? NativeActionFormulaResources.Contract : NativeActionFormulaResources.WeaponDamageContract;
                 result.Add(new(key, contract, catalog.Generation, string.Join(";", contributions.Select(item => $"{item.File.PackageId}:{item.File.RelativePath}")), bytes));
                 owners.UnionWith(contributions.Select(item => item.File.PackageId));
             }

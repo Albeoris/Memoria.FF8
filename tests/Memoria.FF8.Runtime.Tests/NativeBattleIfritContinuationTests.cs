@@ -6,6 +6,32 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleIfritContinuationTests
 {
     [Theory]
+    [InlineData(false, 0x50000u, 0x40000u)]
+    [InlineData(true, 0xA0000u, 0x80000u)]
+    public void Finisher_publishes_separate_model_and_stream_banks_for_the_selected_edition(bool remastered, uint work, uint stream)
+    {
+        NativeBattleWaterExecutionFrame frame = Fixture(512, OriginalOwner(6), originalProjection: true, remastered: remastered);
+        NativeBattleWaterInitializationResource first = new(0x1000, 0x1000, NativeBattleEffectNodeMemory.ArenaAddress + 0x1000);
+        NativeBattleWaterInitializationResource second = new(0x2000, 0x10000, NativeBattleEffectNodeMemory.ArenaAddress + 0x2000);
+        uint buffer = NativeBattleEffectNodeMemory.ArenaAddress;
+        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(201);
+        NativeBattleArchiveFile file = new(checked((ushort)(profile.SourceBase + 2)), "part", [1, 2, 3, 4]);
+        NativeBattleCinematicResources resources = NativeBattleCinematicTextureMetadataTests.Resources(profile.InitializationAddress) with { RemasteredDoubledWorkOffsets = remastered, Files = [file] };
+        NativeBattleWaterExecutionFrame result = NativeBattleIfritContinuation.InitializeSceneDependencies(frame, first, second, buffer, resources.RemasteredDoubledWorkOffsets);
+        uint manager = WaterSchedulerFixture.ReadCoreDword(result, 0x27973EC);
+        Assert.Equal(buffer + work, WaterSchedulerFixture.ReadCoreDword(result, manager + 0x70));
+        Assert.Equal(buffer + work, WaterSchedulerFixture.ReadCoreDword(result, manager + 0x74));
+        Assert.Equal(buffer + stream, WaterSchedulerFixture.ReadCoreDword(result, manager + 0xB8));
+
+        result = WaterSchedulerFixture.CoreWord(result, manager + 0xA0, checked((ushort)profile.SourceBase));
+        result = WaterSchedulerFixture.CoreDword(result, 0x2797450, first.Address + 0x286).WriteTemporaryWord(0x14A, 0x8406);
+        NativeBattleCinematicIoStep read = NativeBattleCinematicIoCommands.Execute(result, new(first.ArenaOffset, first.Length, first.Address), resources, profile.LoadCallback);
+        NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = read.Frame.Arena, ScriptedEffects = read.Frame.Core, Cursor = 0 };
+        NativeBattleWaterIoQueued queued = NativeBattleCinematicIoCommands.CopyAndQueue(memory, NativeBattleFileIoState.FromColdProcess(), read.Request!, resources);
+        Assert.Equal(file.Bytes.ToArray(), queued.Memory.Arena!.Read(checked((int)stream), file.Bytes.Length));
+    }
+
+    [Theory]
     [InlineData(512, -62, true)]
     [InlineData(2048, 52, true)]
     [InlineData(512, -62, false)]
@@ -16,7 +42,7 @@ public sealed class NativeBattleIfritContinuationTests
         NativeBattleWaterExecutionFrame independent = NativeBattleTestSnapshots.Independent(input);
         NativeBattleWaterInitializationResource first = new(0x1000, 0x1000, NativeBattleEffectNodeMemory.ArenaAddress + 0x1000);
         NativeBattleWaterInitializationResource second = new(0x2000, 0x10000, NativeBattleEffectNodeMemory.ArenaAddress + 0x2000);
-        NativeBattleWaterExecutionFrame Run(NativeBattleWaterExecutionFrame frame) => NativeBattleIfritContinuation.InitializeSceneDependencies(frame, first, second, NativeBattleEffectNodeMemory.ArenaAddress + 0x70000);
+        NativeBattleWaterExecutionFrame Run(NativeBattleWaterExecutionFrame frame) => NativeBattleIfritContinuation.InitializeSceneDependencies(frame, first, second, NativeBattleEffectNodeMemory.ArenaAddress + 0x70000, doubleWorkOffsets: false);
         NativeBattleWaterExecutionFrame result = Run(input);
         Assert.Equal(expectedCameraAngle << 16, unchecked((int)WaterSchedulerFixture.ReadSlotDword(result, 4, 0x60)));
         Assert.Equal(1747 << 16, unchecked((int)WaterSchedulerFixture.ReadSlotDword(result, 5, 0x5C)));
@@ -70,7 +96,7 @@ public sealed class NativeBattleIfritContinuationTests
         frame = frame with { Arena = frame.Arena.Write(0x10000 + sourceOffset, BitConverter.GetBytes(instruction)) };
         int calls = 0;
         NativeBattleCinematicModelServices model = new((_, _) => throw new Xunit.Sdk.XunitException("Unexpected model preparation."), (_, _) => throw new Xunit.Sdk.XunitException("Unexpected animation read."));
-        Assert.Contains("initialization instruction", Assert.Throws<InvalidDataException>(() => NativeBattleIfritContinuation.Initialize(frame, new(0x10000, 0x2000, NativeBattleEffectNodeMemory.ArenaAddress + 0x10000), new(0x2000, 0x10000, NativeBattleEffectNodeMemory.ArenaAddress + 0x2000), NativeBattleEffectNodeMemory.ArenaAddress + 0x70000, model, (current, offset) =>
+        Assert.Contains("initialization instruction", Assert.Throws<InvalidDataException>(() => NativeBattleIfritContinuation.Initialize(frame, new(0x10000, 0x2000, NativeBattleEffectNodeMemory.ArenaAddress + 0x10000), new(0x2000, 0x10000, NativeBattleEffectNodeMemory.ArenaAddress + 0x2000), NativeBattleEffectNodeMemory.ArenaAddress + 0x70000, doubleWorkOffsets: false, model, (current, offset) =>
         {
             calls++;
             return current;
@@ -84,7 +110,7 @@ public sealed class NativeBattleIfritContinuationTests
         NativeBattleWaterExecutionFrame frame = InitializationFixture();
         int calls = 0;
         NativeBattleCinematicModelServices model = new((_, _) => throw new Xunit.Sdk.XunitException("Unexpected model preparation."), (_, _) => throw new Xunit.Sdk.XunitException("Unexpected animation read."));
-        Assert.Contains("random state", Assert.Throws<InvalidDataException>(() => NativeBattleIfritContinuation.Initialize(frame, new(0x10000, 0x2000, NativeBattleEffectNodeMemory.ArenaAddress + 0x10000), new(0x2000, 0x10000, NativeBattleEffectNodeMemory.ArenaAddress + 0x2000), NativeBattleEffectNodeMemory.ArenaAddress + 0x70000, model, (current, offset) =>
+        Assert.Contains("random state", Assert.Throws<InvalidDataException>(() => NativeBattleIfritContinuation.Initialize(frame, new(0x10000, 0x2000, NativeBattleEffectNodeMemory.ArenaAddress + 0x10000), new(0x2000, 0x10000, NativeBattleEffectNodeMemory.ArenaAddress + 0x2000), NativeBattleEffectNodeMemory.ArenaAddress + 0x70000, doubleWorkOffsets: false, model, (current, offset) =>
         {
             calls++;
             return current with { Random = current.Random.Draw(out _) };
@@ -112,9 +138,13 @@ public sealed class NativeBattleIfritContinuationTests
         return frame with { Arena = frame.Arena.Write(0x10000, source) };
     }
 
-    private static NativeBattleWaterExecutionFrame Fixture(ushort acceleration, BattleModelOwner caster, bool originalProjection)
+    private static NativeBattleWaterExecutionFrame Fixture(ushort acceleration, BattleModelOwner caster, bool originalProjection, bool remastered = false)
     {
         NativeBattleWaterExecutionFrame frame = WaterSchedulerFixture.Create();
+        if (remastered)
+        {
+            frame = frame with { Arena = NativeBattleEffectArena.ClearRemastered().Write(0x2000, frame.Arena.Read(0x2000, 0x200)) };
+        }
         frame = WaterSchedulerFixture.CoreDword(frame, 0x27973C0, 0x2797628);
         frame = WaterSchedulerFixture.CoreDword(frame, 0x2798A6C, NativeBattleEffectNodeMemory.ArenaAddress + 0x2000);
         frame = WaterSchedulerFixture.CoreWord(frame, NativeBattleScriptedEffectMemory.Address + 0x38, 8);
@@ -124,7 +154,9 @@ public sealed class NativeBattleIfritContinuationTests
         frame = frame with { Arena = frame.Arena.WriteExecutionReference(0x201B, 1, new BattleExecutionReference.Model(caster), originalProjection ? OriginalAliases.EncodeOperand(caster, 1) : null) };
         byte[] source = new byte[0x1000];
         Word(0xFE, 0x21);
+        Word(0x102, 5);
         Word(0x106, 0x1021);
+        Word(0x10A, 4);
         Word(0x10E, 0xB1);
         Word(0x110, 4);
         Word(0x11C, 0x7D);

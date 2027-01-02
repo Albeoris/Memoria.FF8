@@ -62,20 +62,24 @@ public sealed partial class BattleSession
         StageExpandedHostedControl(new BattlePresentationProcess.HostedDispatchControl.StatusClear(ReadPresentationModelOwner(actor.Id), 23));
     }
 
-    private bool IsHeldByNativeRearFacing(BattleAttackCommand packet)
+    private bool IsHeldCommand(BattleAttackCommand packet)
     {
+        if (packet.Ability == BattleAbility.Technique && GetActor(packet.ActorId).AirborneTicks.HasValue)
+        {
+            return true;
+        }
         return packet is { NativePlayerReaction: null, NativeAiCallbackStage: null or 1, RosterOperation: null } && packet.ExpandedAiCallback is null or { Stage: 1 } &&
             GetActor(packet.ActorId) is { NativeRearFacingFreeze.DelayReadyTurn: true } actor && (NativeBattleStatusBits(actor) & NativeRearFacingRule.Status) != 0;
     }
 
     private bool SelectRunnableNativeCommand()
     {
-        if (!actions.TryPeek(out BattleAttackCommand? head) || !IsHeldByNativeRearFacing(head))
+        if (!actions.TryPeek(out BattleAttackCommand? head) || !IsHeldCommand(head))
         {
             return head is not null;
         }
         BattleAttackCommand[] queued = actions.ToArray();
-        int firstRunnable = Array.FindIndex(queued, packet => !IsHeldByNativeRearFacing(packet));
+        int firstRunnable = Array.FindIndex(queued, packet => !IsHeldCommand(packet));
         if (firstRunnable < 0)
         {
             return false;

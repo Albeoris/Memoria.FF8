@@ -9,7 +9,7 @@ public sealed partial class Ff7FieldHost
 
     public Ff7NativeMusicTimeline DescribeNativeMusic(int track)
     {
-        return (NativeMusicTimeline ?? throw new NotSupportedException("FFVII music playback status requires its original MIDI timeline source."))(NormalizeNativeMusicTrack(track));
+        return (NativeMusicTimeline ?? throw new NotSupportedException("FFVII music playback status requires its original MIDI timeline source."))(NormalizeNativeMusicTrack(track, ExternalOpeningMusic));
     }
 
     public bool ReadNativeMusicPlaying()
@@ -41,7 +41,7 @@ public sealed partial class Ff7FieldHost
             {
                 return;
             }
-            int track = NormalizeNativeMusicTrack(command.Parameter0);
+            int track = NormalizeNativeMusicTrack(command.Parameter0, ExternalOpeningMusic);
             if (command.Operation == 0x18)
             {
                 BeginNativeMusicTransition(track, unchecked((byte)command.Parameter1));

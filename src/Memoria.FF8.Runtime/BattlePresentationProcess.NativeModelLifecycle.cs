@@ -111,7 +111,7 @@ public sealed partial class BattlePresentationProcess
                 models = graphics.ActorModels;
                 model = models.Get(owner);
             }
-            if (!encounterArrivalActive && (model.Flags0 & 2) != 0 && (model.Flags0 & 8) == 0 && !((model.Flags8!.Value & 0x18) != 0 && (model.ResourceFlags44!.Value & 0x40) != 0) && (flags & 0x201) == 0)
+            if (!encounterArrivalActive && (model.Flags0 & 2) != 0 && (model.Flags0 & 8) == 0 && !((model.Flags8!.Value & 0x18) != 0 && (model.ResourceFlags44!.Value & 0x40) != 0) && (flags & 0x201) == 0 && !HoldNativeGunbladePose(graphics, owner, model))
             {
                 NativeBattleGraphicsResource originalResource = ReadStandingPresentationModelResource(graphics, owner) ?? throw new InvalidDataException("Native graphics callback lost its standing resource binding.");
                 NativeBattleGraphicsResource resource = NativeGraphicsPoseResource(graphics, owner);
@@ -120,6 +120,7 @@ public sealed partial class BattlePresentationProcess
                 {
                     step = NativeBattleSequenceMachine.Advance(owner, model, resource, new(NativeEntryAdvantage, NativeCamera?.Mask)
                     {
+                        GunbladeAttackPoseDivisor = this.resources.NativeGraphics?.Rules.GunbladeTriggers?.AttackPoseDivisor ?? 1,
                         OriginalResource = model.ModelId4 >= 16 ? model.OriginalResourceRow104 == model.ActiveResourceRow100 && model.ResourceMagicId is null ? resource : ResolveNativeEnemyResource(model.OriginalResourceRow104 ?? throw new NotSupportedException("Native enemy original resource row remains unknown."), originalResource) : originalResource,
                         GlobalRandom = NextNativeGlobalRandom,
                         BindModelRing90 = (current, selector) =>

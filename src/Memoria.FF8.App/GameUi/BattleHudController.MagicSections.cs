@@ -26,6 +26,12 @@ public sealed partial class BattleHudController
         {
             return [];
         }
+        if (actor.MagicPoints is { } pool)
+        {
+            var supported = pool.Spells.Keys.Order().Select(id => session.GetActionDefinition(BattleAbility.Magic, id)).OfType<BattleActionDefinition>().Where(session.SupportsExpandedAction).ToArray();
+            var blocked = pool.Unavailable.Concat(pool.Spells.Where(pair => !supported.Any(action => action.Id == pair.Key)).Select(pair => pair.Value.Name));
+            return [.. supported, .. blocked.Select((name, index) => new BattleActionDefinition(BattleAbility.Magic, -1 - index, name, BattleActionEffect.Native, 0, false, Available: false))];
+        }
         return session.ActionDefinitions.Where(action => action.Ability == BattleAbility.Magic && session.SupportsExpandedAction(action) && actor.MagicStocks.Any(stock => stock.Id == action.Id && stock.Count > 0) && session.QuoteMagic(actor.Id, action.Id).Capacity > 0).OrderBy(action => action.Id).ToArray();
     }
 
