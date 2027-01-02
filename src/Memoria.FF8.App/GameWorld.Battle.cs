@@ -900,6 +900,11 @@ internal sealed partial class GameWorld
                 RemainingEnemyExperience = active.CaptureEscapeRemainingExperience()
             };
         }
+        if (result.RewardPolicy == BattleRewardPolicy.NativeCombat)
+        {
+            // Carried with the result and applied only when the result commits.
+            result = result with { Bestiary = active.ObserveBestiary() };
+        }
         result.Validate();
         return result;
     }
@@ -982,7 +987,7 @@ internal sealed partial class GameWorld
         Action? publishVisitors = PrepareVisitorSettlement(result, owners.Rewards);
         byte achievementFlags = BattleResources.LoadEncounter(expected.Formation).Flags;
         PendingEntityName[] pendingNames = result.NativeScriptEffects.AcquiredGuardianForces.Select(id => GameNames.GuardianForceSubject(id)).Select(subject => new PendingEntityName(subject, ReadNameDefault(subject), "battle:" + expected.OccurrenceId)).ToArray();
-        session.CommitBattleResult(expected, owners.CharacterVitals, owners.Economy, owners.Cards, variables, savedFlags, result.NativeScriptEffects.SavedBattleFlagsBefore, result.NativeCrtRandomAfter, result.NativeCrtRandomBefore, result.NativeScriptEffects.SavedBattleFlagsSetMask, result.NativeScriptEffects.SavedBattleFlagsClearMask, result.NativeScannedModelsBefore, result.NativeScannedModelsAfter, result.NativeScriptEffects.LimitSpecialFlagsBefore, result.NativeScriptEffects.LimitSpecialFlagsAfter, result.NativeScriptEffects.LimitSpecialSetMask, result.NativeScriptEffects.ShotFlagsBefore, result.NativeScriptEffects.ShotFlagsAfter, result.NativeScriptEffects.ShotFlagsSetMask, result.NativeGlobalRandomChange, result.NativeKnownMagicBefore, result.NativeKnownMagicAfter, guardianForceCounters: result.GuardianForceCounterChanges, achievementDefeats: result.RewardPolicy == BattleRewardPolicy.NativeCombat ? result.EnemyDefeats : [], achievementOutcome: result.Outcome, achievementFormationFlags: achievementFlags, achievementRewardPolicy: result.RewardPolicy, chocoboRewardsBefore: result.ChocoboRewardsBefore, chocoboRewardsAfter: result.ChocoboRewardsAfter, nativeResult: result.NativeResult, enemyVariantRandom: result.EnemyVariants?.Random, grantedDrops: owners.GrantedDrops, blueMagicLearning: result.NativeScriptEffects.BlueMagicLearning);
+        session.CommitBattleResult(expected, owners.CharacterVitals, owners.Economy, owners.Cards, variables, savedFlags, result.NativeScriptEffects.SavedBattleFlagsBefore, result.NativeCrtRandomAfter, result.NativeCrtRandomBefore, result.NativeScriptEffects.SavedBattleFlagsSetMask, result.NativeScriptEffects.SavedBattleFlagsClearMask, result.NativeScannedModelsBefore, result.NativeScannedModelsAfter, result.NativeScriptEffects.LimitSpecialFlagsBefore, result.NativeScriptEffects.LimitSpecialFlagsAfter, result.NativeScriptEffects.LimitSpecialSetMask, result.NativeScriptEffects.ShotFlagsBefore, result.NativeScriptEffects.ShotFlagsAfter, result.NativeScriptEffects.ShotFlagsSetMask, result.NativeGlobalRandomChange, result.NativeKnownMagicBefore, result.NativeKnownMagicAfter, guardianForceCounters: result.GuardianForceCounterChanges, achievementDefeats: result.RewardPolicy == BattleRewardPolicy.NativeCombat ? result.EnemyDefeats : [], achievementOutcome: result.Outcome, achievementFormationFlags: achievementFlags, achievementRewardPolicy: result.RewardPolicy, chocoboRewardsBefore: result.ChocoboRewardsBefore, chocoboRewardsAfter: result.ChocoboRewardsAfter, nativeResult: result.NativeResult, enemyVariantRandom: result.EnemyVariants?.Random, grantedDrops: owners.GrantedDrops, blueMagicLearning: result.NativeScriptEffects.BlueMagicLearning, bestiary: result.Bestiary);
         publishVisitors?.Invoke();
         Events.Scene.UnlockedTutorials.UnionWith(result.NativeScriptEffects.UnlockedTutorials);
         session.EnqueueEntityNames(pendingNames);

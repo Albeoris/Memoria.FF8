@@ -43,6 +43,9 @@ setting.atb-gauges	ATB gauges	Jauges ATB	ATB-Balken	Barre ATB	Barras ATB	ATBゲ�
 setting.atb-gauges.option.0	On	Oui	Ein	Sì	Sí	オン	Вкл.
 setting.atb-gauges.option.1	Hidden in Turn-Based	Masquées au tour par tour	Rundenbasiert ausgeblendet	Nascoste a turni	Ocultas por turnos	ターン制では非表示	Скрыты в пошаговом
 setting.atb-gauges.option.2	Off	Non	Aus	No	No	オフ	Выкл.
+setting.bestiary-list	Bestiary list	Liste du Bestiaire	Bestiarium-Liste	Elenco del Bestiario	Lista del Bestiario	モンスター図鑑の一覧	Список бестиария
+setting.bestiary-list.option.0	All enemies	Tous les ennemis	Alle Gegner	Tutti i nemici	Todos los enemigos	すべての敵	Все враги
+setting.bestiary-list.option.1	Found only	Découverts seulement	Nur gefundene	Solo scoperti	Solo descubiertos	発見済みのみ	Только найденные
 battle.hud.turn-order	ORDER	ORDRE	REIHENFOLGE	ORDINE	ORDEN	行動順	ПОРЯДОК
 setting.text-font-source	Font source	Source des polices	Schriftquelle	Origine dei caratteri	Origen de las fuentes	フォントの種類	Источник шрифтов
 setting.text-layout	Text layout	Mise en page du texte	Textlayout	Impaginazione del testo	Distribución del texto	テキストのレイアウト	Компоновка текста

@@ -27,6 +27,8 @@ public sealed record GameplaySaveCollections
     [JsonRequired]
     public required ImmutableArray<uint>? KnownMagic { get; init; }
     public BattleDropHistory KnownDrops { get; init; } = new();
+    // Optional so saves from before the Bestiary load with an empty one.
+    public BestiaryRecord Bestiary { get; init; } = new();
     [JsonRequired]
     public required ImmutableArray<uint>? ScannedModels { get; init; }
     [JsonRequired]
@@ -44,6 +46,7 @@ public sealed record GameplaySaveCollections
         state.KnownMagic?.Validate();
         state.ScannedModels?.Validate();
         BattleDropHistory.Validate(state.KnownDrops);
+        BestiaryRecord.Validate(state.Bestiary);
         state.ChocoboRewards.Validate();
         return new()
         {
@@ -59,6 +62,7 @@ public sealed record GameplaySaveCollections
             KnownMagic = state.KnownMagic?.Words,
             ScannedModels = state.ScannedModels?.Words,
             KnownDrops = state.KnownDrops,
+            Bestiary = state.Bestiary,
             RefinedCardIds = state.RefinedCardIds
         };
     }
@@ -77,6 +81,7 @@ public sealed record GameplaySaveCollections
         Cards?.Validate();
         ChocoboRewards.Validate();
         BattleDropHistory.Validate(KnownDrops);
+        BestiaryRecord.Validate(Bestiary);
         if (Recipes is { } recipes && ((recipes.MagazineRecipes & ~recipes.Discovered) != 0 || (recipes.MagazineRecipes & 0xF0000000u) != 0 || (recipes.ObtainedWeapons & 0xF0000000u) != 0))
         {
             throw new InvalidDataException("Gameplay weapon recipe bits are malformed.");

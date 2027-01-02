@@ -5,7 +5,13 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
-internal sealed record TargetScanData(string Title, string Name, string Description, int? Level, long? Hp, long? MaximumHp, int Strength, int Vitality, int Speed, int Magic, int Spirit, int Evasion, IReadOnlyList<TargetScanResistance> Elements, IReadOnlyList<TargetScanResistance> Statuses, TargetScanDrops? Drops = null);
+internal sealed record TargetScanData(string Title, string Name, string Description, int? Level, long? Hp, long? MaximumHp, int Strength, int Vitality, int Speed, int Magic, int Spirit, int Evasion, IReadOnlyList<TargetScanResistance> Elements, IReadOnlyList<TargetScanResistance> Statuses, TargetScanDrops? Drops = null)
+{
+    /// <summary>Shows ??? for every stat, as before the enemy has been scanned.</summary>
+    public bool MaskStats { get; init; }
+    /// <summary>A paged column drawn in place of <see cref="Drops"/>, used by the Bestiary.</summary>
+    public TargetScanSide? Side { get; init; }
+}
 internal readonly record struct TargetScanResistance(string Name, UiImageSource? Icon, int Percent);
 
 internal static partial class TargetScanScreen
@@ -55,7 +61,12 @@ internal static partial class TargetScanScreen
         {
             return;
         }
-        if (data.Drops is { } drops)
+        if (data.Side is { } side)
+        {
+            layout = FitWithDrops(layout.Bounds);
+            DrawSide(canvas, theme, layout, textScale, side);
+        }
+        else if (data.Drops is { } drops)
         {
             layout = FitWithDrops(layout.Bounds);
             DrawDrops(canvas, theme, layout, textScale, drops, localize);
@@ -106,7 +117,7 @@ internal static partial class TargetScanScreen
             float x = 22 + column * 137;
             float y = 591 + row * 32;
             Label(Text("stat." + stat, fallback), 19, x, y, 72, 31);
-            Label(stat == "evasion" ? Percent(value) : value.ToString(CultureInfo.CurrentCulture), 19, x + 72, y, 54, 31, alignment: UiAlignment.End);
+            Label(data.MaskStats ? "???" : stat == "evasion" ? Percent(value) : value.ToString(CultureInfo.CurrentCulture), 19, x + 72, y, 54, 31, alignment: UiAlignment.End);
         }
 
         void ResistancePanel(string title, IReadOnlyList<TargetScanResistance> entries, float y, float height, bool status)

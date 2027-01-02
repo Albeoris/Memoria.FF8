@@ -46,6 +46,7 @@ public sealed partial class MenuController
         RegisterFontPickerScreen();
         RegisterAppearanceEditor();
         RegisterTurnOrderEditor();
+        RegisterBestiaryEntryScreen();
         RegisterQuickSaveRetentionScreen();
         RegisterGameplayTuningScreens();
         RegisterBattleLoadoutScreens();
@@ -403,7 +404,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (NavigateTurnOrderEditor(input))
+        if (NavigateTurnOrderEditor(input) || NavigateBestiaryEntry(input))
         {
             return;
         }
@@ -1140,7 +1141,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (ExecuteRoster(action) || ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action) || ExecuteTitleMusicAction(action))
+        if (ExecuteBestiaryAction(action) || ExecuteRoster(action) || ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action) || ExecuteTitleMusicAction(action))
         {
             return;
         }

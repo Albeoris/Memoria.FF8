@@ -813,6 +813,51 @@ public sealed class NativePlayerDrawTests
         Assert.Equal(JsonSerializer.Serialize(fixedScale.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 
+    [Fact]
+    public void AZeroGainStockTeachesTheBestiaryNothing()
+    {
+        // Fire is already at 100, so the Stock succeeds but adds nothing.
+        BattleDefinition definition = CreateWithSecondCaster().Capture().Definition;
+        BattleCombatantDefinition[] actors = definition.Combatants.ToArray();
+        NativeMagicStock[] stocks = Enumerable.Repeat(new NativeMagicStock(0, 0), 32).ToArray();
+        stocks[7] = new(1, 100);
+        actors[0] = actors[0] with { NativeMagicInventory = stocks };
+        BattleSession battle = CreateHosted(definition with { Combatants = actors });
+        battle.QueueAction("party", "source", BattleAbility.Draw, 1);
+        StepDraw(battle);
+        Assert.False(battle.ActiveAction!.NativeDraw!.Failed);
+        Assert.Equal(0, battle.ActiveAction.NativeDraw.Added);
+        Complete(battle);
+
+        Assert.Null(Assert.Single(battle.Events, entry => entry.Kind == "Draw").DrawnMagicId);
+        Assert.Empty(battle.ObserveBestiary().Draws);
+    }
+
+    [Fact]
+    public void ASuccessfulCastTeachesTheBestiaryItsSpell()
+    {
+        BattleSession battle = CreateWithSecondCaster();
+        battle.QueueAction("party", "source", BattleAbility.Draw, 2, true, drawCastTargetId: "ally");
+        StepDraw(battle);
+        Assert.False(battle.ActiveAction!.NativeDraw!.Failed);
+        Complete(battle);
+
+        Assert.Equal(2, Assert.Single(battle.Events, entry => entry.Kind == "Draw").DrawnMagicId);
+        Assert.Equal(2, Assert.Single(battle.ObserveBestiary().Draws).MagicId);
+    }
+
+    [Fact]
+    public void AStockThatGainsMagicTeachesTheBestiaryItsSpell()
+    {
+        BattleSession battle = CreateWithSecondCaster();
+        battle.QueueAction("party", "source", BattleAbility.Draw, 2);
+        StepDraw(battle);
+        Assert.True(battle.ActiveAction!.NativeDraw!.Added > 0);
+        Complete(battle);
+
+        Assert.Equal(2, Assert.Single(battle.ObserveBestiary().Draws).MagicId);
+    }
+
     private static BattleSession CreateWithSecondCaster()
     {
         BattleDefinition definition = Create().Capture().Definition;

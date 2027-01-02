@@ -334,6 +334,7 @@ internal sealed partial class RecreateGame
         uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, candidate.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork, FindEnemyPortrait);
         uiCanvas.SetCrossoverPortraits(crossWorldAppearance);
         liveMenuCatalog = null;
+        bestiaryCatalog = null;
         nativeRefinementDefinitions = null;
         presentationBattleCatalog = null;
         visibleLocalizationFingerprint = null;

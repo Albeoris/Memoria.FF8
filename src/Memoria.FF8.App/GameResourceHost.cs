@@ -686,6 +686,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             usable.Add(GameplayTuningPolicy.LevelBasedStatBonusesPackageId);
         }
+        // The Bestiary package has no game resources, so it counts as usable only while its rules are valid.
+        if (GameUi.BestiaryRules.FromCatalog(catalog) is not null)
+        {
+            usable.Add(GameUi.BestiaryRules.PackageId);
+        }
         if (catalog.Files.Any(file => file.PackageId.Equals(ModRuntime.Ff7EnemyIntegrationPackageId, StringComparison.OrdinalIgnoreCase) && file.RelativePath.StartsWith(Ff7EnemyExtensionMods.PayloadDirectory, StringComparison.OrdinalIgnoreCase) && file.RelativePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
         {
             usable.Add(ModRuntime.Ff7EnemyIntegrationPackageId);

@@ -89,6 +89,7 @@ public static class GameplaySaveStateRestoration
             KnownMagic = known,
             ScannedModels = scanned,
             KnownDrops = collections.KnownDrops,
+            Bestiary = collections.Bestiary,
             RefinedCardIds = collections.RefinedCardIds,
             GameplayPreferences = rules.Preferences,
             NewGamePlus = saved.NewGamePlus,

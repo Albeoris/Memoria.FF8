@@ -9,6 +9,11 @@ public static partial class MenuCatalog
     {
         foreach (MenuScreenDefinition screen in controller.Definitions.Where(screen => screen.MainCommand))
         {
+            // The Bestiary is a built-in mod; while it is off the main menu keeps its original commands and order.
+            if (screen.Id == "bestiary" && !controller.BestiaryEnabled)
+            {
+                continue;
+            }
             yield return MainCommand(controller, screen);
             if (screen.Id == "save" && controller.CanRequestExit)
             {
@@ -124,6 +129,8 @@ public static partial class MenuCatalog
         Add("switch-junction", "Switch · Junction Exchange", "Choose the source junction package.", true, c => c.Data.Characters.Select(ch => new MenuEntry(ch.Id, ch.Name, c.SystemText("ui.register.entry.help.choose.the.destination.character.next", "Choose the destination character next."), "switch-junction-target", new MenuAction("select-exchange", ch.Id))).ToArray(), CharacterDetails);
         Add("switch-junction-target", "Switch · Junction Target", "Choose the destination for the exchange.", true, c => Targets(c, "junction-exchange"), CharacterDetails);
 
+        Add("bestiary", "Bestiary", "Enemies you have met and what you have learned about them.", true, c => c.BestiaryRegionEntries(), c => c.BestiaryRegionDetails(), main: true);
+        Add("bestiary-list", "Bestiary · Enemies", "Choose an enemy to see what you have learned about it.", true, c => c.BestiaryEntries(), c => c.BestiaryDetails());
         Add("card", "Card", "Browse Triple Triad collection.", true, c => c.Data.Cards.Select(card => new MenuEntry(card.Id, c.FormatSystemText("ui.register.entry.label.x", "{0} x{1}", card.Name, card.Quantity), c.SystemText("ui.register.entry.help.inspect.card.values.and.ownership", "Inspect card values and ownership."), "card-detail", new MenuAction("select-card", card.Id))).ToArray(), SelectedCardDetails, MenuLayout.CardGrid, true, 1);
         Add("card-detail", "Card · Details", "Card rank, element and collection metadata.", true, c => [], c => CardDetails(c, c.Card));
 

@@ -90,6 +90,8 @@ public sealed record GameState
     public NativeBattleRetainedMemory? NativeBattleMemory { get; init; }
     public NativeKnownMagic? KnownMagic { get; init; }
     public BattleDropHistory KnownDrops { get; init; } = new();
+    /// <summary>The Bestiary facts of this playthrough that the Scan flags and the drop history do not already own.</summary>
+    public BestiaryRecord Bestiary { get; init; } = new();
     public NativeScannedModels? ScannedModels { get; init; }
     public NativeCrtRandomState? CrtRandom { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

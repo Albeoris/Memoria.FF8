@@ -235,6 +235,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         worldCameraActive = false;
         try
         {
+            PollBestiaryCatalog();
             updated = UpdateHostFrame(gameTime);
         }
         finally
