@@ -39,7 +39,7 @@ internal sealed partial record UiPreferences
     public double? BattleTurnOrderY { get; init; }
     public BattleTurnOrderPosition BattleTurnOrderPosition { get; init; } = BattleTurnOrderPosition.TopLeft;
     public BattleAtbGaugeMode BattleAtbGauges { get; init; } = BattleAtbGaugeMode.On;
-    public BestiaryListMode BestiaryList { get; init; } = BestiaryListMode.All;
+    public BestiaryListMode BestiaryList { get; init; } = BestiaryListMode.Found;
     public int FieldFps { get; init; } = 60;
     public int WorldFps { get; init; } = 60;
     public int BattleFps { get; init; } = 60;

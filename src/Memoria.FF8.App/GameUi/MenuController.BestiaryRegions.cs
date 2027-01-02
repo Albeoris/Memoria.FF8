@@ -18,12 +18,14 @@ public sealed partial class MenuController
 
     internal static string BestiaryRegionId(string region) => BestiaryRegionPrefix + region;
 
+    private IReadOnlyList<BestiaryRegion> BestiaryRegionList => ReadBestiaryRules?.Invoke()?.Regions ?? [];
+
     private string BestiaryRegionName(BestiaryRegion region) => SystemText("bestiary.region." + region.Id, region.Name);
 
     // Only enemies found nowhere else open a hidden region early; meeting a Bite Bug in Balamb must not reveal the castle.
     private bool BestiaryRegionOpen(BestiaryRegion region, BestiaryProfile progress) =>
         region.UnlockDisc <= 0 || (ReadCurrentDisc?.Invoke() ?? 0) >= region.UnlockDisc ||
-        region.Models.Any(model => progress.Find(model) is { Encountered: true } && !BestiaryRegions.Regions.Any(other => other != region && other.Models.Contains(model)));
+        region.Models.Any(model => progress.Find(model) is { Encountered: true } && !BestiaryRegionList.Any(other => other != region && other.Models.Contains(model)));
 
     /// <summary>The enemies of the open region: every enemy in number order, or a region's enemies in name order.</summary>
     private IReadOnlyList<BestiaryMenuEnemy> BestiaryRegionEnemies(IReadOnlyList<BestiaryMenuEnemy> enemies)
@@ -33,8 +35,8 @@ public sealed partial class MenuController
             return enemies;
         }
         IEnumerable<BestiaryMenuEnemy> members = bestiaryRegion == BestiaryRegions.Other
-            ? enemies.Where(enemy => !BestiaryRegions.Regions.Any(region => region.Models.Contains(enemy.ModelId)))
-            : BestiaryRegions.Regions.FirstOrDefault(region => region.Id == bestiaryRegion) is { } chosen
+            ? enemies.Where(enemy => !BestiaryRegionList.Any(region => region.Models.Contains(enemy.ModelId)))
+            : BestiaryRegionList.FirstOrDefault(region => region.Id == bestiaryRegion) is { } chosen
                 ? enemies.Where(enemy => chosen.Models.Contains(enemy.ModelId))
                 : [];
         return [.. members.OrderBy(enemy => enemy.Name, StringComparer.Create(CultureInfo.CurrentCulture, CompareOptions.IgnoreCase)).ThenBy(enemy => enemy.ModelId)];
@@ -50,7 +52,8 @@ public sealed partial class MenuController
         }
         List<MenuEntry> entries = [Region(BestiaryRegions.All, SystemText("bestiary.region.all", "All enemies"), enemies)];
         StringComparer order = StringComparer.Create(CultureInfo.CurrentCulture, CompareOptions.IgnoreCase);
-        foreach (BestiaryRegion region in BestiaryRegions.Regions.OrderBy(BestiaryRegionName, order))
+        IReadOnlyList<BestiaryRegion> regions = BestiaryRegionList;
+        foreach (BestiaryRegion region in regions.OrderBy(BestiaryRegionName, order))
         {
             BestiaryMenuEnemy[] members = [.. enemies.Where(enemy => region.Models.Contains(enemy.ModelId))];
             if (members.Length == 0)
@@ -62,7 +65,7 @@ public sealed partial class MenuController
                 : new MenuEntry(BestiaryRegionId(region.Id), SystemText("bestiary.unknown.name", "???"), SystemText("bestiary.region.locked", "Not yet revealed."), Enabled: false));
         }
         // Enemies no region lists (helpers and story-only battles) only appear here once one of them has been met.
-        BestiaryMenuEnemy[] other = [.. enemies.Where(enemy => !BestiaryRegions.Regions.Any(region => region.Models.Contains(enemy.ModelId)))];
+        BestiaryMenuEnemy[] other = [.. enemies.Where(enemy => !regions.Any(region => region.Models.Contains(enemy.ModelId)))];
         if (other.Any(enemy => Known(progress, enemy)))
         {
             entries.Add(Region(BestiaryRegions.Other, SystemText("bestiary.region.other", "Other"), other));

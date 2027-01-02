@@ -1,0 +1,14 @@
+{
+  "id": "memoria-bestiary",
+  "name": "Bestiary",
+  "package": "Memoria",
+  "description": {
+    "en": "Adds a Bestiary command to the main menu. It records the enemies you meet in each playthrough and what you learn about them: Scan, Draw, drops, Mug, cards and Devour.",
+    "fr": "Ajoute la commande Bestiaire au menu principal. Elle garde la trace des ennemis rencontrés dans chaque partie et de ce que vous apprenez sur eux : Scan, Puiser, butin, Voler, cartes et Dévorer.",
+    "de": "Fügt dem Hauptmenü den Befehl Bestiarium hinzu. Er hält für jeden Spielstand fest, welche Gegner du getroffen hast und was du über sie weißt: Scan, Draw, Beute, Stehlen, Karten und Verschlingen.",
+    "it": "Aggiunge il comando Bestiario al menu principale. Registra i nemici incontrati in ogni partita e ciò che scopri su di loro: Scan, Assimila, bottino, Ruba, carte e Divora.",
+    "es": "Añade el comando Bestiario al menú principal. Registra los enemigos que encuentras en cada partida y lo que descubres de ellos: Libra, Extraer, botín, Robar, cartas y Devorar.",
+    "ja": "メインメニューに「モンスター図鑑」を追加します。プレイごとに出会った敵と、スキャン・ドロー・ドロップ・ぬすむ・カード・たべるで分かったことを記録します。",
+    "ru": "Добавляет в главное меню команду «Бестиарий». Для каждого прохождения она запоминает встреченных врагов и то, что вы о них узнали: Скан, Выкачивание, добычу, Кражу, карты и Поедание."
+  }
+}

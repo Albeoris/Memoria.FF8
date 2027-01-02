@@ -124,6 +124,10 @@ public sealed partial class MenuController
             {
                 continue;
             }
+            if (id == "Bestiary list" && !BestiaryEnabled)
+            {
+                continue;
+            }
             MenuSetting setting = ResolveConfigSetting(MenuSettings.Definitions.Single(setting => setting.Id == id));
             if (!IsDemo && !Data.SupportedActions.Contains("config:" + setting.Id) && (Ff7Settings || !Data.SupportedActions.Contains("config")))
             {

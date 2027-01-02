@@ -17,7 +17,7 @@ public sealed class BestiaryMenuTests
     [Fact]
     public void BestiarySitsBetweenSwitchAndCard()
     {
-        MenuController menu = new();
+        MenuController menu = new() { ReadBestiaryRules = () => BestiaryTestRules.Bundled };
         menu.Open("main", true);
         string[] ids = menu.Entries.Select(entry => entry.Id).ToArray();
         int bestiary = Array.IndexOf(ids, "bestiary");
@@ -32,7 +32,7 @@ public sealed class BestiaryMenuTests
     {
         BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [40], Defeated = [40, 40] });
-        UiPreferences preferences = new();
+        UiPreferences preferences = new UiPreferences().WithSetting("Bestiary list", "All");
         MenuController menu = Create(progress, () => preferences);
         menu.Push(MenuController.BestiaryListScreen);
 
@@ -70,7 +70,7 @@ public sealed class BestiaryMenuTests
     {
         BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28], Defeated = [28, 28, 28], Draws = [new(28, 1)], Drops = [new(28, 1)] });
-        UiPreferences preferences = new();
+        UiPreferences preferences = new UiPreferences().WithSetting("Bestiary list", "All");
         MenuController menu = Create(progress, () => preferences);
         menu.Push(MenuController.BestiaryListScreen);
         menu.SelectEntry(MenuController.BestiaryListScreen, MenuController.BestiaryEntryId(28));
@@ -101,7 +101,7 @@ public sealed class BestiaryMenuTests
     {
         BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28], Scanned = [28], Defeated = [28], Carded = [28], Draws = [new(28, 1), new(28, 2), new(28, 4), new(28, 5)], Drops = [new(28, 1), new(28, 40)], Steals = [new(28, 9)] });
-        UiPreferences preferences = new();
+        UiPreferences preferences = new UiPreferences().WithSetting("Bestiary list", "All");
         MenuController menu = Create(progress, () => preferences);
         menu.Push(MenuController.BestiaryListScreen);
         Assert.Equal("028 Bite Bug", menu.Entries[0].Label);
@@ -133,7 +133,7 @@ public sealed class BestiaryMenuTests
     {
         BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [40] });
-        UiPreferences preferences = new();
+        UiPreferences preferences = new UiPreferences().WithSetting("Bestiary list", "All");
         MenuController menu = Create(progress, () => preferences);
         menu.Push(MenuController.BestiaryListScreen);
         menu.SelectEntry(MenuController.BestiaryListScreen, MenuController.BestiaryEntryId(40));
@@ -165,13 +165,52 @@ public sealed class BestiaryMenuTests
     {
         Assert.DoesNotContain(MenuSettings.Definitions, item => item.Id == "Bestiary item reveal");
         Assert.Contains(MenuSettings.Definitions, item => item.Id == "Bestiary list");
-        Assert.Equal(BestiaryListMode.Found, new UiPreferences().WithSetting("Bestiary list", "Found").BestiaryList);
+        Assert.Equal(BestiaryListMode.All, new UiPreferences().WithSetting("Bestiary list", "All").BestiaryList);
+    }
+
+    [Fact]
+    public void TheListShowsFoundEnemiesOnlyByDefault()
+    {
+        Assert.Equal(BestiaryListMode.Found, new UiPreferences().BestiaryList);
+        Assert.Equal(BestiaryListMode.Found, new MenuController().BestiaryList);
+        BestiaryTestProgress progress = new();
+        progress.Record(new() { Encountered = [40] });
+        UiPreferences preferences = new();
+        MenuController menu = Create(progress, () => preferences);
+        menu.Push(MenuController.BestiaryListScreen);
+        Assert.Equal(["040 Glacial Eye"], menu.Entries.Select(entry => entry.Label));
+    }
+
+    [Fact]
+    public void WhileTheModIsOffTheMainMenuKeepsItsOriginalCommandsAndHidesTheSetting()
+    {
+        MenuController off = new();
+        off.Open("main", true);
+        string[] original = off.Entries.Select(entry => entry.Id).ToArray();
+        Assert.DoesNotContain("bestiary", original);
+        Assert.Equal("card", original[Array.IndexOf(original, "switch") + 1]);
+        Assert.DoesNotContain(ConfigInterfaceIds(off), id => id == "Bestiary list");
+
+        MenuController on = new() { ReadBestiaryRules = () => BestiaryTestRules.Bundled };
+        on.Open("main", true);
+        Assert.Equal(original, on.Entries.Select(entry => entry.Id).Where(id => id != "bestiary"));
+        Assert.Contains(ConfigInterfaceIds(on), id => id == "Bestiary list");
+    }
+
+    private static string[] ConfigInterfaceIds(MenuController menu)
+    {
+        menu.Data.Settings["Bestiary list"] = nameof(BestiaryListMode.Found);
+        menu.Data.SupportedActions.Add("config:Bestiary list");
+        UiPreferences preferences = new();
+        menu.ConnectPreferences(() => preferences);
+        menu.Push("config-interface");
+        return menu.Entries.Select(entry => entry.Id).ToArray();
     }
 
     private static MenuController Create(BestiaryTestProgress progress, Func<UiPreferences> preferences)
     {
         MenuData data = new();
-        MenuController menu = new(() => data) { ReadBestiaryCatalog = () => [BiteBug, GlacialEye], ReadBestiaryProgress = () => progress.Profile };
+        MenuController menu = new(() => data) { ReadBestiaryRules = () => BestiaryTestRules.Bundled, ReadBestiaryCatalog = () => [BiteBug, GlacialEye], ReadBestiaryProgress = () => progress.Profile };
         menu.ConnectPreferences(preferences);
         menu.Open();
         return menu;

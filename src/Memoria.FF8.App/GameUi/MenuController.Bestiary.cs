@@ -61,7 +61,12 @@ public sealed partial class MenuController
     /// <summary>The current playthrough's Bestiary progress, read from its save-owned facts.</summary>
     internal Func<BestiaryProfile>? ReadBestiaryProgress { get; set; }
 
-    internal BestiaryListMode BestiaryList => _readPreferences?.Invoke().BestiaryList ?? BestiaryListMode.All;
+    /// <summary>The active Bestiary package's rules. Null while the package is off, which hides the Bestiary and its setting.</summary>
+    internal Func<BestiaryRules?>? ReadBestiaryRules { get; set; }
+
+    internal bool BestiaryEnabled => ReadBestiaryRules?.Invoke() is not null;
+
+    internal BestiaryListMode BestiaryList => _readPreferences?.Invoke().BestiaryList ?? BestiaryListMode.Found;
 
     internal const string BestiaryEntryPrefix = "bestiary-";
 

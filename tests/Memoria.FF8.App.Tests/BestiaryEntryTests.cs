@@ -213,8 +213,8 @@ public sealed class BestiaryEntryTests
         Assert.True(GlacialEye.IsComplete(progress.Find(40)));
         progress.Record(new() { Devours = [new(40, 3)] });
         Assert.True(devourable.IsComplete(progress.Find(40)));
-        Assert.Contains(74, BestiaryRegions.NotDevourable);
-        Assert.DoesNotContain(28, BestiaryRegions.NotDevourable);
+        Assert.Contains(74, BestiaryTestRules.Bundled.NotDevourable);
+        Assert.DoesNotContain(28, BestiaryTestRules.Bundled.NotDevourable);
     }
 
     [Fact]
@@ -267,9 +267,10 @@ public sealed class BestiaryEntryTests
         data.Characters.Add(new MenuCharacter { Id = "reserve", InParty = false, Level = 100 });
         List<(int Model, int Level)> log = [];
         reads = log;
-        UiPreferences preferences = new();
+        UiPreferences preferences = new UiPreferences().WithSetting("Bestiary list", "All");
         MenuController menu = new(() => data)
         {
+            ReadBestiaryRules = () => BestiaryTestRules.Bundled,
             ReadBestiaryCatalog = () => [BiteBug, Caterchipillar, GlacialEye],
             ReadBestiaryProgress = () => progress.Profile,
             ReadBestiaryScan = (model, level) =>

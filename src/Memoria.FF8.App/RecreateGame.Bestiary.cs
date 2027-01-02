@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -19,8 +20,24 @@ internal sealed partial class RecreateGame
 
     private sealed record BestiaryScanSource(string Name, BattleEnemyNativeStats Stats, ImmutableArray<byte> Resistances, bool Hidden);
 
+    private (ModCatalogSnapshot Catalog, BestiaryRules? Rules)? bestiaryRules;
+
+    /// <summary>The rules of the active bundled Bestiary package, read once per published mod catalog.</summary>
+    private BestiaryRules? ReadBestiaryRules()
+    {
+        ModCatalogSnapshot catalog = ActiveResourceHost.Mods.Catalog;
+        if (bestiaryRules is not { } cached || !ReferenceEquals(cached.Catalog, catalog))
+        {
+            // The enemy list depends on the rules and on mods that replace battle files, so a new catalog rebuilds it.
+            bestiaryCatalog = null;
+            bestiaryRules = (catalog, BestiaryRules.FromCatalog(catalog));
+        }
+        return bestiaryRules.Value.Rules;
+    }
+
     private void ConnectBestiaryMenu(MenuController menu)
     {
+        menu.ReadBestiaryRules = ReadBestiaryRules;
         menu.ReadBestiaryCatalog = ReadBestiaryCatalog;
         // A view of the current playthrough's save-owned facts; building it never touches battle state, rewards or RNG.
         menu.ReadBestiaryProgress = () => BestiaryProfile.Project(session.State);
@@ -84,6 +101,7 @@ internal sealed partial class RecreateGame
     /// <summary>Reads each enemy's name, Draw spells, drops and Mug items once; the battle files are released afterwards.</summary>
     private IReadOnlyList<BestiaryMenuEnemy> ReadBestiaryCatalog()
     {
+        IReadOnlySet<int> notDevourable = ReadBestiaryRules()?.NotDevourable ?? new HashSet<int>();
         if (bestiaryCatalog is not null)
         {
             return bestiaryCatalog;
@@ -169,7 +187,7 @@ internal sealed partial class RecreateGame
         // Each tier names one kernel Devour effect; its text is what the battle shows after a Devour.
         BestiaryMenuSpell? DevourEffect(int model, BattleNativeEnemySpecial special, int band)
         {
-            if (BestiaryRegions.NotDevourable.Contains(model) || special.DevourEffects.IsDefault || band >= special.DevourEffects.Length || special.DevourEffects[band] >= devourTable.Length)
+            if (notDevourable.Contains(model) || special.DevourEffects.IsDefault || band >= special.DevourEffects.Length || special.DevourEffects[band] >= devourTable.Length)
             {
                 return null;
             }

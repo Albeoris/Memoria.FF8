@@ -9,6 +9,11 @@ public static partial class MenuCatalog
     {
         foreach (MenuScreenDefinition screen in controller.Definitions.Where(screen => screen.MainCommand))
         {
+            // The Bestiary is a built-in mod; while it is off the main menu keeps its original commands and order.
+            if (screen.Id == "bestiary" && !controller.BestiaryEnabled)
+            {
+                continue;
+            }
             yield return MainCommand(controller, screen);
             if (screen.Id == "save" && controller.CanRequestExit)
             {

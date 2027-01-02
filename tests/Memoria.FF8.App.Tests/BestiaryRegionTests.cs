@@ -3,6 +3,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
+[Trait("Category", "GameplayRegression")]
 public sealed class BestiaryRegionTests
 {
     private static BestiaryMenuEnemy Enemy(int model, string name) => new(model, name, [new(1, 100, [], [], [])]);
@@ -81,21 +82,25 @@ public sealed class BestiaryRegionTests
     [Fact]
     public void EveryRegionNumberIsABattleModel()
     {
-        Assert.All(BestiaryRegions.Regions, region =>
+        IReadOnlyList<BestiaryRegion> regions = BestiaryTestRules.Bundled.Regions;
+        Assert.Equal(11, regions.Count);
+        Assert.All(regions, region =>
         {
             Assert.NotEmpty(region.Models);
             Assert.All(region.Models, model => Assert.InRange(model, 0, 143));
             Assert.Equal(region.Models.Length, region.Models.Distinct().Count());
         });
-        Assert.Equal(BestiaryRegions.Regions.Length, BestiaryRegions.Regions.Select(region => region.Id).Distinct().Count());
+        Assert.Equal(regions.Count, regions.Select(region => region.Id).Distinct().Count());
+        Assert.All(BestiaryTestRules.Bundled.NotDevourable, model => Assert.InRange(model, 0, 143));
     }
 
     private static MenuController Create(BestiaryTestProgress progress, Func<int> disc, params BestiaryMenuEnemy[] enemies)
     {
         MenuData data = new();
-        UiPreferences preferences = new();
+        UiPreferences preferences = new UiPreferences().WithSetting("Bestiary list", "All");
         MenuController menu = new(() => data)
         {
+            ReadBestiaryRules = () => BestiaryTestRules.Bundled,
             ReadBestiaryCatalog = () => enemies,
             ReadBestiaryProgress = () => progress.Profile,
             ReadCurrentDisc = disc
