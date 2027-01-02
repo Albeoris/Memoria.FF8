@@ -198,6 +198,28 @@ public sealed class BestiaryMenuTests
     }
 
     [Fact]
+    public void WhileTheEnemyListIsReadTheBestiaryShowsALoadingLineAndThenTheList()
+    {
+        BestiaryTestProgress progress = new();
+        progress.Record(new() { Encountered = [40] });
+        IReadOnlyList<BestiaryMenuEnemy>? catalog = null;
+        MenuData data = new();
+        UiPreferences preferences = new();
+        MenuController menu = new(() => data) { ReadBestiaryRules = () => BestiaryTestRules.Bundled, ReadBestiaryCatalog = () => catalog, ReadBestiaryProgress = () => progress.Profile };
+        menu.ConnectPreferences(() => preferences);
+        menu.Open();
+        menu.Push(MenuController.BestiaryListScreen);
+        MenuEntry loading = Assert.Single(menu.Entries);
+        Assert.Equal(MenuController.BestiaryLoadingId, loading.Id);
+        Assert.False(loading.Enabled);
+
+        catalog = [BiteBug, GlacialEye];
+        menu.BestiaryCatalogReady();
+        Assert.Equal(["040 Glacial Eye"], menu.Entries.Select(entry => entry.Label));
+        Assert.Equal(MenuController.BestiaryEntryId(40), menu.SelectedEntry?.Id);
+    }
+
+    [Fact]
     public void DetailsReadTheCatalogAndPreferencesTheSameNumberOfTimesHoweverLongTheListIs()
     {
         (int Catalog, int Preferences) small = DetailReads(2);

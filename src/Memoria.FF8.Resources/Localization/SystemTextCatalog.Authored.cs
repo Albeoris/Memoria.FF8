@@ -819,6 +819,8 @@ public static partial class SystemTextCatalog
         defaults["screen.bestiary.title"] = "Bestiary";
         defaults["bestiary.empty"] = "No enemies are available.";
         defaults["bestiary.empty.help"] = "The Bestiary needs the installed battle data.";
+        defaults["bestiary.loading"] = "Reading enemy data…";
+        defaults["bestiary.loading.help"] = "The Bestiary is reading the battle files.";
         defaults["bestiary.entry.help"] = "Defeated {0}";
         defaults["bestiary.unknown.name"] = "???";
         defaults["bestiary.unknown.help"] = "Not yet encountered.";

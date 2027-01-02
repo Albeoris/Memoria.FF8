@@ -55,8 +55,39 @@ public sealed partial class MenuController
 {
     private string? lastBestiaryEntryId;
 
-    /// <summary>Every enemy the Bestiary can list, in model order.</summary>
-    internal Func<IReadOnlyList<BestiaryMenuEnemy>>? ReadBestiaryCatalog { get; set; }
+    /// <summary>Every enemy the Bestiary can list, in model order; null while the battle files are still being read.</summary>
+    internal Func<IReadOnlyList<BestiaryMenuEnemy>?>? ReadBestiaryCatalog { get; set; }
+
+    internal const string BestiaryLoadingId = "bestiary-loading";
+
+    private bool bestiaryShowedLoading;
+
+    /// <summary>The enemy list, or null after adding the loading line to show while it is read in the background.</summary>
+    private IReadOnlyList<BestiaryMenuEnemy>? BestiaryCatalogOrLoading(out MenuEntry[] loading)
+    {
+        IReadOnlyList<BestiaryMenuEnemy>? enemies = ReadBestiaryCatalog is null ? [] : ReadBestiaryCatalog();
+        loading = enemies is null
+            ? [new MenuEntry(BestiaryLoadingId, SystemText("bestiary.loading", "Reading enemy data…"), SystemText("bestiary.loading.help", "The Bestiary is reading the battle files."), Enabled: false)]
+            : [];
+        bestiaryShowedLoading |= enemies is null;
+        return enemies;
+    }
+
+    /// <summary>The background read finished: redraw an open Bestiary and, if it was waiting, place the cursor as on opening.</summary>
+    internal void BestiaryCatalogReady()
+    {
+        bool waited = bestiaryShowedLoading;
+        bestiaryShowedLoading = false;
+        if (ScreenId is not ("bestiary" or BestiaryListScreen))
+        {
+            return;
+        }
+        _view = null;
+        if (waited)
+        {
+            InitializeScreenCursor(ScreenId);
+        }
+    }
 
     /// <summary>The current playthrough's Bestiary progress, read from its save-owned facts.</summary>
     internal Func<BestiaryProfile>? ReadBestiaryProgress { get; set; }
@@ -78,7 +109,10 @@ public sealed partial class MenuController
 
     internal IReadOnlyList<MenuEntry> BestiaryEntries()
     {
-        IReadOnlyList<BestiaryMenuEnemy> enemies = ReadBestiaryCatalog?.Invoke() ?? [];
+        if (BestiaryCatalogOrLoading(out MenuEntry[] loading) is not { } enemies)
+        {
+            return loading;
+        }
         BestiaryProfile progress = ReadBestiaryProgress?.Invoke() ?? new();
         if (enemies.Count == 0)
         {

@@ -29,7 +29,7 @@ internal sealed partial class RecreateGame
         if (bestiaryRules is not { } cached || !ReferenceEquals(cached.Catalog, catalog))
         {
             // The enemy list depends on the rules and on mods that replace battle files, so a new catalog rebuilds it.
-            bestiaryCatalog = null;
+            InvalidateBestiaryCatalog();
             bestiaryRules = (catalog, BestiaryRules.FromCatalog(catalog));
         }
         return bestiaryRules.Value.Rules;
@@ -37,6 +37,7 @@ internal sealed partial class RecreateGame
 
     private void ConnectBestiaryMenu(MenuController menu)
     {
+        bestiaryMenus.Add(menu);
         menu.ReadBestiaryRules = ReadBestiaryRules;
         menu.ReadBestiaryCatalog = ReadBestiaryCatalog;
         // A view of the current playthrough's save-owned facts; building it never touches battle state, rewards or RNG.
@@ -69,7 +70,7 @@ internal sealed partial class RecreateGame
     /// <summary>The enemy's Scan screen at a level, as the battle Scan would show it for a fresh enemy at that level.</summary>
     private TargetScanData? ReadBestiaryScan(int model, int level)
     {
-        if (ReadBestiaryCatalog().Count == 0 || bestiaryScanSources.GetValueOrDefault(model) is not { } source || resourceHost is null)
+        if (ReadBestiaryCatalog() is not { Count: > 0 } || bestiaryScanSources.GetValueOrDefault(model) is not { } source || resourceHost is null)
         {
             return null;
         }
@@ -98,30 +99,85 @@ internal sealed partial class RecreateGame
         }
     }
 
-    /// <summary>Reads each enemy's name, Draw spells, drops and Mug items once; the battle files are released afterwards.</summary>
-    private IReadOnlyList<BestiaryMenuEnemy> ReadBestiaryCatalog()
+    // What the background read takes from each battle file. Names are resolved afterwards on the game thread,
+    // because the menu catalog that names spells, items and cards follows mods and the interface language.
+    private sealed record BestiaryRawTier(int Band, int First, int Last, int[] Draws);
+
+    private sealed record BestiaryRawEnemy(int Model, string Name, BattleEnemyRewardDefinition Rewards, NativeBattleMugDefinition Mug, BattleNativeEnemySpecial Special, BestiaryRawTier[] Tiers, double[] DropChances);
+
+    private sealed record BestiaryBattleData(BestiaryRawEnemy[] Enemies, Dictionary<int, BestiaryScanSource> ScanSources, BattleNativeDevourEffect[] DevourTable);
+
+    private readonly BestiaryBackgroundRead<BestiaryBattleData> bestiaryCatalogRead = new();
+    private readonly List<MenuController> bestiaryMenus = [];
+
+    /// <summary>
+    /// The enemy list, or null while the battle files are still being read in the background. The first call starts
+    /// that read, so opening the Bestiary never stalls the game thread on file I/O.
+    /// </summary>
+    private IReadOnlyList<BestiaryMenuEnemy>? ReadBestiaryCatalog()
     {
-        IReadOnlySet<int> notDevourable = ReadBestiaryRules()?.NotDevourable ?? new HashSet<int>();
+        ReadBestiaryRules();
         if (bestiaryCatalog is not null)
         {
             return bestiaryCatalog;
         }
-        EnsureLiveMenuCatalog();
-        LiveMenuCatalog names = liveMenuCatalog!;
-        List<BestiaryMenuEnemy> enemies = [];
+        if (!bestiaryCatalogRead.IsRunning)
+        {
+            bool crtRandom = session.State.GameplayPreferences.Tuning.UseCrtBattleRandom;
+            string directory = options.GameDirectory;
+            var resources = resourceHost?.Resources;
+            GameResourceHost? overrides = resourceHost;
+            // The shared preparation queue keeps this read from touching the battle files while a model preview does.
+            bestiaryCatalogRead.Start(token => RunBattleLoadoutPreparationAsync(() => ReadBestiaryBattleData(() => new BattleAssets(directory, resources, modelOverrides: overrides), crtRandom, token), token));
+        }
+        return null;
+    }
+
+    private void InvalidateBestiaryCatalog()
+    {
+        bestiaryCatalog = null;
+        bestiaryCatalogRead.Invalidate();
+    }
+
+    /// <summary>Called every frame: keeps a finished read, unless a mod change invalidated it, and refreshes any open Bestiary.</summary>
+    private void PollBestiaryCatalog()
+    {
+        if (!bestiaryCatalogRead.IsRunning)
+        {
+            return;
+        }
+        // A changed mod catalog invalidates the running read here, before its result could be taken.
+        ReadBestiaryRules();
+        if (!bestiaryCatalogRead.TryTake(out BestiaryBattleData? data, out Exception? error))
+        {
+            return;
+        }
+        if (data is null)
+        {
+            Console.Error.WriteLine($"bestiary catalog unavailable: {error?.Message}");
+            bestiaryScanSources = [];
+            bestiaryCatalog = [];
+        }
+        else
+        {
+            ComposeBestiaryCatalog(data);
+        }
+        foreach (MenuController menu in bestiaryMenus)
+        {
+            menu.BestiaryCatalogReady();
+        }
+    }
+
+    /// <summary>Reads each enemy's name, Draw spells, drops, Mug items and Scan data off the game thread.</summary>
+    private static BestiaryBattleData ReadBestiaryBattleData(Func<BattleAssets> open, bool crtRandom, CancellationToken token)
+    {
+        List<BestiaryRawEnemy> enemies = [];
         Dictionary<int, BestiaryScanSource> scanSources = [];
         Dictionary<byte, double[]> dropChances = [];
         BattleNativeDevourEffect[] devourTable = [];
-        bool crtRandom = session.State.GameplayPreferences.Tuning.UseCrtBattleRandom;
-        // Mug picks its slot the same way a drop does, once the steal succeeds. The Rare Item ability is not counted.
-        double[] slotChances = new double[4];
-        for (int sample = 0; sample < 256; sample++)
-        {
-            slotChances[BattleEnemyRewardDefinition.SelectDropSlot((byte)sample, rareItem: false)] += 1 / 256d;
-        }
         try
         {
-            using BattleAssets battle = new(options.GameDirectory, resourceHost?.Resources, modelOverrides: resourceHost);
+            using BattleAssets battle = open();
             try
             {
                 devourTable = battle.ReadNativeDevourEffects();
@@ -132,6 +188,7 @@ internal sealed partial class RecreateGame
             }
             for (int model = 0; model < BestiaryModelCount; model++)
             {
+                token.ThrowIfCancellationRequested();
                 try
                 {
                     string name = battle.ReadEnemyName(model).Trim();
@@ -146,21 +203,11 @@ internal sealed partial class RecreateGame
                         chances = BattleSession.ForecastDropChances(rewards, crtRandom, sample => BattleEnemyRewardDefinition.SelectDropSlot(sample, rareItem: false));
                         dropChances.Add(rewards.DropRate, chances);
                     }
-                    double[] slotDropChances = chances;
                     BattleNativeEnemySpecial special = battle.ReadNativeEnemySpecial(model);
-                    ImmutableArray<BestiaryMenuTier> tiers = [.. BestiaryTierLevels(rewards.MediumLevel, rewards.HighLevel).Select(tier =>
-                    {
-                        // Draw, drops and Mug items each keep four slots per tier, chosen by the enemy's level.
-                        ImmutableArray<BestiaryMenuSpell> draws = [.. battle.ReadEnemyDrawSpells(model, tier.First).Select(spell => spell.Id).Where(id => id is > 0 and <= BestiaryProfile.MaximumMagicId).Distinct()
-                            .Select(id => new BestiaryMenuSpell(id, names.MagicName(id) ?? $"Magic {id}"))];
-                        return new BestiaryMenuTier(tier.First, tier.Last, draws, Items(rewards.Drops.Skip(4 * tier.Band).Take(4).ToArray(), slotDropChances), Items(mug.Items.Skip(4 * tier.Band).Take(4).ToArray(), slotChances))
-                        {
-                            Devour = DevourEffect(model, special, tier.Band)
-                        };
-                    })];
-                    string? card = CardName(special.CommonCard);
-                    string? rare = CardName(special.RareCard);
-                    enemies.Add(new(model, name, tiers) { Card = card, RareCard = card is not null && rare != card ? rare : null });
+                    // Draw, drops and Mug items each keep four slots per tier, chosen by the enemy's level.
+                    BestiaryRawTier[] tiers = [.. BestiaryTierLevels(rewards.MediumLevel, rewards.HighLevel).Select(tier => new BestiaryRawTier(tier.Band, tier.First, tier.Last,
+                        [.. battle.ReadEnemyDrawSpells(model, tier.First).Select(spell => (int)spell.Id).Where(id => id is > 0 and <= BestiaryProfile.MaximumMagicId).Distinct()]))];
+                    enemies.Add(new(model, name, rewards, mug, special, tiers, chances));
                     try
                     {
                         scanSources[model] = new(name, battle.ReadEnemyNativeStats(model), battle.ReadEnemyNativeStatusData(model).Resistances, (battle.ReadEnemyNativeCombatantFlags(model) & 0x2000) != 0);
@@ -180,19 +227,47 @@ internal sealed partial class RecreateGame
         {
             Console.Error.WriteLine($"bestiary catalog unavailable: {exception.Message}");
         }
-        bestiaryScanSources = scanSources;
+        return new([.. enemies], scanSources, devourTable);
+    }
+
+    /// <summary>Names what the background read found; this runs on the game thread and touches no files.</summary>
+    private void ComposeBestiaryCatalog(BestiaryBattleData data)
+    {
+        IReadOnlySet<int> notDevourable = ReadBestiaryRules()?.NotDevourable ?? new HashSet<int>();
+        EnsureLiveMenuCatalog();
+        LiveMenuCatalog names = liveMenuCatalog!;
+        // Mug picks its slot the same way a drop does, once the steal succeeds. The Rare Item ability is not counted.
+        double[] slotChances = new double[4];
+        for (int sample = 0; sample < 256; sample++)
+        {
+            slotChances[BattleEnemyRewardDefinition.SelectDropSlot((byte)sample, rareItem: false)] += 1 / 256d;
+        }
+        List<BestiaryMenuEnemy> enemies = [];
+        foreach (BestiaryRawEnemy raw in data.Enemies)
+        {
+            ImmutableArray<BestiaryMenuTier> tiers = [.. raw.Tiers.Select(tier => new BestiaryMenuTier(tier.First, tier.Last,
+                [.. tier.Draws.Select(id => new BestiaryMenuSpell(id, names.MagicName(id) ?? $"Magic {id}"))],
+                Items(raw.Rewards.Drops.Skip(4 * tier.Band).Take(4).ToArray(), raw.DropChances), Items(raw.Mug.Items.Skip(4 * tier.Band).Take(4).ToArray(), slotChances))
+            {
+                Devour = DevourEffect(raw.Model, raw.Special, tier.Band)
+            })];
+            string? card = CardName(raw.Special.CommonCard);
+            string? rare = CardName(raw.Special.RareCard);
+            enemies.Add(new(raw.Model, raw.Name, tiers) { Card = card, RareCard = card is not null && rare != card ? rare : null });
+        }
+        bestiaryScanSources = data.ScanSources;
         bestiaryScanText = null;
-        return bestiaryCatalog = enemies;
+        bestiaryCatalog = enemies;
 
         // Each tier names one kernel Devour effect; its text is what the battle shows after a Devour.
         BestiaryMenuSpell? DevourEffect(int model, BattleNativeEnemySpecial special, int band)
         {
-            if (notDevourable.Contains(model) || special.DevourEffects.IsDefault || band >= special.DevourEffects.Length || special.DevourEffects[band] >= devourTable.Length)
+            if (notDevourable.Contains(model) || special.DevourEffects.IsDefault || band >= special.DevourEffects.Length || special.DevourEffects[band] >= data.DevourTable.Length)
             {
                 return null;
             }
             int index = special.DevourEffects[band];
-            string? text = devourTable[index].Description?.Trim();
+            string? text = data.DevourTable[index].Description?.Trim();
             return new BestiaryMenuSpell(index, string.IsNullOrEmpty(text) ? $"Effect {index}" : text);
         }
 

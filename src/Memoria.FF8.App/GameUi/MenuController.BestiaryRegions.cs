@@ -44,7 +44,10 @@ public sealed partial class MenuController
 
     internal IReadOnlyList<MenuEntry> BestiaryRegionEntries()
     {
-        IReadOnlyList<BestiaryMenuEnemy> enemies = ReadBestiaryCatalog?.Invoke() ?? [];
+        if (BestiaryCatalogOrLoading(out MenuEntry[] loading) is not { } enemies)
+        {
+            return loading;
+        }
         BestiaryProfile progress = ReadBestiaryProgress?.Invoke() ?? new();
         if (enemies.Count == 0)
         {
