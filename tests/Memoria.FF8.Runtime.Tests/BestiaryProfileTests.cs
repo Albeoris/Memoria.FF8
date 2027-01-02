@@ -126,7 +126,7 @@ public sealed class BestiaryProfileTests
     }
 
     // Two enemy models both drop item 17 while 97 are already owned; only the first drop fits under the 100 cap.
-    private static (GameSession Session, BattleEncounterOccurrence Encounter, BattleLootOwners Loot) CappedDropBattle()
+    internal static (GameSession Session, BattleEncounterOccurrence Encounter, BattleLootOwners Loot) CappedDropBattle(NativeScannedModels? scans = null)
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Create();
         NativeEconomy economy = new NativeEconomy
@@ -155,7 +155,7 @@ public sealed class BestiaryProfileTests
         Dictionary<int, BattleEnemyRewardDefinition> definitions = defeats.ToDictionary(defeat => defeat.Slot, _ => rewards);
         BattleLootOwners loot = NativeBattleRewardDistribution.Loot(defeats, definitions, economy, null, bank, admittedBattle: battle);
         BattleEncounterOccurrence encounter = new("bestiary-commit", 1, new string('A', 64), SceneKind.Field, 74, 0, new string('B', 64), null);
-        GameSession session = new(new GameState { Scene = SceneKind.Field, FieldId = 74, CharacterVitals = vitals, Economy = economy, PendingBattleEncounter = encounter });
+        GameSession session = new(new GameState { Scene = SceneKind.Field, FieldId = 74, CharacterVitals = vitals, Economy = economy, PendingBattleEncounter = encounter, ScannedModels = scans });
         return (session, encounter, loot);
     }
 }

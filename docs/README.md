@@ -16,6 +16,7 @@ Start with [installation and first launch](players/getting-started.md), then use
 | [GF ability editor](players/gf-ability-editor.md) | Create native GF mods or save-local changes from inside the game. |
 | [Localization projects](players/localization.md) | Create/convert translation projects, choose active stacks and review resource-coverage gaps. |
 | [New Game+](players/new-game-plus.md) | Completed saves, carryover, custom starting choices and continuing rules. |
+| [Bestiary](players/bestiary.md) | The optional enemy record: turning it on, what each entry needs and how it follows saves and New Game+. |
 | [Saves](players/saves.md) | Save locations, standalone snapshots and loading limitations. |
 | [Error reporting](error-reporting.md) | Privacy-filtered diagnostics ZIP and manual GitHub attachment. |
 | [Debug Room](players/debug-room.md) | Service tools, names, fixture previews and the battle laboratory. |
@@ -27,15 +28,13 @@ Start with [installation and first launch](players/getting-started.md), then use
 | --- | --- |
 | [Texture mods](modding/texture-mods.md) | Package discovery, manifests, adapters and supported replacements. |
 | [Texture authoring](modding/texture-authoring.md) | F2 catalog, PNG/ORA export, native texture import and repeated editing. |
-| [Enemy portraits](modding/enemy-portraits.md) | Portrait PNGs for enemies in the Turn-Based turn order. |
 | [Menu appearance presets](modding/menu-appearance.md) | Custom menu colors, window textures, border thickness, row spacing and navigation position. |
-| [Model browser and model import](modding/model-mods.md) | Import GLB and VRM models, map joints and actions, preview changes and install a package. |
+| [Model browser and Blender](modding/model-mods.md) | F2 catalog, GLB exchange, skeleton warnings and model replacements. |
 | [File replacements](modding/file-replacements.md) | Junction packages and the movie AVI/CAM replacement boundary. |
 | [Status mods and Memoria settings](modding/behaviors.md) | Native status definitions, editable percentages and mod priority. |
 - [Native gameplay and startup rules](modding/gameplay-rules.md)
 - [Draw point definitions](modding/draw-points.md)
 | [Angel Wing rules](modding/angel-wing.md) | Status-conditioned spell sequences, targeting preferences and incoming status immunity. |
-| [Guardian Force definitions](modding/gf-definitions.md) | Create GFs, change the original roster and combine battle effects. |
 | [GF ability payload](modding/gf-abilities.md) | Declarative gameplay patches, guards, ordering and producer dependencies. |
 | [GF form payload](modding/gf-forms.md) | Native model and action bindings, level progression, and form package compatibility. |
 | [Controller vibration profiles](modding/vibration-profiles.md) | Two-motor envelopes, bank selection, and package overrides for both PC editions. |

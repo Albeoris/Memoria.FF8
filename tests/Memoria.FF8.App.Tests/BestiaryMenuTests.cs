@@ -4,6 +4,7 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
+[Trait("Category", "GameplayRegression")]
 public sealed class BestiaryMenuTests
 {
     private static readonly BestiaryMenuEnemy BiteBug = new(28, "Bite Bug",

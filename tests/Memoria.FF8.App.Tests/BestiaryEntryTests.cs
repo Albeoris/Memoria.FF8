@@ -3,6 +3,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
+[Trait("Category", "GameplayRegression")]
 public sealed class BestiaryEntryTests
 {
     private static readonly BestiaryMenuEnemy BiteBug = new(28, "Bite Bug",

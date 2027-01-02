@@ -11,6 +11,7 @@ internal static class BestiaryTestRules
     internal static BestiaryRules Bundled { get; } = BestiaryRules.Parse(File.ReadAllBytes(Path.Combine(PackageDirectory, "bestiary", "rules.json")));
 }
 
+[Trait("Category", "GameplayRegression")]
 public sealed class BestiaryPackageTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "ff8-bestiary-package-" + Guid.NewGuid().ToString("N"));

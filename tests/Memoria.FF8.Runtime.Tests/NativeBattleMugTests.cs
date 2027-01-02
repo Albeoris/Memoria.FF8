@@ -175,7 +175,7 @@ public sealed class NativeBattleMugTests
         }
     }
 
-    private static void Hit(BattleSession battle)
+    internal static void Hit(BattleSession battle)
     {
         BattleCombatant actor = battle.Combatants.Single(item => item.IsPlayer);
         BattleCombatant target = battle.Combatants.Single(item => !item.IsPlayer);
@@ -187,7 +187,7 @@ public sealed class NativeBattleMugTests
         typeof(BattleSession).GetMethod("ProduceNativeInstalledContacts", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(battle, [actor, target, command, action, null, null]);
     }
 
-    private static BattleSession Create(byte rate, int enemyHp = 500, bool rewards = false, int itemId = 1, string itemName = "Potion", RareItemProbabilities? probabilities = null, bool rare = false, byte seed = 0, bool mug = true, GameplayTuning? tuning = null, NativeCharacterVitals? vitals = null, int speed = 1, int model = 1, NativeBattleRandomState? initialRandom = null)
+    internal static BattleSession Create(byte rate, int enemyHp = 500, bool rewards = false, int itemId = 1, string itemName = "Potion", RareItemProbabilities? probabilities = null, bool rare = false, byte seed = 0, bool mug = true, GameplayTuning? tuning = null, NativeCharacterVitals? vitals = null, int speed = 1, int model = 1, NativeBattleRandomState? initialRandom = null)
     {
         BattleNativeAction attack = Action(1, 0) with { Name = "Weapon attack", AttackType = 1, Power = 4, Hit = 255, AttackFlags = 0 };
         BattleNativeAction potion = Action(4, 1) with { Name = "Potion" };
