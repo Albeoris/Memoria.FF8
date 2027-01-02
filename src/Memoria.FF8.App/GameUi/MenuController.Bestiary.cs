@@ -41,7 +41,7 @@ public sealed record BestiaryMenuEnemy(int ModelId, string Name, ImmutableArray<
     /// </summary>
     internal bool IsComplete(BestiaryEnemyProgress? progress) =>
         progress is { Encountered: true, Scanned: true } && (Card is null || progress.Carded) &&
-        DropIds.All(progress.DroppedItems.Contains) && MugIds.All(progress.StolenItems.Contains) && DrawIds.All(progress.DrawnMagic.Contains) &&
+        DropIds.All(progress.DroppedItems.Contains) && MugIds.All(progress.StolenItems.Contains) && DrawIds.All(progress.DrawnMagic.Contains) &&
         DevourIds.All(progress.DevourEffects.Contains);
 }
 
@@ -58,7 +58,7 @@ public sealed partial class MenuController
     /// <summary>Every enemy the Bestiary can list, in model order.</summary>
     internal Func<IReadOnlyList<BestiaryMenuEnemy>>? ReadBestiaryCatalog { get; set; }
 
-    /// <summary>The player's Bestiary progress, shared by every save.</summary>
+    /// <summary>The current playthrough's Bestiary progress, read from its save-owned facts.</summary>
     internal Func<BestiaryProfile>? ReadBestiaryProgress { get; set; }
 
     internal BestiaryListMode BestiaryList => _readPreferences?.Invoke().BestiaryList ?? BestiaryListMode.All;

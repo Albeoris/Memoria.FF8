@@ -17,7 +17,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void ConfirmingAFoundEnemyOpensItsScanPageAtThePartysLevel()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28] });
         MenuController menu = Open(progress, out List<(int Model, int Level)> reads, 24, 25, 26);
 
@@ -34,7 +34,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void BeforeScanEveryScanValueIsUnknown()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28] });
         MenuController menu = Open(progress, out _);
 
@@ -57,7 +57,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void ConfirmStopsAndRestartsTheModelTurningAndAScannedPageSaysSo()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28] });
         MenuController menu = Open(progress, out _);
         Assert.Equal(3, menu.BestiaryScanData()!.Side!.Hints.Count);
@@ -75,7 +75,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void LeftAndRightChangeTheLevelAndCardReturnsToTheParty()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28] });
         MenuController menu = Open(progress, out _, 2);
 
@@ -95,7 +95,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void DropsShowAmountsAndChancesAndNameAnItemOnceItWasWon()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28], Defeated = [28, 28, 28] });
         MenuController menu = Open(progress, out _, 22);
         menu.Navigate(MenuInput.PageRight);
@@ -125,7 +125,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void MugAndDrawPagesNameOnlyWhatWasStolenOrDrawn()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28], Draws = [new(28, 1)] });
         MenuController menu = Open(progress, out _);
         menu.Navigate(MenuInput.PageLeft);
@@ -150,7 +150,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void DevourShowsEachTiersEffectOnceItWasReceived()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28] });
         MenuController menu = Open(progress, out _, 40);
         menu.Navigate(MenuInput.PageLeft);
@@ -174,7 +174,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void RecordShowsTheEnemysCountsCardAndTheTotalOfEveryDefeat()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28, 40], Defeated = [28, 28, 40, 40, 40], Carded = [28], Drops = [new(28, 1)] });
         MenuController menu = Open(progress, out _);
 
@@ -194,7 +194,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void ACompleteEnemyHasAStarBesideItsName()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [40], Scanned = [40], Draws = [new(40, 4)] });
         MenuController menu = Create(progress, out _);
         menu.Push(MenuController.BestiaryListScreen);
@@ -207,7 +207,7 @@ public sealed class BestiaryEntryTests
     public void ADevourEffectIsNeededForTheStarOnlyWhenTheEnemyCanBeDevoured()
     {
         BestiaryMenuEnemy devourable = GlacialEye with { Tiers = [GlacialEye.Tiers[0] with { Devour = new(3, "HP Recover") }] };
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [40], Scanned = [40], Draws = [new(40, 4)] });
         Assert.False(devourable.IsComplete(progress.Find(40)));
         Assert.True(GlacialEye.IsComplete(progress.Find(40)));
@@ -220,7 +220,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void UpAndDownVisitOnlyFoundEnemiesAndBackKeepsTheLastOne()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28, 40] });
         MenuController menu = Open(progress, out _);
 
@@ -239,7 +239,7 @@ public sealed class BestiaryEntryTests
     [Fact]
     public void UnmetEnemiesDoNotOpenAPage()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [40] });
         MenuController menu = Create(progress, out _);
         menu.Push(MenuController.BestiaryListScreen);
@@ -248,7 +248,7 @@ public sealed class BestiaryEntryTests
         Assert.Equal(MenuController.BestiaryListScreen, menu.ScreenId);
     }
 
-    private static MenuController Open(BestiaryProfile progress, out List<(int Model, int Level)> reads, params int[] partyLevels)
+    private static MenuController Open(BestiaryTestProgress progress, out List<(int Model, int Level)> reads, params int[] partyLevels)
     {
         MenuController menu = Create(progress, out reads, partyLevels);
         menu.Push(MenuController.BestiaryListScreen);
@@ -257,7 +257,7 @@ public sealed class BestiaryEntryTests
         return menu;
     }
 
-    private static MenuController Create(BestiaryProfile progress, out List<(int Model, int Level)> reads, params int[] partyLevels)
+    private static MenuController Create(BestiaryTestProgress progress, out List<(int Model, int Level)> reads, params int[] partyLevels)
     {
         MenuData data = new();
         foreach (int level in partyLevels)
@@ -271,7 +271,7 @@ public sealed class BestiaryEntryTests
         MenuController menu = new(() => data)
         {
             ReadBestiaryCatalog = () => [BiteBug, Caterchipillar, GlacialEye],
-            ReadBestiaryProgress = () => progress,
+            ReadBestiaryProgress = () => progress.Profile,
             ReadBestiaryScan = (model, level) =>
             {
                 log.Add((model, level));

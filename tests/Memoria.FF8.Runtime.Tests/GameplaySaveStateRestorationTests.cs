@@ -49,6 +49,30 @@ public sealed class GameplaySaveStateRestorationTests
     }
 
     [Fact]
+    public void BestiaryRoundTripsWithThePlaythroughAndOlderSavesOpenWithAnEmptyOne()
+    {
+        BestiaryRecord bestiary = new BestiaryRecord().Record(new() { Encountered = [28, 40], Defeated = [28, 28], Carded = [40], Draws = [new(28, 1)], Steals = [new(28, 9)], Devours = [new(40, 7)] });
+        GameplaySaveComponentDocument document = Document(Source() with { Bestiary = bestiary });
+        using MemoryStream stream = new();
+        GameplaySaveCodec.Write(stream, document);
+        stream.Position = 0;
+        GameState restored = GameplaySaveStateRestoration.Restore(GameplaySaveCodec.Read(stream), Initialized());
+        Assert.Equal(2, restored.Bestiary.Enemies[28].Defeats);
+        Assert.Equal([1], restored.Bestiary.Enemies[28].DrawnMagic);
+        Assert.Equal([9], restored.Bestiary.Enemies[28].StolenItems);
+        Assert.True(restored.Bestiary.Enemies[28].Mugged);
+        Assert.True(restored.Bestiary.Enemies[40].Carded);
+        Assert.Equal([7], restored.Bestiary.Enemies[40].DevourEffects);
+
+        JsonObject older = JsonSerializer.SerializeToNode(document.Progression!.Collections)!.AsObject();
+        Assert.True(older.Remove(nameof(GameplaySaveCollections.Bestiary)));
+        GameplaySaveProgression progress = document.Progression with { Collections = older.Deserialize<GameplaySaveCollections>()! };
+        GameState unknown = GameplaySaveStateRestoration.Restore(document with { Progression = progress }, Initialized());
+        Assert.Empty(unknown.Bestiary.Enemies);
+        Assert.Empty(Initialized().Bestiary.Enemies);
+    }
+
+    [Fact]
     public void ScanHistoryRoundTripsAnExtendedComBankThroughPortableProgression()
     {
         NativeScannedModels history = NativeScannedModels.FromNativeWords([0, 0, 0, 0, 0])

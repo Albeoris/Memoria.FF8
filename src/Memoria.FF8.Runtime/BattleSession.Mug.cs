@@ -39,12 +39,13 @@ public sealed partial class BattleSession
         //4867C0 shares486650's four-slot probability thresholds, including unreachable rare threshold261.
         BattleStock stolen = mug.Item(recipient.Level, SelectEnemyItemSlot(variant?.MugWeights));
         recipient.NativeCombatantFlags |= 0x800;
-        AddNativeBattleItem(stolen.Id, stolen.Count);
+        // At the inventory cap the steal still succeeds natively but adds nothing; only items actually received are a discovery.
+        int added = AddNativeBattleItem(stolen.Id, stolen.Count);
         //48FE20 formats the stolen item through 47EA30, which also names field items.
         string name = stolen.Id == 0 ? "" : NativeSpecialName(definition.NativeItemNames, stolen.Id, "item");
-        if (stolen.Id != 0 && stolen.Count != 0)
+        if (stolen.Id != 0 && added > 0)
         {
-            Log("MugItem", actor.Id, recipient.Id, stolen.Count, name, stolenItemId: stolen.Id);
+            Log("MugItem", actor.Id, recipient.Id, added, name, stolenItemId: stolen.Id);
         }
         string digits = NativeBattleGlobalText(11);
         if (digits.Length < 11)

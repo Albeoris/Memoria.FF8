@@ -139,6 +139,42 @@ public sealed class NativeBattleMugTests
         Assert.Equal(expected, battle.Items.Count != 0);
     }
 
+    [Theory]
+    [InlineData(100, 0)]
+    [InlineData(99, 1)]
+    [InlineData(0, 2)]
+    public void OnlyStolenItemsThatEnterTheInventoryReachTheBestiary(int owned, int added)
+    {
+        BattleSession battle = Create(255);
+        if (owned > 0)
+        {
+            NativeItemStock[] slots = (NativeItemStock[])typeof(BattleSession).GetField("nativeItems", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(battle)!;
+            slots[0] = new NativeItemStock(1, checked((byte)owned));
+        }
+
+        Hit(battle);
+
+        BattleCombatant enemy = battle.Combatants.Single(actor => !actor.IsPlayer);
+        // The steal itself still happens natively: the enemy is marked stolen and the message is unchanged.
+        Assert.NotEqual(0u, enemy.NativeCombatantFlags & 0x800);
+        Assert.Equal(new BattleStock(1, Math.Min(100, owned + 2)), Assert.Single(battle.Items));
+        Assert.Equal("Stole 2 Potions!", Assert.Single(battle.Events, entry => entry.Kind == "NativeText").Message);
+        BestiaryBattleObservation observed = battle.ObserveBestiary();
+        Assert.Equal([enemy.ModelId], observed.Mugged);
+        if (added == 0)
+        {
+            Assert.DoesNotContain(battle.Events, entry => entry.Kind == "MugItem");
+            Assert.Empty(observed.Steals);
+        }
+        else
+        {
+            BattleEvent mugged = Assert.Single(battle.Events, entry => entry.Kind == "MugItem");
+            Assert.Equal(added, mugged.Amount);
+            Assert.Equal(1, mugged.StolenItemId);
+            Assert.Equal([new BestiaryItem(enemy.ModelId, 1)], observed.Steals);
+        }
+    }
+
     private static void Hit(BattleSession battle)
     {
         BattleCombatant actor = battle.Combatants.Single(item => item.IsPlayer);

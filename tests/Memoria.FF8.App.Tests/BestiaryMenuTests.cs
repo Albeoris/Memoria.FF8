@@ -30,7 +30,7 @@ public sealed class BestiaryMenuTests
     [Fact]
     public void EntriesAreNumberedCountFoundEnemiesAndOpenOnTheFirstFound()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [40], Defeated = [40, 40] });
         UiPreferences preferences = new();
         MenuController menu = Create(progress, () => preferences);
@@ -45,7 +45,7 @@ public sealed class BestiaryMenuTests
     [Fact]
     public void FoundOnlyHidesUnmetEnemiesAndTheLastViewedEnemyIsRemembered()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28, 40] });
         UiPreferences preferences = new UiPreferences().WithSetting("Bestiary list", "Found");
         MenuController menu = Create(progress, () => preferences);
@@ -68,7 +68,7 @@ public sealed class BestiaryMenuTests
     [Fact]
     public void DetailsNameOnlyTheItemsAndSpellsActuallyReceived()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28], Defeated = [28, 28, 28], Draws = [new(28, 1)], Drops = [new(28, 1)] });
         UiPreferences preferences = new();
         MenuController menu = Create(progress, () => preferences);
@@ -99,7 +99,7 @@ public sealed class BestiaryMenuTests
     [Fact]
     public void LearningEverythingEarnsAStar()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28], Scanned = [28], Defeated = [28], Carded = [28], Draws = [new(28, 1), new(28, 2), new(28, 4), new(28, 5)], Drops = [new(28, 1), new(28, 40)], Steals = [new(28, 9)] });
         UiPreferences preferences = new();
         MenuController menu = Create(progress, () => preferences);
@@ -131,7 +131,7 @@ public sealed class BestiaryMenuTests
     [Fact]
     public void EnemiesWithoutACardSayTheyCannotBecomeOne()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [40] });
         UiPreferences preferences = new();
         MenuController menu = Create(progress, () => preferences);
@@ -168,10 +168,10 @@ public sealed class BestiaryMenuTests
         Assert.Equal(BestiaryListMode.Found, new UiPreferences().WithSetting("Bestiary list", "Found").BestiaryList);
     }
 
-    private static MenuController Create(BestiaryProfile progress, Func<UiPreferences> preferences)
+    private static MenuController Create(BestiaryTestProgress progress, Func<UiPreferences> preferences)
     {
         MenuData data = new();
-        MenuController menu = new(() => data) { ReadBestiaryCatalog = () => [BiteBug, GlacialEye], ReadBestiaryProgress = () => progress };
+        MenuController menu = new(() => data) { ReadBestiaryCatalog = () => [BiteBug, GlacialEye], ReadBestiaryProgress = () => progress.Profile };
         menu.ConnectPreferences(preferences);
         menu.Open();
         return menu;

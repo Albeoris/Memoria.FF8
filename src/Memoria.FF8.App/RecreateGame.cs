@@ -858,7 +858,6 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void ConfigureWorldPresentation(GameWorld next)
     {
-        next.BestiaryObserved = RecordBestiary;
         next.SetCrossoverAppearance(crossWorldAppearance);
         next.ConfigureCrossover(() => crossover, saved => crossover = saved, () => ff7Mount.Open(options, ActiveResourceHost.Mods.Catalog), options.Ff9GameDirectory);
         next.DeferFieldDepartureCapture = true;

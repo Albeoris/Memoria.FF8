@@ -15,6 +15,7 @@ public sealed record CompletedGameData
     public ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> GuardianForceTemplates { get; init; } = [];
     public ImmutableArray<string> EmbeddedGuardianForceDocuments { get; init; } = [];
     public BattleDropHistory KnownDrops { get; init; } = new();
+    public BestiaryRecord Bestiary { get; init; } = new();
     public NativeCardInventory? Cards { get; init; }
     public bool? FullBattlePlaythrough { get; init; }
     public bool? RandomEncountersEnabled { get; init; }
@@ -33,6 +34,7 @@ public sealed record CompletedGameData
         Settings.Validate();
         Cards.Validate();
         BattleDropHistory.Validate(KnownDrops);
+        BestiaryRecord.Validate(Bestiary);
         if (EmbeddedGuardianForceDocuments.Distinct(StringComparer.Ordinal).Count() != EmbeddedGuardianForceDocuments.Length)
         {
             throw new InvalidDataException("Completed Game GF document identities must be distinct.");
@@ -69,6 +71,8 @@ public sealed record CompletedGameData
                 MaximumCharacterLevel = state.LevelRules.MaximumCharacterLevel,
                 Cards = state.CardInventory,
                 KnownDrops = state.KnownDrops,
+                // New Game+ starts with empty native Scan flags, so the finished run's scans travel with the Bestiary.
+                Bestiary = state.Bestiary.CarryScans(state.ScannedModels),
                 Playtime = state.Playtime,
                 FullBattlePlaythrough = state.FullBattlePlaythrough,
                 RandomEncountersEnabled = state.RandomEncounters?.Enabled,
@@ -99,6 +103,7 @@ public sealed record CompletedGameData
             Economy = document.Economy.Restore(economy),
             CardInventory = clear.Cards,
             KnownDrops = clear.KnownDrops,
+            Bestiary = clear.Bestiary,
             GameplayPreferences = clear.Settings,
             Playtime = clear.Playtime,
             ExamTimer = clear.Playtime is { } playtime ? (initialized.ExamTimer ?? NativeExamTimerState.FromColdProcess()) with { ClockCalls = playtime.ClockCalls } : initialized.ExamTimer,

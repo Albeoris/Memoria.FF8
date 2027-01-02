@@ -7,69 +7,6 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private FileBestiaryRepository? bestiaryRepository;
-    private BestiaryProfile bestiary = new();
-    private bool bestiaryUnavailable;
-
-    /// <summary>The player's Bestiary, shared by every save of this profile.</summary>
-    internal BestiaryProfile Bestiary
-    {
-        get
-        {
-            InitializeBestiary();
-            return bestiary;
-        }
-    }
-
-    // Follows the achievement profile's lifetime: no writes while another process owns the session or after shutdown,
-    // and diagnostic tool sessions write to an isolated temporary profile.
-    private void InitializeBestiary()
-    {
-        if (bestiaryRepository is not null || bestiaryUnavailable || achievementsSuspended || achievementsDisposed)
-        {
-            return;
-        }
-        string directory = achievementToolSession
-            ? Path.Combine(Path.GetTempPath(), "Memoria.FF8", "bestiary", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            : Path.Combine(globalSettings.DirectoryPath, "bestiary");
-        FileBestiaryRepository? repository = null;
-        try
-        {
-            repository = new FileBestiaryRepository(Path.Combine(directory, "bestiary.json"));
-            bestiary = repository.Load();
-            bestiaryRepository = repository;
-        }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            repository?.Dispose();
-            bestiaryUnavailable = true;
-            Console.Error.WriteLine($"bestiary unavailable: {exception.Message}");
-        }
-    }
-
-    private void RecordBestiary(BestiaryBattleObservation observation)
-    {
-        InitializeBestiary();
-        if (bestiaryRepository is not { } repository)
-        {
-            return;
-        }
-        BestiaryProfile next = bestiary.Copy();
-        if (!next.Record(observation))
-        {
-            return;
-        }
-        try
-        {
-            repository.Save(next);
-            bestiary = next;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            Console.Error.WriteLine($"bestiary not saved: {exception.Message}");
-        }
-    }
-
     // c0m000-c0m143 are the original monster battle files.
     private const int BestiaryModelCount = 144;
     private const int NativeEnemyModelOffset = 16;
@@ -85,7 +22,8 @@ internal sealed partial class RecreateGame
     private void ConnectBestiaryMenu(MenuController menu)
     {
         menu.ReadBestiaryCatalog = ReadBestiaryCatalog;
-        menu.ReadBestiaryProgress = () => Bestiary;
+        // A view of the current playthrough's save-owned facts; building it never touches battle state, rewards or RNG.
+        menu.ReadBestiaryProgress = () => BestiaryProfile.Project(session.State);
         menu.ReadBestiaryScan = ReadBestiaryScan;
         menu.BestiaryPortraitAvailable = model => FindEnemyPortrait(model) is not null;
         menu.ReadCurrentDisc = () => session.State.DiscProcess?.SavedDisc204 ?? 0;
@@ -265,13 +203,5 @@ internal sealed partial class RecreateGame
             (2, Math.Max(Math.Max(mediumLevel, highLevel), 1), highest)
         ];
         return tiers.Where(tier => tier.First <= tier.Last);
-    }
-
-    private void DisposeBestiary()
-    {
-        bestiaryRepository?.Dispose();
-        bestiaryRepository = null;
-        bestiary = new();
-        bestiaryUnavailable = false;
     }
 }

@@ -1,31 +1,41 @@
 using System.Collections.Immutable;
-using System.Text.Json;
 
 namespace Memoria.FF8.Runtime;
 
-/// <summary>What one finished battle revealed about its enemies, keyed by battle model (c0mNNN).</summary>
+/// <summary>
+/// What one finished battle revealed about its enemies, keyed by battle model (c0mNNN). Scans and drops are not here:
+/// the native Scan flags and the granted-drop history already own those facts for the playthrough.
+/// </summary>
 public sealed record BestiaryBattleObservation
 {
     /// <summary>Models that took part in the battle, once each.</summary>
     public ImmutableArray<int> Encountered { get; init; } = [];
-    /// <summary>Models the party scanned, once each.</summary>
-    public ImmutableArray<int> Scanned { get; init; } = [];
     /// <summary>One entry per enemy taken out by any means other than fleeing, so three Bite Bugs give three entries.</summary>
     public ImmutableArray<int> Defeated { get; init; } = [];
     /// <summary>Models the party successfully mugged, once each.</summary>
     public ImmutableArray<int> Mugged { get; init; } = [];
     /// <summary>Models the party turned into cards, once each.</summary>
     public ImmutableArray<int> Carded { get; init; } = [];
-    /// <summary>Successful Draws (Stock or Cast) of a magic spell, once per model and spell.</summary>
+    /// <summary>Successful Draws (a Stock that gained magic, or a Cast) of a magic spell, once per model and spell.</summary>
     public ImmutableArray<BestiaryDraw> Draws { get; init; } = [];
-    /// <summary>Items an enemy dropped in a battle the party won, once per model and item.</summary>
-    public ImmutableArray<BestiaryItem> Drops { get; init; } = [];
-    /// <summary>Items the party stole with Mug, once per model and item.</summary>
+    /// <summary>Items that actually entered the inventory through Mug, once per model and item.</summary>
     public ImmutableArray<BestiaryItem> Steals { get; init; } = [];
     /// <summary>Devour effects the party received, once per model and effect.</summary>
     public ImmutableArray<BestiaryDevour> Devours { get; init; } = [];
 
-    public bool IsEmpty => Encountered.IsEmpty && Scanned.IsEmpty && Defeated.IsEmpty && Mugged.IsEmpty && Carded.IsEmpty && Draws.IsEmpty && Drops.IsEmpty && Steals.IsEmpty && Devours.IsEmpty;
+    public bool IsEmpty => Encountered.IsEmpty && Defeated.IsEmpty && Mugged.IsEmpty && Carded.IsEmpty && Draws.IsEmpty && Steals.IsEmpty && Devours.IsEmpty;
+
+    public void Validate()
+    {
+        if (Encountered.IsDefault || Defeated.IsDefault || Mugged.IsDefault || Carded.IsDefault || Draws.IsDefault || Steals.IsDefault || Devours.IsDefault ||
+            Encountered.Concat(Defeated).Concat(Mugged).Concat(Carded).Any(model => !BestiaryProfile.IsModel(model)) ||
+            Draws.Any(draw => !BestiaryProfile.IsModel(draw.ModelId) || !BestiaryProfile.IsMagic(draw.MagicId)) ||
+            Steals.Any(item => !BestiaryProfile.IsModel(item.ModelId) || !BestiaryProfile.IsItem(item.ItemId)) ||
+            Devours.Any(devour => !BestiaryProfile.IsModel(devour.ModelId) || !BestiaryProfile.IsDevourEffect(devour.EffectId)))
+        {
+            throw new InvalidDataException("Bestiary observation contains an invalid enemy model, magic or item id.");
+        }
+    }
 }
 
 public readonly record struct BestiaryDraw(int ModelId, int MagicId);
@@ -35,7 +45,101 @@ public readonly record struct BestiaryItem(int ModelId, int ItemId);
 /// <param name="EffectId">The index in the kernel's Devour effect table.</param>
 public readonly record struct BestiaryDevour(int ModelId, int EffectId);
 
-/// <summary>Bestiary progress for one enemy model.</summary>
+/// <summary>The Bestiary facts one enemy model has in a playthrough, beyond its Scan flag and its drops.</summary>
+public sealed record BestiaryEnemyRecord
+{
+    public int Defeats { get; init; }
+    public bool Mugged { get; init; }
+    public bool Carded { get; init; }
+    /// <summary>Scanned in a finished run that New Game+ carried over. The current run's scans stay in <see cref="GameState.ScannedModels"/>.</summary>
+    public bool ScannedBefore { get; init; }
+    public ImmutableSortedSet<int> DrawnMagic { get; init; } = ImmutableSortedSet<int>.Empty;
+    public ImmutableSortedSet<int> StolenItems { get; init; } = ImmutableSortedSet<int>.Empty;
+    public ImmutableSortedSet<int> DevourEffects { get; init; } = ImmutableSortedSet<int>.Empty;
+}
+
+/// <summary>
+/// The save-owned Bestiary of one playthrough: every model met, with counters and facts the native owners do not keep.
+/// A new game starts empty, a loaded save restores it, and New Game+ carries it over with the finished run's scans.
+/// </summary>
+public sealed record BestiaryRecord
+{
+    public ImmutableSortedDictionary<int, BestiaryEnemyRecord> Enemies { get; init; } = ImmutableSortedDictionary<int, BestiaryEnemyRecord>.Empty;
+
+    /// <summary>Adds one committed battle's observation.</summary>
+    public BestiaryRecord Record(BestiaryBattleObservation observation)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+        observation.Validate();
+        if (observation.IsEmpty)
+        {
+            return this;
+        }
+        ImmutableSortedDictionary<int, BestiaryEnemyRecord>.Builder enemies = Enemies.ToBuilder();
+        void Update(int model, Func<BestiaryEnemyRecord, BestiaryEnemyRecord> change) => enemies[model] = change(enemies.GetValueOrDefault(model) ?? new());
+        foreach (int model in observation.Encountered)
+        {
+            Update(model, enemy => enemy);
+        }
+        foreach (int model in observation.Defeated)
+        {
+            // Saturate rather than wrap.
+            Update(model, enemy => enemy with { Defeats = enemy.Defeats == int.MaxValue ? int.MaxValue : enemy.Defeats + 1 });
+        }
+        foreach (int model in observation.Mugged)
+        {
+            Update(model, enemy => enemy with { Mugged = true });
+        }
+        foreach (int model in observation.Carded)
+        {
+            Update(model, enemy => enemy with { Carded = true });
+        }
+        foreach (BestiaryDraw draw in observation.Draws)
+        {
+            Update(draw.ModelId, enemy => enemy with { DrawnMagic = enemy.DrawnMagic.Add(draw.MagicId) });
+        }
+        foreach (BestiaryItem steal in observation.Steals)
+        {
+            Update(steal.ModelId, enemy => enemy with { Mugged = true, StolenItems = enemy.StolenItems.Add(steal.ItemId) });
+        }
+        foreach (BestiaryDevour devour in observation.Devours)
+        {
+            Update(devour.ModelId, enemy => enemy with { DevourEffects = enemy.DevourEffects.Add(devour.EffectId) });
+        }
+        return this with { Enemies = enemies.ToImmutable() };
+    }
+
+    /// <summary>Keeps a finished run's enemy scans for New Game+, whose native Scan flags start empty.</summary>
+    public BestiaryRecord CarryScans(NativeScannedModels? scanned)
+    {
+        if (scanned is null)
+        {
+            return this;
+        }
+        ImmutableSortedDictionary<int, BestiaryEnemyRecord>.Builder enemies = Enemies.ToBuilder();
+        for (int model = 0; model <= BestiaryProfile.MaximumModelId && NativeScannedModels.CanTrack(false, model); model++)
+        {
+            if (scanned.Contains(model))
+            {
+                enemies[model] = (enemies.GetValueOrDefault(model) ?? new()) with { ScannedBefore = true };
+            }
+        }
+        return this with { Enemies = enemies.ToImmutable() };
+    }
+
+    public static void Validate(BestiaryRecord record)
+    {
+        if (record?.Enemies is null || record.Enemies.Any(pair => !BestiaryProfile.IsModel(pair.Key) || pair.Value is null || pair.Value.Defeats < 0 ||
+            pair.Value.DrawnMagic is null || pair.Value.DrawnMagic.Any(magic => !BestiaryProfile.IsMagic(magic)) ||
+            pair.Value.StolenItems is null || pair.Value.StolenItems.Any(item => !BestiaryProfile.IsItem(item)) ||
+            pair.Value.DevourEffects is null || pair.Value.DevourEffects.Any(effect => !BestiaryProfile.IsDevourEffect(effect))))
+        {
+            throw new InvalidDataException("The saved Bestiary has an invalid enemy model, counter, magic, item or Devour effect.");
+        }
+    }
+}
+
+/// <summary>Bestiary progress for one enemy model, as the menu reads it.</summary>
 public sealed class BestiaryEnemyProgress
 {
     public bool Encountered { get; set; }
@@ -44,173 +148,87 @@ public sealed class BestiaryEnemyProgress
     public bool Mugged { get; set; }
     public bool Carded { get; set; }
     public SortedSet<int> DrawnMagic { get; set; } = new();
-    /// <summary>Item ids this enemy has actually dropped after a won battle.</summary>
+    /// <summary>Item ids this enemy has actually dropped into the inventory.</summary>
     public SortedSet<int> DroppedItems { get; set; } = new();
     /// <summary>Item ids actually stolen from this enemy with Mug.</summary>
     public SortedSet<int> StolenItems { get; set; } = new();
     /// <summary>Kernel Devour effects received from this enemy.</summary>
     public SortedSet<int> DevourEffects { get; set; } = new();
-
-    internal BestiaryEnemyProgress Copy() => new() { Encountered = Encountered, Scanned = Scanned, Defeats = Defeats, Mugged = Mugged, Carded = Carded, DrawnMagic = new(DrawnMagic), DroppedItems = new(DroppedItems), StolenItems = new(StolenItems), DevourEffects = new(DevourEffects) };
 }
 
-/// <summary>The Bestiary shared by every save of one player profile, like the achievement profile.</summary>
+/// <summary>
+/// A read-only view of one playthrough's Bestiary, built from the save-owned owners: the Bestiary record, the native
+/// Scan flags and the granted-drop history. Reading it never changes the game state.
+/// </summary>
 public sealed class BestiaryProfile
 {
-    public const int CurrentSchemaVersion = 1;
     public const int MaximumModelId = 999;
     public const int MaximumMagicId = 63;
     public const int MaximumItemId = 255;
     public const int MaximumDevourEffectId = 255;
 
-    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
-    public SortedDictionary<int, BestiaryEnemyProgress> Enemies { get; set; } = new();
+    public SortedDictionary<int, BestiaryEnemyProgress> Enemies { get; } = new();
 
     public BestiaryEnemyProgress? Find(int modelId) => Enemies.GetValueOrDefault(modelId);
 
-    /// <summary>Adds one battle's observation and returns whether anything changed.</summary>
-    public bool Record(BestiaryBattleObservation observation)
+    public static BestiaryProfile Project(GameState state)
     {
-        ArgumentNullException.ThrowIfNull(observation);
-        Validate(observation);
-        bool changed = false;
-        foreach (int model in observation.Encountered)
-        {
-            changed |= Mark(model, progress => progress.Encountered, progress => progress.Encountered = true);
-        }
-        foreach (int model in observation.Scanned)
-        {
-            changed |= Mark(model, progress => progress.Scanned, progress => progress.Scanned = true);
-        }
-        foreach (int model in observation.Mugged)
-        {
-            changed |= Mark(model, progress => progress.Mugged, progress => progress.Mugged = true);
-        }
-        foreach (int model in observation.Carded)
-        {
-            changed |= Mark(model, progress => progress.Carded, progress => progress.Carded = true);
-        }
-        foreach (int model in observation.Defeated)
-        {
-            BestiaryEnemyProgress progress = Entry(model);
-            // Saturate rather than wrap.
-            progress.Defeats = progress.Defeats == int.MaxValue ? int.MaxValue : progress.Defeats + 1;
-            changed = true;
-        }
-        foreach (BestiaryDraw draw in observation.Draws)
-        {
-            changed |= Entry(draw.ModelId).DrawnMagic.Add(draw.MagicId);
-        }
-        foreach (BestiaryItem drop in observation.Drops)
-        {
-            changed |= Entry(drop.ModelId).DroppedItems.Add(drop.ItemId);
-        }
-        foreach (BestiaryItem steal in observation.Steals)
-        {
-            BestiaryEnemyProgress progress = Entry(steal.ModelId);
-            changed |= progress.StolenItems.Add(steal.ItemId) | !progress.Mugged;
-            progress.Mugged = true;
-        }
-        foreach (BestiaryDevour devour in observation.Devours)
-        {
-            changed |= Entry(devour.ModelId).DevourEffects.Add(devour.EffectId);
-        }
-        return changed;
+        ArgumentNullException.ThrowIfNull(state);
+        return Project(state.Bestiary, state.ScannedModels, state.KnownDrops);
     }
 
-    // Every model that gained progress has also been met, even if its battle predates the encounter rule.
+    /// <summary>
+    /// Every model with a Bestiary fact, a Scan flag or a granted drop counts as met, so saves from before the Bestiary
+    /// show what their native owners already know.
+    /// </summary>
+    public static BestiaryProfile Project(BestiaryRecord record, NativeScannedModels? scanned, BattleDropHistory drops)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(drops);
+        BestiaryProfile profile = new();
+        foreach ((int model, BestiaryEnemyRecord facts) in record.Enemies)
+        {
+            BestiaryEnemyProgress progress = profile.Entry(model);
+            progress.Defeats = facts.Defeats;
+            progress.Mugged = facts.Mugged;
+            progress.Carded = facts.Carded;
+            progress.Scanned = facts.ScannedBefore;
+            progress.DrawnMagic.UnionWith(facts.DrawnMagic);
+            progress.StolenItems.UnionWith(facts.StolenItems);
+            progress.DevourEffects.UnionWith(facts.DevourEffects);
+        }
+        foreach ((int model, ImmutableSortedSet<int> items) in drops.ItemsByModel)
+        {
+            if (IsModel(model))
+            {
+                profile.Entry(model).DroppedItems.UnionWith(items.Where(IsItem));
+            }
+        }
+        if (scanned is not null)
+        {
+            for (int model = 0; model <= MaximumModelId && NativeScannedModels.CanTrack(false, model); model++)
+            {
+                if (scanned.Contains(model))
+                {
+                    profile.Entry(model).Scanned = true;
+                }
+            }
+        }
+        return profile;
+    }
+
     private BestiaryEnemyProgress Entry(int model)
     {
         if (!Enemies.TryGetValue(model, out BestiaryEnemyProgress? progress))
         {
-            progress = new();
+            progress = new() { Encountered = true };
             Enemies.Add(model, progress);
         }
-        progress.Encountered = true;
         return progress;
     }
 
-    private bool Mark(int model, Func<BestiaryEnemyProgress, bool> read, Action<BestiaryEnemyProgress> set)
-    {
-        bool met = Enemies.TryGetValue(model, out BestiaryEnemyProgress? before) && before.Encountered;
-        BestiaryEnemyProgress progress = Entry(model);
-        bool known = read(progress);
-        set(progress);
-        return !met || !known;
-    }
-
-    public BestiaryProfile Copy() => new() { SchemaVersion = SchemaVersion, Enemies = new(Enemies.ToDictionary(pair => pair.Key, pair => pair.Value.Copy())) };
-
-    public void Validate()
-    {
-        if (SchemaVersion != CurrentSchemaVersion || Enemies is null || Enemies.Any(pair => !IsModel(pair.Key) || pair.Value is null || pair.Value.Defeats < 0 || pair.Value.DrawnMagic is null || pair.Value.DrawnMagic.Any(magic => !IsMagic(magic)) ||
-            pair.Value.DroppedItems is null || pair.Value.StolenItems is null || pair.Value.DroppedItems.Concat(pair.Value.StolenItems).Any(item => !IsItem(item)) ||
-            pair.Value.DevourEffects is null || pair.Value.DevourEffects.Any(effect => !IsDevourEffect(effect))))
-        {
-            throw new InvalidDataException("Unsupported or invalid Bestiary profile.");
-        }
-    }
-
-    private static void Validate(BestiaryBattleObservation observation)
-    {
-        if (observation.Encountered.IsDefault || observation.Scanned.IsDefault || observation.Defeated.IsDefault || observation.Mugged.IsDefault || observation.Carded.IsDefault || observation.Draws.IsDefault ||
-            observation.Drops.IsDefault || observation.Steals.IsDefault || observation.Drops.Concat(observation.Steals).Any(item => !IsModel(item.ModelId) || !IsItem(item.ItemId)) ||
-            observation.Devours.IsDefault || observation.Devours.Any(devour => !IsModel(devour.ModelId) || !IsDevourEffect(devour.EffectId)) ||
-            observation.Encountered.Concat(observation.Scanned).Concat(observation.Defeated).Concat(observation.Mugged).Concat(observation.Carded).Any(model => !IsModel(model)) ||
-            observation.Draws.Any(draw => !IsModel(draw.ModelId) || !IsMagic(draw.MagicId)))
-        {
-            throw new InvalidDataException("Bestiary observation contains an invalid enemy model, magic or item id.");
-        }
-    }
-
-    private static bool IsModel(int model) => model is >= 0 and <= MaximumModelId;
-    private static bool IsMagic(int magic) => magic is > 0 and <= MaximumMagicId;
-    private static bool IsItem(int item) => item is > 0 and <= MaximumItemId;
-    private static bool IsDevourEffect(int effect) => effect is >= 0 and <= MaximumDevourEffectId;
-}
-
-public interface IBestiaryRepository : IDisposable
-{
-    BestiaryProfile Load();
-    void Save(BestiaryProfile profile);
-}
-
-/// <summary>One profile writer; a flushed replacement commits the whole Bestiary at once.</summary>
-public sealed class FileBestiaryRepository : IBestiaryRepository
-{
-    private readonly string path;
-    private readonly FileStream writerLock;
-
-    public FileBestiaryRepository(string path)
-    {
-        this.path = Path.GetFullPath(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(this.path)!);
-        writerLock = new FileStream(this.path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-    }
-
-    public BestiaryProfile Load()
-    {
-        if (!File.Exists(path))
-        {
-            return new();
-        }
-        BestiaryProfile profile = JsonSerializer.Deserialize<BestiaryProfile>(File.ReadAllBytes(path)) ?? throw new InvalidDataException("Empty Bestiary profile.");
-        profile.Validate();
-        return profile;
-    }
-
-    public void Save(BestiaryProfile profile)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-        profile.Validate();
-        string temporary = path + ".pending";
-        using (FileStream stream = new(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-        {
-            JsonSerializer.Serialize(stream, profile);
-            stream.Flush(true);
-        }
-        File.Move(temporary, path, true);
-    }
-
-    public void Dispose() => writerLock.Dispose();
+    internal static bool IsModel(int model) => model is >= 0 and <= MaximumModelId;
+    internal static bool IsMagic(int magic) => magic is > 0 and <= MaximumMagicId;
+    internal static bool IsItem(int item) => item is > 0 and <= MaximumItemId;
+    internal static bool IsDevourEffect(int effect) => effect is >= 0 and <= MaximumDevourEffectId;
 }

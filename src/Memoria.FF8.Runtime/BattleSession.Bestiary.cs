@@ -12,7 +12,9 @@ public sealed partial class BattleSession
 
     /// <summary>
     /// Reads what this battle revealed for the Bestiary from facts the session already keeps across turn advances and
-    /// snapshots: the event log, accepted defeats, party Scan knowledge and each enemy's stolen flag.
+    /// snapshots: the event log, accepted defeats and each enemy's stolen flag. The battle result carries it to
+    /// <see cref="GameSession.CommitBattleResult"/>, which applies it once; Scans and drops reach the save through
+    /// their own native owners.
     /// </summary>
     public BestiaryBattleObservation ObserveBestiary()
     {
@@ -26,17 +28,11 @@ public sealed partial class BattleSession
         BattleCombatant[] met = [.. enemies.Values.Where(enemy => involved.Contains(enemy.Id) || defeated.Contains(enemy.Id) || enemy.IsActive && !enemy.Hidden)];
         int[] encountered = met.Select(enemy => enemy.ModelId).Distinct().Order().ToArray();
         defeated.UnionWith(met.Where(enemy => EncounterIsDefeatModels.Contains(enemy.ModelId)).Select(enemy => enemy.Id));
-        int[] scanned = scanKnowledge.Observations.Where(observation => observation.Observer == BattleObserverSide.Party && enemies.ContainsKey(observation.TargetId)).Select(observation => enemies[observation.TargetId].ModelId).Distinct().Order().ToArray();
         int[] mugged = enemies.Values.Where(enemy => (enemy.NativeCombatantFlags & NativeEnemyStolenFlag) != 0 && (InitialCombatantFlags(enemy) & NativeEnemyStolenFlag) == 0).Select(enemy => enemy.ModelId).Distinct().Order().ToArray();
         int[] carded = events.Where(item => item is { Kind: "CardTransform", ActorId: not null, TargetId: not null } && party.Contains(item.ActorId!) && enemies.ContainsKey(item.TargetId!))
             .Select(item => enemies[item.TargetId!].ModelId).Distinct().Order().ToArray();
         BestiaryDraw[] draws = events.Where(item => item is { Kind: "Draw", DrawnMagicId: not null, ActorId: not null, TargetId: not null } && party.Contains(item.ActorId!) && enemies.ContainsKey(item.TargetId!))
             .Select(item => new BestiaryDraw(enemies[item.TargetId!].ModelId, item.DrawnMagicId!.Value)).Distinct().OrderBy(draw => draw.ModelId).ThenBy(draw => draw.MagicId).ToArray();
-        // Drops count only when the party wins and the item really entered the reward bank.
-        IReadOnlyList<BattleStock> bank = NativeRewardItems;
-        BestiaryItem[] drops = Outcome != BattleOutcome.Victory ? [] : EnemyDefeats
-            .Where(defeat => defeat is { DropBankPosition: int position, AllocationId: not null } && position < bank.Count && enemies.ContainsKey(defeat.AllocationId!) && bank[position].Id is > 0 and <= BestiaryProfile.MaximumItemId)
-            .Select(defeat => new BestiaryItem(enemies[defeat.AllocationId!].ModelId, bank[defeat.DropBankPosition!.Value].Id)).Distinct().OrderBy(item => item.ModelId).ThenBy(item => item.ItemId).ToArray();
         BestiaryItem[] steals = events.Where(item => item is { Kind: "MugItem", StolenItemId: > 0 and <= BestiaryProfile.MaximumItemId, ActorId: not null, TargetId: not null } && party.Contains(item.ActorId!) && enemies.ContainsKey(item.TargetId!))
             .Select(item => new BestiaryItem(enemies[item.TargetId!].ModelId, item.StolenItemId!.Value)).Distinct().OrderBy(item => item.ModelId).ThenBy(item => item.ItemId).ToArray();
         BestiaryDevour[] devours = events.Where(item => item is { Kind: "DevourEffect", DevourEffectId: >= 0 and <= BestiaryProfile.MaximumDevourEffectId, ActorId: not null, TargetId: not null } && party.Contains(item.ActorId!) && enemies.ContainsKey(item.TargetId!))
@@ -44,12 +40,10 @@ public sealed partial class BattleSession
         return new()
         {
             Encountered = [.. encountered],
-            Scanned = [.. scanned],
             Defeated = [.. defeated.Select(id => enemies[id].ModelId).Order()],
             Mugged = [.. mugged],
             Carded = [.. carded],
             Draws = [.. draws],
-            Drops = [.. drops],
             Steals = [.. steals],
             Devours = [.. devours]
         };

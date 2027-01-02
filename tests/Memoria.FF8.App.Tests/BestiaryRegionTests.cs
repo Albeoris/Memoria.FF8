@@ -10,7 +10,7 @@ public sealed class BestiaryRegionTests
     [Fact]
     public void RegionsAreListedByNameAfterAllEnemiesWithTheCastleHiddenBeforeDiscFour()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28] });
         int disc = 1;
         MenuController menu = Create(progress, () => disc, Enemy(28, "Bite Bug"), Enemy(74, "Biggs"), Enemy(121, "Ultimecia"), Enemy(0, "Dummy"));
@@ -29,7 +29,7 @@ public sealed class BestiaryRegionTests
     [Fact]
     public void MeetingACastleEnemyKeepsTheCastleOpenOnEarlierDiscsAndOtherAppearsOnceSomethingInItIsMet()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [121] });
         MenuController menu = Create(progress, () => 2, Enemy(121, "Ultimecia"), Enemy(0, "Dummy"));
         Assert.Equal(["All enemies", "Ultimecia Castle"], menu.Entries.Select(entry => entry.Label));
@@ -44,7 +44,7 @@ public sealed class BestiaryRegionTests
     [Fact]
     public void ARegionListsOnlyItsEnemiesByNameAndBackReturnsToTheRegion()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [28, 74] });
         MenuController menu = Create(progress, () => 1, Enemy(2, "Blobra"), Enemy(6, "Glacial Eye"), Enemy(17, "Caterchipillar"), Enemy(28, "Bite Bug"), Enemy(74, "Biggs"));
         menu.SelectEntry("bestiary", MenuController.BestiaryRegionId("balamb"));
@@ -63,7 +63,7 @@ public sealed class BestiaryRegionTests
     [Fact]
     public void TheScanPageStepsThroughTheOpenRegionOnly()
     {
-        BestiaryProfile progress = new();
+        BestiaryTestProgress progress = new();
         progress.Record(new() { Encountered = [6, 28, 74] });
         MenuController menu = Create(progress, () => 1, Enemy(6, "Glacial Eye"), Enemy(28, "Bite Bug"), Enemy(74, "Biggs"));
         menu.SelectEntry("bestiary", MenuController.BestiaryRegionId("balamb"));
@@ -90,14 +90,14 @@ public sealed class BestiaryRegionTests
         Assert.Equal(BestiaryRegions.Regions.Length, BestiaryRegions.Regions.Select(region => region.Id).Distinct().Count());
     }
 
-    private static MenuController Create(BestiaryProfile progress, Func<int> disc, params BestiaryMenuEnemy[] enemies)
+    private static MenuController Create(BestiaryTestProgress progress, Func<int> disc, params BestiaryMenuEnemy[] enemies)
     {
         MenuData data = new();
         UiPreferences preferences = new();
         MenuController menu = new(() => data)
         {
             ReadBestiaryCatalog = () => enemies,
-            ReadBestiaryProgress = () => progress,
+            ReadBestiaryProgress = () => progress.Profile,
             ReadCurrentDisc = disc
         };
         menu.ConnectPreferences(() => preferences);
